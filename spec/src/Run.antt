@@ -1,7 +1,7 @@
 -- What the program prints. It is run as `vespr WEIGHTS VOCAB MERGES N` with a prompt on standard
 -- input, and prints the N tokens that follow the prompt, as bytes, on standard output.
 -- This file states the answer as a function of the bytes it was given; the program's contract
--- adds which files and streams it may touch, and that it exits 1 only when the answer is a refusal.
+-- adds which files and streams it may touch, and that a nonzero exit means a refusal, a failed system call or too few arguments.
 from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from native.List use get_or, length
 from std.List use List, [], ◌∷◌
@@ -49,7 +49,7 @@ Prints wf vf mf arg prompt out =
     (i : Inputs) × Accepts wf vf mf arg prompt i
       × (g : List ℕ) × Follows i g × (decode i.tables.vocab g ≡ some out)
 
--- The program may refuse, by exiting 1, only when it was not given what it needs, or when the
+-- The program may refuse, by a nonzero exit, only when it was not given what it needs, or when the
 -- tokens it generated have an id that the vocabulary does not spell.
 abbrev pub Refuses : (weights vocab merges arg prompt : Bytes) → Type 1
 Refuses wf vf mf arg prompt =

@@ -1,4 +1,4 @@
-//! `vespr WEIGHTS VOCAB MERGES N [THREADS]` reads GPT-2 small's weights (safetensors), vocabulary
+//! `vespr WEIGHTS VOCAB MERGES N` reads GPT-2 small's weights (safetensors), vocabulary
 //! (vocab.json) and merges (merges.txt), then a prompt on standard input, and prints the N tokens
 //! that follow the prompt.
 //!
