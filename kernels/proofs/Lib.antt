@@ -3,11 +3,16 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Dense
 
 from Rattle.kernels.crate.needs use
-    dense_one-loop-i-init-goal, dense_one-loop-i-preserved-goal, dense_one-returns-goal
-from Rattle.kernels.crate.proofs.Dense use dense_start, dense_step, dense_end
+    dense_one-loop-i-init-goal, dense_one-loop-i-preserved-goal, dense_one-returns-goal,
+    dense-loop-j-init-goal, dense-dense_one-y-requires-clause-unnamed-1-goal,
+    dense-dense_one-y-requires-clause-fits-goal, dense-loop-j-preserved-goal,
+    dense-returns-clause-near-goal
+from Rattle.kernels.crate.proofs.Dense use dense_start, dense_step, dense_end, upto_next
+from Rattle.kernels.specs use DenseFits, NearDenseUpto
+from native.List use length
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
-from std.Path use subst, sym
-from Prim.Native.Nat use ◌<◌, ◌≤◌
+from std.Path use subst, sym, ◌∙◌, ◌≡◌
+from Prim.Native.Nat use ◌*◌, ◌<◌, ◌≤◌
 
 pub dense_one-loop-i-init {𝓁} : dense_one-loop-i-init-goal {𝓁}
 dense_one-loop-i-init known =
@@ -30,3 +35,48 @@ dense_one-returns known =
     let ge = subst (λ L. L ≤ known.loop-i.i) known.len.ensures.value known.loop-i-test.is in
     dense_end known.args.x.now known.args.w.now known.args.b.now known.args.m known.args.j
       known.loop-i.i known.loop-i.acc inv.0 ge inv.1 inv.2
+
+pub dense-loop-j-init {𝓁} : dense-loop-j-init-goal {𝓁}
+dense-loop-j-init known = (omega, known.len-m.ensures.value, λ k h. absurd omega)
+
+pub dense-dense_one-y-requires-clause-unnamed-1 {𝓁} : dense-dense_one-y-requires-clause-unnamed-1-goal {𝓁}
+dense-dense_one-y-requires-clause-unnamed-1 known =
+    let inv = known.loop-j.invariant in
+    let r = known.requires in
+    let xs = known.args.x.now in
+    let ws = known.args.w.now in
+    let bs = known.args.b.now in
+    (known.loop-j-test.is,
+      subst (λ q. length ws ≡ length xs * q) (sym inv.1) r.unnamed-1.0,
+      subst (λ q. length bs ≡ q) (sym inv.1) r.unnamed-1.1)
+
+pub dense-dense_one-y-requires-clause-fits {𝓁} : dense-dense_one-y-requires-clause-fits-goal {𝓁}
+dense-dense_one-y-requires-clause-fits known =
+    let inv = known.loop-j.invariant in
+    subst (λ q. DenseFits known.args.x.now known.args.w.now known.args.b.now q known.loop-j.j) (sym inv.1)
+      (known.requires.fits known.loop-j.j (subst (λ q. known.loop-j.j < q) inv.1 known.loop-j-test.is))
+
+pub dense-loop-j-preserved {𝓁} : dense-loop-j-preserved-goal {𝓁}
+dense-loop-j-preserved known =
+    let inv = known.loop-j.invariant in
+    let lt = known.loop-j-test.is in
+    let len = known.loop-j.y-keeps_length ∙ sym inv.1 in
+    let jj = known.j.is in
+    let step : known.j.result ≤ known.len-m.result = omega in
+    (step,
+      inv.1,
+      upto_next _ _ _ _ _ _ _ known.j.result known.j.is (subst (λ q. known.loop-j.j < q) (sym len) lt)
+        inv.2 known.dense_one-y.ensures.value)
+
+pub dense-returns-clause-near {𝓁} : dense-returns-clause-near-goal {𝓁}
+dense-returns-clause-near known =
+    let inv = known.loop-j.invariant in
+    let low = inv.0 in
+    let high = known.loop-j-test.is in
+    let all : known.loop-j.j ≡ known.len-m.result = omega in
+    let xs = known.args.x.now in
+    let ws = known.args.w.now in
+    let bs = known.args.b.now in
+    subst (λ q. NearDenseUpto xs ws bs (length known.args.y.old) (length known.args.y.old) q) (sym known.end-y)
+      (subst (λ q. NearDenseUpto xs ws bs q q known.loop-j.y) inv.1
+        (subst (λ q. NearDenseUpto xs ws bs known.len-m.result q known.loop-j.y) all inv.2))

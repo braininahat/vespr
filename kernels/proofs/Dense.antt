@@ -3,7 +3,7 @@
 
 from Prim.Native.Nat use ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
 from Rattle.kernels.specs use
-    AllFinite, DenseFits, IsFinite, NearDenseOne, limit, mat, real, size_upto, tol, value_upto, vec,
+    AllFinite, DenseFits, IsFinite, NearDenseOne, NearDenseUpto, limit, mat, real, size_upto, tol, value_upto, vec,
     zero as float_zero
 from Rattle.lemmas.specs.Floats use Rounds, huge, mul_add_rounds, rounding_error
 from Rattle.lemmas.specs.Prelude use
@@ -13,7 +13,7 @@ from Rattle.lemmas.specs.Prelude use
 from Rattle.lemmas.specs.Reals use bit
 from RattleIeee.Arithmetic use mul_add
 from reals.Field.Sum use sum
-from native.List use get_elem?, get_elem?-eq-get_or, get_or, length
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, get_or-set-ne, get_or-set_same, length, set
 from RattleIeee.Float use fin, inf, is_nan, nan
 from std.List use List
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
@@ -197,3 +197,19 @@ mod _ where
       (facc,
         subst (λ e. real acc - value_upto xs ws bs m j n ≤± e) (tol-is-sum_tol n (size_upto xs ws bs m j n))
           (subst (λ q. real acc - value_upto xs ws bs m j q ≤± tol q (size_upto xs ws bs m j q)) all close))
+
+  -- Writing output j after the first j keeps them, and adds it.
+  pub upto_next : (xs ws bs : List Float) (m j : ℕ) (ys : List Float) (r : Float) (j' : ℕ)
+      → j' ≡ j +ℕ 1
+      → j <ℕ length ys
+      → NearDenseUpto xs ws bs m j ys
+      → NearDenseOne xs ws bs m j r
+      → NearDenseUpto xs ws bs m j' (set ys j r)
+  upto_next xs ws bs m j ys r j' jj lt before now k h =
+      let cases : (k ≡ j) ⊎ (k <ℕ j) = omega in
+      elim cases
+        [ inl same ↦ subst (λ q. NearDenseOne xs ws bs m q (get_or (set ys j r) q float_zero)) (sym same)
+            (subst (λ v. NearDenseOne xs ws bs m j v) (sym (get_or-set_same ys j r float_zero lt)) now)
+        | inr less ↦ subst (λ v. NearDenseOne xs ws bs m k v)
+            (sym (get_or-set-ne ys j k r float_zero (λ e. absurd omega)))
+            (before k less) ]

@@ -3,8 +3,9 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
 from native.List use length
-from Rattle.kernels.crate.given use dense_one-given
-from Rattle.kernels.specs use IsFinite, real, size_upto, tol, value_upto
+from Rattle.kernels.crate.given use dense-given, dense_one-given
+from Rattle.kernels.specs use IsFinite, NearDenseUpto, real, size_upto, tol, value_upto
+from std.Path use ◌≡◌
 from Rattle.lemmas.specs.Prelude use ℝ_field, ◌-◌ as ◌-ℝ◌, ◌≤±◌
 
 -- After i trips, acc holds the first i terms and the bias, within the tolerance of i terms.
@@ -15,4 +16,13 @@ dense_one = record {
       × (real now.acc -ℝ value_upto now.x.now now.w.now now.b.now now.m now.j now.i
           ≤± tol now.i (size_upto now.x.now now.w.now now.b.now now.m now.j now.i));
   loop-i-measure = λ now. length now.x - now.i;
+}
+
+-- After j trips, the first j outputs are done.
+abbrev pub dense {𝓁} : dense-given {𝓁, _}
+dense = record {
+  loop-j = λ now.
+    (now.j ≤ now.m) × (now.m ≡ length now.args.y.old)
+      × NearDenseUpto now.x.now now.w.now now.b.now now.m now.j now.y.old;
+  loop-j-measure = λ now. now.m - now.j;
 }

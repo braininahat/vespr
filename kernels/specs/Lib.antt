@@ -52,3 +52,14 @@ abbrev pub NearDenseOne : (xs ws bs : List Float) (m j : ℕ) (r : Float) → Ty
 NearDenseOne xs ws bs m j r =
     let n : ℕ = length xs in
     IsFinite r × Near (sum_tol n (size_upto xs ws bs m j n)) (real r) (dense n (mat m ws) (vec bs) (vec xs) j)
+
+-- Every output j < m can be computed without overflow.
+abbrev pub DenseFitsAll : (xs ws bs : List Float) (m : ℕ) → Type 0
+DenseFitsAll xs ws bs m = (j : ℕ) → j < m → DenseFits xs ws bs m j
+
+-- The first k outputs in ys stand for a dense layer's.
+abbrev pub NearDenseUpto : (xs ws bs : List Float) (m k : ℕ) (ys : List Float) → Type 0
+NearDenseUpto xs ws bs m k ys = (j : ℕ) → j < k → NearDenseOne xs ws bs m j (get_or ys j zero)
+
+abbrev pub NearDenseAll : (xs ws bs : List Float) (m : ℕ) (ys : List Float) → Type 0
+NearDenseAll xs ws bs m ys = NearDenseUpto xs ws bs m m ys
