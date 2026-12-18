@@ -1,7 +1,7 @@
 """Helpers for bench/gate.sh (stdlib only). Subcommands:
 
   contract-text              stdin: main.rt   -> stdout: main's signature + clauses (exit 3 if malformed)
-  contract-hash REV [--strict]   hash of main's contract text + tree hash of app/specs at REV
+  contract-hash REV [--strict]   hash of main.rt up to main's body + tree hashes of the specs its contract names
   axioms                     stdin: build log -> stdout: sorted axiom list, one per line
   record ...                 build the bench/history JSON for an accepted candidate
   reject ...                 append one line to bench/rejections.jsonl
@@ -17,7 +17,8 @@ import sys
 import time
 
 MAIN_RT = "app/src/main.rt"
-SPECS_DIR = "app/specs"
+# Every spec folder that main's contract names, so that no definition it relies on can change.
+SPECS_DIRS = ["app/specs", "files/specs"]
 FN_MAIN = re.compile(r"^\s*(pub\s+)?(unsafe\s+)?fn\s+main\b")
 
 
@@ -26,11 +27,12 @@ class Malformed(Exception):
 
 
 def contract_text(src):
-    """Text of `fn main` from its first line up to the line before the body's opening `{` line."""
+    """main.rt from its first line (its imports and ghost uses, which say what the contract's names
+    mean) up to the line before main's body's opening `{` line."""
     lines = src.replace("\r\n", "\n").split("\n")
     for i, line in enumerate(lines):
         if FN_MAIN.match(line):
-            out = []
+            out = [l.rstrip() for l in lines[:i]]
             for l in lines[i:]:
                 if l.strip() == "{" and out:
                     return "\n".join(out) + "\n"
@@ -55,9 +57,11 @@ def contract_hash(root, rev, strict):
             if strict:
                 raise
             part = "malformed:" + hashlib.sha256(src.encode()).hexdigest()
-    rc, tree = git(root, "rev-parse", f"{rev}:{SPECS_DIR}")
-    specs = tree.strip() if rc == 0 else "nospecs"
-    return hashlib.sha256(f"{part}\n{specs}\n".encode()).hexdigest()
+    specs = []
+    for d in SPECS_DIRS:
+        rc, tree = git(root, "rev-parse", f"{rev}:{d}")
+        specs.append(tree.strip() if rc == 0 else "nospecs")
+    return hashlib.sha256((f"{part}\n" + "\n".join(specs) + "\n").encode()).hexdigest()
 
 
 NONE_WORDS = {"none", "(none)", "-", "0", "empty", "[]", "no axioms", "<none>"}

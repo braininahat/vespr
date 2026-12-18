@@ -7,7 +7,7 @@ mod Main ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 use Rattle.vespr.crate.needs
 from Rattle.vespr.specs use Answers, Refuses, TooFew, paths_in
-from Rattle.files.specs use Exits
+from Rattle.files.specs use ExitsWith
 from Rattle.files.specs.Claims use
     Failed, HasBadPath, IsPath, ReadAll, ReadRest, ReadsFile, ReadsFiles, ReadsWhole, Safe, Served,
     Visited, Wrote, nothing_yet
@@ -61,12 +61,12 @@ visit_failed named (_, is, _, inl failed) = inl (failed_in is failed)
 visit_failed {path = path} named (_, _, _, inr (_, bad)) = inr (path, named, bad)
 
 -- A failure, as a reason for a status other than 0.
-one_of {κ} : {A U : Type 0} {R : Type κ} {paths given : List (List ℕ)}
+one_of : {A : Type 0} {paths given : List (List ℕ)}
     → paths ≡ given
     → A ⊎ HasBadPath given
-    → A ⊎ U ⊎ HasBadPath paths ⊎ R
+    → A ⊎ HasBadPath paths
 one_of _ (inl it) = inl it
-one_of is (inr bad) = inr (inr (inl (subst HasBadPath (sym is) bad)))
+one_of is (inr bad) = inr (subst HasBadPath (sym is) bad)
 
 -- The three paths are arguments 1 to 3, and N is argument 4.
 named : {arguments r1 r2 r3 r4 r5 : List (List ℕ)} {program w v m c : List ℕ}
@@ -109,7 +109,7 @@ refusal : {arguments : List (List ℕ)} {w v m c wf vf mf prompt : List ℕ}
     → [] ++ e1 ≡ l1 → l1 ++ e2 ≡ l2 → l2 ++ e3 ≡ l3 → l3 ++ e4 ≡ l4
     → ReadsFile w e1 wf → ReadsFile v e2 vf → ReadsFile m e3 mf → ReadsWhole 0 e4 prompt
     → Run.Refuses wf vf mf c prompt
-    → Exits (paths_in arguments) (TooFew arguments) (Answers arguments) (Refuses arguments) 3 l4
+    → ExitsWith (paths_in arguments) (TooFew arguments) (Answers arguments) (Refuses arguments) 3 l4
 refusal {arguments} {w} {v} {m} {c} {wf} {vf} {mf} {prompt} {e1} {e2} {e3} {e4} {l1} {l2} {l3} {l4}
     names i1 i2 i3 i4 r1 r2 r3 r4 rejects =
     let all : ReadAll (paths_in arguments) l4 [ wf, vf, mf ] prompt =
@@ -118,7 +118,7 @@ refusal {arguments} {w} {v} {m} {c} {wf} {vf} {mf} {prompt} {e1} {e2} {e3} {e4} 
           (read_all r1 r2 r3 r4)) in
     let why : Refuses arguments [ wf, vf, mf ] prompt =
       subst (λ x. Run.Refuses wf vf mf x prompt) (sym names.1) rejects in
-    inr (omega, inr (inr (inr ([ wf, vf, mf ], prompt, l4, [], append-nil l4, all, why))))
+    inr (inr (inr (omega, ([ wf, vf, mf ], prompt, l4, [], append-nil l4, all, why))))
 
 -- Status 0: it read everything whole, then wrote the Spec's answer.
 answer : {arguments : List (List ℕ)} {w v m c wf vf mf prompt out : List ℕ}
@@ -128,7 +128,7 @@ answer : {arguments : List (List ℕ)} {w v m c wf vf mf prompt out : List ℕ}
     → ReadsFile w e1 wf → ReadsFile v e2 vf → ReadsFile m e3 mf → ReadsWhole 0 e4 prompt
     → Wrote 1 e5 out
     → Run.Prints wf vf mf c prompt out
-    → Exits (paths_in arguments) (TooFew arguments) (Answers arguments) (Refuses arguments) 0 l5
+    → ExitsWith (paths_in arguments) (TooFew arguments) (Answers arguments) (Refuses arguments) 0 l5
 answer {arguments} {w} {v} {m} {c} {wf} {vf} {mf} {prompt} {out} {e1} {e2} {e3} {e4} {e5}
     {l1} {l2} {l3} {l4} {l5} names i1 i2 i3 i4 i5 r1 r2 r3 r4 r5 prints =
     let served : Served [ w, v, m ] l5 [ wf, vf, mf ] prompt out = record {
@@ -273,7 +273,7 @@ main-returns-else-read_file known _ ends =
     let m1 : Mem wp paths = mem-cons_self in
     let m2 : Mem vp paths = mem-cons_of_mem wp mem-cons_self in
     let m3 : Mem mp paths = mem-cons_of_mem wp (mem-cons_of_mem vp mem-cons_self) in
-    rw (only_own ends) (record { plain = tt; io = inr (omega, one_of are_named (visit_failed {old = []} {now = known.read_file-weights_file.io} m1 (rw known.in-None-read_file.is at known.read_file-weights_file.ensures.io))) })
+    rw (only_own ends) (record { plain = tt; io = inr (inl (omega, one_of are_named (visit_failed {old = []} {now = known.read_file-weights_file.io} m1 (rw known.in-None-read_file.is at known.read_file-weights_file.ensures.io)))) })
 
 pub main-returns-else-read_file-2 {𝓁} : needs.main-returns-else-read_file-2-goal {𝓁}
 main-returns-else-read_file-2 known _ ends =
@@ -293,7 +293,7 @@ main-returns-else-read_file-2 known _ ends =
     let m1 : Mem wp paths = mem-cons_self in
     let m2 : Mem vp paths = mem-cons_of_mem wp mem-cons_self in
     let m3 : Mem mp paths = mem-cons_of_mem wp (mem-cons_of_mem vp mem-cons_self) in
-    rw (only_own ends) (record { plain = tt; io = inr (omega, one_of are_named (visit_failed {old = known.read_file-weights_file.io} {now = known.read_file-vocab_file.io} m2 (rw known.in-None-read_file-2.is at known.read_file-vocab_file.ensures.io))) })
+    rw (only_own ends) (record { plain = tt; io = inr (inl (omega, one_of are_named (visit_failed {old = known.read_file-weights_file.io} {now = known.read_file-vocab_file.io} m2 (rw known.in-None-read_file-2.is at known.read_file-vocab_file.ensures.io)))) })
 
 pub main-returns-else-read_file-3 {𝓁} : needs.main-returns-else-read_file-3-goal {𝓁}
 main-returns-else-read_file-3 known _ ends =
@@ -313,7 +313,7 @@ main-returns-else-read_file-3 known _ ends =
     let m1 : Mem wp paths = mem-cons_self in
     let m2 : Mem vp paths = mem-cons_of_mem wp mem-cons_self in
     let m3 : Mem mp paths = mem-cons_of_mem wp (mem-cons_of_mem vp mem-cons_self) in
-    rw (only_own ends) (record { plain = tt; io = inr (omega, one_of are_named (visit_failed {old = known.read_file-vocab_file.io} {now = known.read_file-merges_file.io} m3 (rw known.in-None-read_file-3.is at known.read_file-merges_file.ensures.io))) })
+    rw (only_own ends) (record { plain = tt; io = inr (inl (omega, one_of are_named (visit_failed {old = known.read_file-vocab_file.io} {now = known.read_file-merges_file.io} m3 (rw known.in-None-read_file-3.is at known.read_file-merges_file.ensures.io)))) })
 
 pub main-returns-else-read_input {𝓁} : needs.main-returns-else-read_input-goal {𝓁}
 main-returns-else-read_input known _ ends =
@@ -334,7 +334,7 @@ main-returns-else-read_input known _ ends =
     let m2 : Mem vp paths = mem-cons_of_mem wp mem-cons_self in
     let m3 : Mem mp paths = mem-cons_of_mem wp (mem-cons_of_mem vp mem-cons_self) in
     let (_, is, _, failed) = rw known.in-None-read_input.is at known.read_input-prompt.ensures.io in
-    rw (only_own ends) (record { plain = tt; io = inr (omega, inl (failed_in is failed)) })
+    rw (only_own ends) (record { plain = tt; io = inr (inl (omega, inl (failed_in is failed))) })
 
 pub main-returns-then-not-write_all {𝓁} : needs.main-returns-then-not-write_all-goal {𝓁}
 main-returns-then-not-write_all known _ ends =
@@ -355,7 +355,7 @@ main-returns-then-not-write_all known _ ends =
     let m2 : Mem vp paths = mem-cons_of_mem wp mem-cons_self in
     let m3 : Mem mp paths = mem-cons_of_mem wp (mem-cons_of_mem vp mem-cons_self) in
     let (_, is, _, failed) = rw known.if-not-write_all.is at known.write_all.ensures.io in
-    rw (only_own ends) (record { plain = tt; io = inr (omega, inl (failed_in is failed)) })
+    rw (only_own ends) (record { plain = tt; io = inr (inl (omega, inl (failed_in is failed))) })
 
 pub main-returns-else-load {𝓁} : needs.main-returns-else-load-goal {𝓁}
 main-returns-else-load known _ ends =

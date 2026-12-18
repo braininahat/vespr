@@ -10,13 +10,13 @@
 
 use std::env;
 
-ghost { from Rattle.files.specs use Exits, Safe };
+ghost { from Rattle.files.specs use ExitsWith, Safe };
 ghost { from Rattle.std.specs.System.Io use Own, all_calls };
 ghost { use vespr.Run as run };
 ghost { use Rattle.json.specs as json_specs };
 ghost { use Rattle.model.specs as model_specs };
 
-/// A call failed, or a path was bad.
+/// A call failed, or a path was bad. The contract pins each status to its reason.
 const FAILED: u8 = 1;
 
 /// Fewer than four arguments.
@@ -32,7 +32,7 @@ where
     logic l
     always io { Own (Safe (specs.paths_in this-call.inputs.arguments)) io.log }
     ensures io {
-        Exits (specs.paths_in this-call.inputs.arguments) (specs.TooFew this-call.inputs.arguments)
+        ExitsWith (specs.paths_in this-call.inputs.arguments) (specs.TooFew this-call.inputs.arguments)
           (specs.Answers this-call.inputs.arguments) (specs.Refuses this-call.inputs.arguments)
           result (all_calls io.log)
     }

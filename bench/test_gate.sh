@@ -15,8 +15,8 @@ fail() { echo "FAIL  $1"; FAILS=$((FAILS + 1)); }
 # ---- extractor unit tests ---------------------------------------------------------------------
 ext() { "$PY" "$HERE/gate_util.py" contract-text; }
 src=$'fn helper() -> u8 {\n    1\n}\n\nfn main() -> u8\n    requires a\n    always io { specs.X }\n{\n    body();\n}\n'
-want=$'fn main() -> u8\n    requires a\n    always io { specs.X }\n'
-[ "$(printf '%s' "$src" | ext; echo x)" = "$want"x ] && pass "extractor: signature and clauses only" || fail "extractor: signature and clauses only"
+want=$'fn helper() -> u8 {\n    1\n}\n\nfn main() -> u8\n    requires a\n    always io { specs.X }\n'
+[ "$(printf '%s' "$src" | ext; echo x)" = "$want"x ] && pass "extractor: everything up to main's body" || fail "extractor: everything up to main's body"
 a=$(printf '%s' "$src" | ext); b=$(printf '%s' "${src/body()/other()}" | ext)
 [ "$a" = "$b" ] && pass "extractor: body change invisible" || fail "extractor: body change invisible"
 b=$(printf '%s' "${src/requires a/requires b}" | ext)

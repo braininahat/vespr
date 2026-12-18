@@ -4,5 +4,5 @@
 pub mod Claims
 pub mod Lemmas
 pub from Rattle.files.specs.Claims use
-    Exits, Failed, HasBadPath, ReadAll, ReadRest, ReadsFile, ReadsFiles, ReadsWhole, Reading, Refused,
+    Exits, ExitsWith, Failed, HasBadPath, ReadAll, ReadRest, ReadsFile, ReadsFiles, ReadsWhole, Reading, Refused,
     Safe, Served, Visited, Visiting, Wrote, WroteAll, Writing, is_path

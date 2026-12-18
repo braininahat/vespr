@@ -161,6 +161,18 @@ mod _ {κ} (paths : List (List ℕ)) (Unusable : Type 0)
       ⊎ ((0 < status)
         × (Failed calls ⊎ Unusable ⊎ HasBadPath paths ⊎ Refused calls))
 
+  -- The same, with each kind of exit pinned to its own status, and no other status: 0 answered;
+  -- 1 a call failed or a path was bad; 2 the arguments were unusable; 3 it read everything whole
+  -- and `Refuses` holds of what it got.
+  abbrev pub ExitsWith : (status : ℕ) (calls : List Exchange) → Type κ
+  ExitsWith status calls =
+      ((status ≡ 0)
+        × (contents : List (List ℕ)) × (input out : List ℕ)
+        × Served paths calls contents input out × Answers contents input out)
+      ⊎ ((status ≡ 1) × (Failed calls ⊎ HasBadPath paths))
+      ⊎ ((status ≡ 2) × Unusable)
+      ⊎ ((status ≡ 3) × Refused calls)
+
 -- ---- What each of this crate's functions does, at any time and when it returns
 
 -- Since `old`, it has only read the descriptor.
@@ -209,3 +221,4 @@ WroteAll descriptor bytes old new result =
     (calls : List Exchange) × (old ++ calls ≡ new)
     × (all (is_transfer "write" descriptor) calls ≡ true)
     × elim result [ true ↦ Wrote descriptor calls bytes | false ↦ Failed calls ]
+
