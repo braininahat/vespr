@@ -5,6 +5,7 @@
 use core::marker::Model;
 
 ghost { use vespr.Json as spec };
+ghost { use vespr.Tokenizer as tokenizer };
 
 /// A JSON value. Numbers keep the text they were written with; strings and keys are code points.
 #[derive(Drop)]
@@ -200,4 +201,33 @@ pub fn chars(text: &[u32], pos: usize, fuel: usize) -> Option<(Vec<u32>, usize)>
         g -= 1;
     }
     None
+}
+
+/// How many digits 0-9 start the text at pos.
+#[total]
+pub fn digits(text: &[u32], pos: usize) -> usize
+    requires { pos ≤ length text.now }
+    ensures { result ≡ tokenizer.run (λ c. spec.is_digit c) (drop pos text.now) }
+    ensures fits { pos + result ≤ length text.now }
+{
+    let mut p = pos;
+    while p < text.len() && 48 <= text[p] && text[p] <= 57 {
+        p += 1;
+    }
+    p - pos
+}
+
+/// The code points from start up to end.
+#[total]
+pub fn copy(text: &[u32], start: usize, end: usize) -> Vec<u32>
+    requires { start ≤ end × end ≤ length text.now }
+    ensures { result ≡ take (end - start) (drop start text.now) }
+{
+    let mut out: Vec<u32> = Vec::new();
+    let mut i = start;
+    while i < end {
+        out.push(text[i]);
+        i += 1;
+    }
+    out
 }
