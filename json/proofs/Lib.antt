@@ -9,6 +9,7 @@ pub mod Digits
 pub mod Numbers
 pub mod Collections
 pub mod Values
+pub mod Fields
 pub mod Drops
 pub mod Skips
 pub mod Words
@@ -20,6 +21,7 @@ pub mod ValueGoals
 pub mod ArrayGoals
 pub mod ObjectGoals
 pub mod ParseGoals
+pub mod Lookup
 pub from Rattle.json.crate.proofs.Drops use
     Json-impl-Drop-drop-drop-value-field-0-ends, Json-impl-Drop-drop-drop-value-field-0-ends-2
 pub from Rattle.json.crate.proofs.Skips use
@@ -56,4 +58,11 @@ pub from Rattle.json.crate.proofs.ObjectGoals use
     object-returns-else-chars, object-returns-then-not-at-2, object-returns-else-value,
     object-returns-then-at-2, object-returns-then-not-at-3, object-loop-g-preserved, object-returns
 pub from Rattle.json.crate.proofs.ParseGoals use parse-returns-else-value, parse-returns
+pub from Rattle.json.crate.proofs.Lookup use
+    same-returns-then-a-b, same-loop-i-preserved, same-returns,
+    field-returns-then-same, field-loop-i-preserved, field-returns,
+    as_nat_below-returns-else-j, as_nat_below-returns-then-bound-eq0,
+    as_nat_below-returns-then-n-eq1, as_nat_below-returns-else-n-eq1,
+    as_nat_below-returns-then-c-gt57, as_nat_below-returns-then-next-b,
+    as_nat_below-loop-i-preserved, as_nat_below-returns
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic

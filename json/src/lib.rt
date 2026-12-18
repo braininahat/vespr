@@ -417,3 +417,86 @@ pub fn parse(text: &[u32]) -> Option<Json>
     let Some((v, q)) = value(text, 0, fuel) else { return None };
     if q == n { Some(v) } else { None }
 }
+
+/// Whether two keys are the same code points.
+#[total]
+pub fn same(a: &[u32], b: &[u32]) -> bool
+    ensures { result ≡ specs.same_key a.now b.now }
+{
+    let mut i = 0;
+    while i < a.len() && i < b.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    a.len() == b.len()
+}
+
+/// The value of an object's first member with this key, as the Spec's field finds it.
+#[total]
+pub fn field<'a>(members: &'a [(Vec<u32>, Json)], key: &[u32]) -> Option<&'a Json>
+    ensures { specs.seen (λ r. r.now) result ≡ spec.field (specs.members members.now) key.now }
+{
+    let mut i = 0;
+    while i < members.len() {
+        if same(&members[i].0, key) {
+            return Some(&members[i].1);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// An object's members, in order; none if the value is no object.
+#[total]
+pub fn as_object(j: &Json) -> Option<&[(Vec<u32>, Json)]>
+    ensures { specs.seen (λ r. specs.members r.now) result ≡ specs.object_of j.now }
+{
+    match j {
+        Json::Object(ms) => Some(ms.as_slice()),
+        _ => None,
+    }
+}
+
+/// An array's values, in order; none if the value is no array.
+#[total]
+pub fn as_array(j: &Json) -> Option<&[Json]>
+    ensures { specs.seen (λ r. specs.values r.now) result ≡ specs.array_of j.now }
+{
+    match j {
+        Json::Array(vs) => Some(vs.as_slice()),
+        _ => None,
+    }
+}
+
+/// The natural number that j writes, if j is a number written with digits only and it is below bound.
+#[total]
+pub fn as_nat_below(j: &Json, bound: u64) -> Option<u64>
+    ensures { result ≡ specs.below bound (spec.as_nat j.now) }
+{
+    let Json::Number(t) = j else { return None };
+    let n = t.len();
+    if n == 0 || bound == 0 {
+        return None;
+    }
+    if t[0] == 48 {
+        if n == 1 { return Some(0); } else { return None; }
+    }
+    let b = bound as u128;
+    let mut acc: u128 = 0;
+    let mut i = 0;
+    while i < n {
+        let c = t[i];
+        if c < 48 || c > 57 {
+            return None;
+        }
+        let next = acc * 10 + (c - 48) as u128;
+        if next >= b {
+            return None;
+        }
+        acc = next;
+        i += 1;
+    }
+    Some(acc as u64)
+}

@@ -5,13 +5,14 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.json.crate.proofs.Collections use members_after, values_after
 from native.List use drop, length
 use Rattle.json.crate.given as given
-from Rattle.json.crate.given use array-given, object-given, chars-given, copy-given, digits-given, lit-given, skip_ws-given
+from Rattle.json.crate.given use same-given, field-given, as_nat_below-given, array-given, object-given, chars-given, copy-given, digits-given, lit-given, skip_ws-given
 from native.List use take
 from vespr.Tokenizer use run
 from Rattle.json.crate.proofs.Strings use chars_after
 from Rattle.json.crate.proofs.Sizes use size
 from std.Path use ◌≡◌
 use vespr.Json as spec
+use Rattle.json.specs as specs
 
 abbrev pub Json-impl-Drop-drop-size {𝓁} : given.Json-impl-Drop-drop-size-type {𝓁}
 Json-impl-Drop-drop-size = size
@@ -77,4 +78,30 @@ object = record {
       × (spec.members_open now.fuel (drop now.pos now.text.now)
           ≡ members_after now.items (spec.members now.g (drop now.p now.text.now)));
   loop-g-measure = λ now. now.g;
+}
+
+-- The keys agree so far; the rest decides.
+abbrev pub same {𝓁} : same-given {𝓁, _}
+same = record {
+  loop-i = λ now. (now.i ≤ length now.a.now) × (now.i ≤ length now.b.now)
+      × (specs.same_key now.a.now now.b.now ≡ specs.same_key (drop now.i now.a.now) (drop now.i now.b.now));
+  loop-i-measure = λ now. length now.a - now.i;
+}
+
+-- No member before i has the key.
+abbrev pub field {𝓁} : field-given {𝓁, _}
+field = record {
+  loop-i = λ now. (now.i ≤ length now.members.now)
+      × (spec.field (specs.members now.members.now) now.key.now
+          ≡ spec.field (specs.members (drop now.i now.members.now)) now.key.now);
+  loop-i-measure = λ now. length now.members - now.i;
+}
+
+-- acc is the value of the digits before i, and it is below the bound.
+abbrev pub as_nat_below {𝓁} : as_nat_below-given {𝓁, _}
+as_nat_below = record {
+  loop-i = λ now. (now.i ≤ now.n) × (now.n ≡ length now.t.now) × (now.b ≡ now.bound) × (now.acc < now.b)
+      × (specs.below now.bound (spec.as_nat now.j.now)
+          ≡ specs.below now.bound (spec.digits_value now.acc (drop now.i now.t.now)));
+  loop-i-measure = λ now. now.n - now.i;
 }
