@@ -94,7 +94,7 @@ def iteration(k, branch, model, timeout):
     try:
         start = time.time()
         run = subprocess.run(
-            ["claude", "-p", PROMPT.format(history=history_note()), "--model", model,
+            ["claude", "-p", PROMPT.replace("{history}", history_note()), "--model", model,
              "--output-format", "json", "--permission-mode", "acceptEdits",
              "--allowedTools", *TOOLS],
             cwd=wt, env=env, capture_output=True, text=True, timeout=timeout)
