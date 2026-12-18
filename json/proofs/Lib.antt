@@ -23,6 +23,7 @@ pub mod ArrayGoals
 pub mod ObjectGoals
 pub mod ParseGoals
 pub mod Lookup
+pub mod Decoding
 pub from Rattle.json.crate.proofs.Drops use
     Json-impl-Drop-drop-drop-value-field-0-ends, Json-impl-Drop-drop-drop-value-field-0-ends-2
 pub from Rattle.json.crate.proofs.Skips use
@@ -66,4 +67,10 @@ pub from Rattle.json.crate.proofs.Lookup use
     as_nat_below-returns-then-n-eq1, as_nat_below-returns-else-n-eq1,
     as_nat_below-returns-then-c-gt57, as_nat_below-returns-then-next-b,
     as_nat_below-loop-i-preserved, as_nat_below-returns
+pub from Rattle.json.crate.proofs.Decoding use
+    decode_at-returns-then-b0-lt128, decode_at-returns-then-b0-lt194, decode_at-returns-then-b0-gt244,
+    decode_at-returns-then-n-lt2, decode_at-returns-then-not-cont, decode_at-returns-then-b0-lt224,
+    decode_at-returns-then-n-lt3, decode_at-returns-then-not-three_ok, decode_at-returns-then-b0-lt240,
+    decode_at-returns-then-n-lt4, decode_at-returns-then-not-four_ok, decode_at-returns,
+    utf8-loop-p-init, utf8-returns-else-decode_at, utf8-loop-p-preserved, utf8-returns
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
