@@ -50,3 +50,8 @@ pub from Rattle.weights.crate.proofs.Collecting use blocks-loop-l-init, blocks-r
 pub mod Whole
 pub mod Loading
 pub from Rattle.weights.crate.proofs.Loading use load-returns-else-header, load-returns
+pub mod Utf8
+pub mod Heads
+pub mod Heading
+pub from Rattle.weights.crate.proofs.Heading use
+    header-returns-then-n-len, header-returns-else-utf8, header-returns-else-parse, header-returns

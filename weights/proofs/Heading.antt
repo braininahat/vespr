@@ -1,0 +1,125 @@
+-- The answers for `header`.
+from RattleGenerated.Prelude use ThisTarget
+mod Heading ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
+from Rattle.weights.crate.needs use
+    header-returns-then-n-len-goal, header-returns-else-utf8-goal, header-returns-else-parse-goal, header-returns-goal
+from Rattle.weights.crate.proofs.Bytes use le8
+from Rattle.weights.crate.proofs.Heads use header_found, header_long, header_no_json, header_no_object, header_no_text
+from Rattle.weights.specs use Header
+from Rattle.json.specs use Decoded, members
+from native.List use drop, drop-take, length, take
+from std.List use List
+from std.Logic use inl, inr
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from vespr.Json use Json, Members, object, parse
+from vespr.Safetensors use le
+from vespr.Tokenizer use IsText
+
+pub header-returns-then-n-len {𝓁} : header-returns-then-n-len-goal {𝓁}
+header-returns-then-n-len known =
+    let F = known.args.file.now in
+    let ln : known.len-len.result ≡ length F = known.len-len.ensures.value in
+    let h8 : 8 ≤ length F = subst (λ x. 8 ≤ x) ln known.if-len-lt8.is in
+    let N = le (take 8 F) in
+    let w1 : known.word.result ≡ le (take 4 (drop 0 F)) = known.word.ensures.value in
+    let w2 : known.word-2.result ≡ le (take 4 (drop 4 F)) = known.word-2.ensures.value in
+    let l8 : N ≡ le (take 4 (drop 0 F)) + 4294967296 * le (take 4 (drop 4 F)) = le8 F h8 in
+    let ni = known.n.is in
+    let nn : known.n.result ≡ N = ni ∙ rw (w1, w2) (sym l8) in
+    let gt = known.if-n-len.is in
+    header_long F omega
+
+-- The bytes that the code decodes are the header's.
+header_bytes : (F : List ℕ) (e : ℕ) (b : List ℕ) → b ≡ drop 8 (take e F) → 8 ≤ e → b ≡ take (e - 8) (drop 8 F)
+header_bytes F e b h _ = h ∙ drop-take 8 e F
+
+pub header-returns-else-utf8 {𝓁} : header-returns-else-utf8-goal {𝓁}
+header-returns-else-utf8 known =
+    let F = known.args.file.now in
+    let ln : known.len-len.result ≡ length F = known.len-len.ensures.value in
+    let h8 : 8 ≤ length F = subst (λ x. 8 ≤ x) ln known.if-len-lt8.is in
+    let N = le (take 8 F) in
+    let w1 : known.word.result ≡ le (take 4 (drop 0 F)) = known.word.ensures.value in
+    let w2 : known.word-2.result ≡ le (take 4 (drop 4 F)) = known.word-2.ensures.value in
+    let l8 : N ≡ le (take 4 (drop 0 F)) + 4294967296 * le (take 4 (drop 4 F)) = le8 F h8 in
+    let ni = known.n.is in
+    let nn : known.n.result ≡ N = ni ∙ rw (w1, w2) (sym l8) in
+    let ei = known.end.is in
+    let B = known.index.result.now in
+    let b0 : B ≡ drop 8 (take known.end.result F) = known.index.ensures.value in
+    let em : known.end.result - 8 ≡ N = omega in
+    let bB : B ≡ take N (drop 8 F) = header_bytes F known.end.result B b0 omega ∙ ap (λ k. take k (drop 8 F)) em in
+    let D = subst (Decoded B) known.in-None.is known.utf8-text.ensures.value in
+    header_no_text F (λ t it. D t (subst (λ x. IsText x t) (sym bB) it))
+
+pub header-returns-else-parse {𝓁} : header-returns-else-parse-goal {𝓁}
+header-returns-else-parse known =
+    let F = known.args.file.now in
+    let ln : known.len-len.result ≡ length F = known.len-len.ensures.value in
+    let h8 : 8 ≤ length F = subst (λ x. 8 ≤ x) ln known.if-len-lt8.is in
+    let N = le (take 8 F) in
+    let w1 : known.word.result ≡ le (take 4 (drop 0 F)) = known.word.ensures.value in
+    let w2 : known.word-2.result ≡ le (take 4 (drop 4 F)) = known.word-2.ensures.value in
+    let l8 : N ≡ le (take 4 (drop 0 F)) + 4294967296 * le (take 4 (drop 4 F)) = le8 F h8 in
+    let ni = known.n.is in
+    let nn : known.n.result ≡ N = ni ∙ rw (w1, w2) (sym l8) in
+    let ei = known.end.is in
+    let B = known.index.result.now in
+    let b0 : B ≡ drop 8 (take known.end.result F) = known.index.ensures.value in
+    let em : known.end.result - 8 ≡ N = omega in
+    let bB : B ≡ take N (drop 8 F) = header_bytes F known.end.result B b0 omega ∙ ap (λ k. take k (drop 8 F)) em in
+    let cs = known.in-Some.field-0 in
+    let it : IsText B cs = subst (Decoded B) known.in-Some.is known.utf8-text.ensures.value in
+    let tx : known.as_slice.result.now ≡ cs = known.as_slice.ensures.value in
+    let ps : parse cs ≡ none = ap parse (sym tx) ∙ sym known.parse-j.ensures.value ∙ known.in-None-parse.is in
+    header_no_json F cs (subst (λ x. IsText x cs) bB it) ps
+
+pub header-returns {𝓁} : header-returns-goal {𝓁}
+header-returns known =
+    let F = known.args.file.now in
+    let ln : known.len-len.result ≡ length F = known.len-len.ensures.value in
+    let h8 : 8 ≤ length F = subst (λ x. 8 ≤ x) ln known.if-len-lt8.is in
+    let N = le (take 8 F) in
+    let w1 : known.word.result ≡ le (take 4 (drop 0 F)) = known.word.ensures.value in
+    let w2 : known.word-2.result ≡ le (take 4 (drop 4 F)) = known.word-2.ensures.value in
+    let l8 : N ≡ le (take 4 (drop 0 F)) + 4294967296 * le (take 4 (drop 4 F)) = le8 F h8 in
+    let ni = known.n.is in
+    let nn : known.n.result ≡ N = ni ∙ rw (w1, w2) (sym l8) in
+    let ei = known.end.is in
+    let fit = known.if-n-len.is in
+    let B = known.index.result.now in
+    let b0 : B ≡ drop 8 (take known.end.result F) = known.index.ensures.value in
+    let em : known.end.result - 8 ≡ N = omega in
+    let bB : B ≡ take N (drop 8 F) = header_bytes F known.end.result B b0 omega ∙ ap (λ k. take k (drop 8 F)) em in
+    let cs = known.in-Some.field-0 in
+    let it : IsText B cs = subst (Decoded B) known.in-Some.is known.utf8-text.ensures.value in
+    let it2 : IsText (take N (drop 8 F)) cs = subst (λ x. IsText x cs) bB it in
+    let tx : known.as_slice.result.now ≡ cs = known.as_slice.ensures.value in
+    let j = known.in-Some-parse.field-0 in
+    let ps : parse cs ≡ some j = ap parse (sym tx) ∙ sym known.parse-j.ensures.value ∙ known.in-Some-parse.is in
+    elim known.match-j.branch [
+    | inl way ↦
+        let ms = way.in-Object.field-0 in
+        let po : parse cs ≡ some (object (members ms)) = ps ∙ ap some way.in-Object.is in
+        let ee : known.end.result ≡ 8 + N = omega in
+        let inside : known.end.result ≤ length F = omega in
+        subst (Header F) (sym way.value-is) (header_found F cs ms known.end.result ee inside it2 po)
+    | inr way ↦
+        subst (Header F) (sym way.value-is) (header_no_object F cs j it2 ps (λ m e.
+          elim way.in_default.is [
+          | inl a ↦ absurd (cc only (sym a.is ∙ e))
+          | inr b ↦ elim b [
+            | inl a ↦ absurd (cc only (sym a.is ∙ e))
+            | inr c ↦ elim c [
+              | inl a ↦ absurd (cc only (sym a.is ∙ e))
+              | inr d ↦ elim d [
+                | inl a ↦ absurd (cc only (sym a.is ∙ e))
+                | inr a ↦ absurd (cc only (sym a.is ∙ e))
+                ]
+              ]
+            ]
+          ]))
+    ]
