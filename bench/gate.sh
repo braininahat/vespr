@@ -18,7 +18,11 @@ GATE_MARGIN=${GATE_MARGIN:-0.02}
 GATE_BUILD_CMD=${GATE_BUILD_CMD:-'PATH=$HOME/.local/bin:$PATH bazel build //app:vespr //app:verdict 2>&1'}
 GATE_TEST_CMD=${GATE_TEST_CMD:-"\"$GATE_PYTHON\" tests/binary_vs_oracle.py <binary>"}
 GATE_BENCH_CMD=${GATE_BENCH_CMD:-"\"$GATE_PYTHON\" bench/run.py <binary> 7"}
-TRUST_PATTERNS=('proved = False' '--unproved' '#[unproved]' 'axiom' 'postulate' 'trusted' 'foreign')
+TRUST_PATTERNS=('proved = False' '--unproved' '#[unproved]' 'axiom' 'postulate' 'trusted' 'foreign'
+  'unsafe' 'unconfined' 'proves_on_build' 'allow-holes' '--interfaces' 'native-extensions')
+# A candidate may change only code, proofs and crate specs: never the build wiring, the tests, the
+# reference data, the benchmark or this gate. (spec/, app/specs and files/specs are held fixed below.)
+ALLOWED_PATHS='^([a-z_]+/(src/[^/]+\.rt|proofs/[^/]+\.antt|specs/[^/]+\.antt)|compose/src/[^/]+\.antt)$'
 # -----------------------------------------------------------------------------------------------
 
 [ $# -eq 2 ] || { echo "usage: $0 BASE CANDIDATE" >&2; exit 2; }
@@ -59,6 +63,10 @@ c_con=$("$GATE_PYTHON" "$UTIL" contract-hash "$ROOT" "$CAND" --strict 2>"$TMP/er
   reject contract "main's contract cannot be extracted" "$(cat "$TMP/err")"
 [ "$b_con" = "$c_con" ] || reject contract "main's contract or app/specs changed" "base $b_con candidate $c_con"
 
+# b2. only code, proofs and crate specs changed
+bad_paths=$(git -C "$ROOT" diff --name-only "$BASE" "$CAND" | grep -Ev "$ALLOWED_PATHS" || true)
+[ -z "$bad_paths" ] || reject paths "changed files outside code, proofs and crate specs" "$bad_paths"
+
 # c. no trust added (tracked files outside docs/, bench/, *.md)
 count_trust() { # rev pattern
   git -C "$ROOT" grep -I -o -F -e "$2" "$1" -- . ':(exclude)docs' ':(exclude)bench' ':(exclude)*.md' 2>/dev/null | wc -l || true
@@ -90,10 +98,15 @@ build_seconds=$(echo "$(date +%s.%N) - $t0" | bc 2>/dev/null || "$GATE_PYTHON" -
 "$GATE_PYTHON" "$UTIL" axioms <"$LOG" >"$TMP/axioms"
 # The base's record, or its nearest first-parent ancestor's: the loop puts each accepted record in a
 # data commit on top of the candidate, and that data commit is the next base.
-base_rec=$HIST/$BASE.json
+# Read from the base commit itself, so nothing outside git can change what the candidate must beat.
+base_rec=$TMP/none.json
 for rev in $(git -C "$ROOT" rev-list --first-parent --max-count=200 "$BASE"); do
-  if [ -f "$HIST/$rev.json" ]; then base_rec=$HIST/$rev.json; break; fi
+  if git -C "$ROOT" show "$BASE:bench/history/$rev.json" >"$TMP/base_rec.json" 2>/dev/null; then
+    base_rec=$TMP/base_rec.json; break
+  fi
 done
+[ -f "$base_rec" ] || [ "${GATE_ALLOW_FIRST:-0}" = 1 ] ||
+  reject record "no history record in the base's ancestry (set GATE_ALLOW_FIRST=1 only for the first)" "$BASE"
 if [ -f "$base_rec" ]; then
   "$GATE_PYTHON" "$UTIL" jget "$base_rec" axioms >"$TMP/base_axioms"
   if ! diff -q "$TMP/base_axioms" "$TMP/axioms" >/dev/null; then
@@ -103,16 +116,23 @@ else
   echo "axiom list not compared: no history record for base $BASE" >>"$NOTES"
 fi
 
+# The judge (tests, reference data, benchmark) comes from the base commit, never from the candidate.
+JUDGE=$TMP/judge
+mkdir -p "$JUDGE/weights"
+git -C "$ROOT" archive "$BASE" tests reference bench/run.py | tar -x -C "$JUDGE" ||
+  reject test "cannot extract the judge from the base" "$BASE"
+ln -s "$ROOT/weights/gpt2" "$JUDGE/weights/gpt2"
+
 # e. correctness
 set +e
-(cd "$WT" && bash -c "$(subst "$GATE_TEST_CMD")") >"$TMP/test.out" 2>&1
+(cd "$JUDGE" && bash -c "$(subst "$GATE_TEST_CMD")") >"$TMP/test.out" 2>&1
 test_rc=$?
 set -e
 [ "$test_rc" -eq 0 ] || reject test "correctness test failed (exit $test_rc)" "$(tail -n 20 "$TMP/test.out")"
 
 # f. speed
 set +e
-(cd "$WT" && bash -c "$(subst "$GATE_BENCH_CMD")") >"$TMP/bench.out" 2>"$TMP/bench.err"
+(cd "$JUDGE" && bash -c "$(subst "$GATE_BENCH_CMD")") >"$TMP/bench.out" 2>"$TMP/bench.err"
 bench_rc=$?
 set -e
 [ "$bench_rc" -eq 0 ] || reject speed "benchmark failed (exit $bench_rc)" "$(tail -n 20 "$TMP/bench.err")"
