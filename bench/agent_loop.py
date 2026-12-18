@@ -89,7 +89,7 @@ def iteration(k, branch, model, timeout):
     wt = ROOT.parent / f"vespr-loop-{k}-{base[:7]}"
     name = f"loop/{k}-{base[:7]}"
     git("worktree", "add", "-q", "-b", name, str(wt), base)
-    env = dict(os.environ, PATH=f"{Path.home()}/.local/bin:{os.environ['PATH']}")
+    env = dict(os.environ, PATH=f"{Path.home()}/.local/bin:{ROOT.parent}/rattle/rattle/build/cargo/release:{os.environ['PATH']}")
     log = OUT / f"loop-{k}.json"
     try:
         start = time.time()
