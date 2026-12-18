@@ -19,7 +19,7 @@ from vespr.Tokenizer use Bytes, IsText, Tables, decode, encode
 from Rattle.json.specs use below, decode1
 from Rattle.vespr.crate.proofs.Unique use same_text
 from Rattle.vespr.crate.proofs.Utf8 use complete, decode_nil, split
-from Rattle.vespr.crate.proofs.Helpers use below_some
+from Rattle.vespr.crate.proofs.Helpers use below_none, below_some
 
 -- ---- Each Inputs that Accepts is the one that the code read
 
@@ -43,6 +43,21 @@ pub dropped : (n : ℕ) → below 1025 (some n) ≡ none → 1025 ≤ n
 dropped n h = elim (split n 1025) [
     | inl lt ↦ let x : some n ≡ none = sym (below_some 1025 n lt) ∙ h in absurd (cc only x)
     | inr ge ↦ ge
+    ]
+
+pub below_big : (n : ℕ) → 1025 ≤ n → below 1025 (some n) ≡ none
+unfolding std.Option.Option-elim
+below_big n h = grind_qf
+
+-- What `count_of` keeps is the Spec's N, at most 1024.
+pub kept : (o : Option ℕ) (n : ℕ) → some n ≡ below 1025 o → (o ≡ some n) × (n ≤ 1024)
+kept none n h = let x : some n ≡ none = h ∙ below_none 1025 in absurd (cc only x)
+kept (some k) n h = elim (split k 1025) [
+    | inl lt ↦
+        let e : some n ≡ some k = h ∙ below_some 1025 k lt in
+        let e' : n ≡ k = cc only e in
+        (ap some (sym e'), omega only (e', lt))
+    | inr ge ↦ let x : some n ≡ none = h ∙ below_big k ge in absurd (cc only x)
     ]
 
 abbrev pub InVocab : List ℕ → Type 0

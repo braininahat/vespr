@@ -4,4 +4,5 @@ pub mod Utf8
 pub mod Unique
 pub mod Helpers
 pub mod Answer
+pub mod Main
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic

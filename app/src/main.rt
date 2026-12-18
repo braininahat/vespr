@@ -56,7 +56,7 @@ where
     if ids.len() == 0 {
         return REFUSED;
     }
-    if ids.len() + n > 1024 {
+    if ids.len() > 1024 - n {
         return REFUSED;
     }
     if !in_vocab(&ids) {
