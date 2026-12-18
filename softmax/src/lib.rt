@@ -1,0 +1,38 @@
+//! Softmax on f32, with the largest score subtracted before exponentiating.
+
+#![targets("x86_64-linux")]
+
+/// p[k] = exp(s[k]) / Σⱼ exp(s[j]) over all of s.
+#[total]
+pub fn softmax<level l>(s: &[f32], p: &mut [f32])
+where
+    l >= 1,
+    logic l
+    requires { length p.old ≡ length s.now }
+    requires fits { specs.SoftmaxFits s.now }
+    ensures { length p.new ≡ length p.old }
+    ensures near { specs.NearSoftmaxAll s.now p.new }
+{
+    let n = s.len();
+    let mut top = s[0];
+    let mut k = 1;
+    while k < n {
+        if s[k] > top {
+            top = s[k];
+        }
+        k += 1;
+    }
+    let mut total = 0.0f32;
+    let mut k = 0;
+    while k < n {
+        let e = (s[k] - top).exp();
+        p[k] = e;
+        total = total + e;
+        k += 1;
+    }
+    let mut k = 0;
+    while k < n {
+        p[k] = p[k] / total;
+        k += 1;
+    }
+}

@@ -1,0 +1,38 @@
+//! Layer norm on f32: y = g · (x − mean) / √(variance + 10⁻⁵) + b.
+
+#![targets("x86_64-linux")]
+
+/// The layer norm of GPT-2, over all of x.
+#[total]
+pub fn layer_norm<level l>(x: &[f32], g: &[f32], b: &[f32], y: &mut [f32])
+where
+    l >= 1,
+    logic l
+    requires { length g.now ≡ length x.now × length b.now ≡ length x.now × length y.old ≡ length x.now }
+    requires fits { specs.NormFits x.now g.now b.now }
+    ensures { length y.new ≡ length y.old }
+    ensures near { specs.NearNormAll x.now g.now b.now y.new }
+    ensures bounded { specs.NormBounded g.now b.now y.new }
+{
+    let n = x.len();
+    let mut sum = 0.0f32;
+    let mut i = 0;
+    while i < n {
+        sum = sum + x[i];
+        i += 1;
+    }
+    let mean = sum / (n as f32);
+    let mut squares = 0.0f32;
+    let mut i = 0;
+    while i < n {
+        let d = x[i] - mean;
+        squares = d.mul_add(d, squares);
+        i += 1;
+    }
+    let sigma = (squares / (n as f32) + 1.0e-5f32).sqrt();
+    let mut j = 0;
+    while j < n {
+        y[j] = g[j] * ((x[j] - mean) / sigma) + b[j];
+        j += 1;
+    }
+}

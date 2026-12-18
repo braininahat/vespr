@@ -1,0 +1,27 @@
+-- What the layer norm kernel promises, in the Spec's terms.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌
+from native.List use length
+from reals.Field.CompleteField use abs
+from std.List use List
+from Rattle.kernels.specs use AllFinite, vec
+from Rattle.lemmas.specs.Prelude use Float
+from vespr.Faithful use NearNorm
+from vespr.Real use whole, ℝ, ℝ_field, 𝟙, ◌*◌, ◌+◌ as ◌+ℝ◌, ◌≤◌
+
+-- The inputs: finite, at most 2⁵² in size (the residual stream of GPT-2 small stays far below),
+-- with gains and biases at most 2¹⁰, over 1 to 2²⁰ features.
+abbrev pub NormFits : (xs gs bs : List Float) → Type 0
+NormFits xs gs bs =
+    AllFinite xs × AllFinite gs × AllFinite bs × (0 < length xs) × (length xs < 1048576)
+      × ((k : ℕ) → k < length xs → abs (vec xs k) ≤ whole (2 ^ 52))
+      × ((k : ℕ) → k < length xs → (abs (vec gs k) ≤ whole 1024) × (abs (vec bs k) ≤ whole 1024))
+
+-- The outputs are finite and within the Stage tolerance of the exact layer norm of the inputs.
+abbrev pub NearNormAll : (xs gs bs ys : List Float) → Type 0
+NearNormAll xs gs bs ys = AllFinite ys × NearNorm (length xs) (vec gs) (vec bs) (vec xs) (vec ys)
+
+-- And they are small, however large the inputs: a normalized entry is at most √n in size.
+abbrev pub NormBounded : (gs bs ys : List Float) → Type 0
+NormBounded gs bs ys =
+    (j : ℕ) → j < length ys
+    → abs (vec ys j) ≤ abs (vec gs j) * whole (length ys + 1) +ℝ abs (vec bs j) +ℝ 𝟙

@@ -1,0 +1,19 @@
+-- What the softmax kernel promises, in the Spec's terms.
+from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌
+from native.List use length
+from reals.Field.CompleteField use abs
+from std.List use List
+from Rattle.kernels.specs use AllFinite, vec
+from Rattle.lemmas.specs.Prelude use Float
+from vespr.Faithful use NearSoftmax
+from vespr.Real use whole, ℝ, ℝ_field, ◌≤◌
+
+-- The scores: finite and at most 2⁶⁴ in size, 1 to 2²⁰ of them.
+abbrev pub SoftmaxFits : List Float → Type 0
+SoftmaxFits ss =
+    AllFinite ss × (0 < length ss) × (length ss < 1048576)
+      × ((k : ℕ) → k < length ss → abs (vec ss k) ≤ whole (2 ^ 64))
+
+-- The weights are finite and each within its Stage tolerance of the exact softmax.
+abbrev pub NearSoftmaxAll : (ss ps : List Float) → Type 0
+NearSoftmaxAll ss ps = AllFinite ps × NearSoftmax (length ss) (vec ss) (vec ps)

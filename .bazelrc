@@ -5,3 +5,4 @@ test --test_output=errors
 # Rattle's options for this machine, such as where its built compiler is.
 try-import %workspace%/../rattle/rattle/user.bazelrc
 try-import %workspace%/user.bazelrc
+build --disk_cache=~/.cache/vespr-bazel

@@ -30,11 +30,12 @@ char_byte c = char_byte_below 256 c
 abbrev pub token_bytes : List ℕ → Option Bytes
 token_bytes text = all_some (map char_byte text)
 
--- vocab.json: an object from each token's text to its id.
+-- vocab.json: an object from each token's text to its id, which is below 2³².
 unfoldable pub vocab_entries : Members → Option Vocab
 vocab_entries no_members = some []
 vocab_entries (member_then key v ms) =
-    then (token_bytes key) λ b. then (as_nat v) λ id. then (vocab_entries ms) λ rest. some ((b, id) ∷ rest)
+    then (token_bytes key) λ b. then (as_nat v) λ id.
+    cond (ltb id 4294967296) (then (vocab_entries ms) λ rest. some ((b, id) ∷ rest)) none
 
 abbrev pub vocab_of : List ℕ → Option Vocab
 vocab_of text = then (parse text) λ j. elim j [ object ms ↦ vocab_entries ms | _ ↦ none ]
