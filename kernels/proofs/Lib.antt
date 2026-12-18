@@ -8,6 +8,7 @@ pub mod Rows
 pub mod Cols
 pub mod Mix
 pub mod From
+pub mod Seg
 
 from Rattle.kernels.crate.needs use
     dot_cols-loop-j-preserved-goal, dot_cols-loop-k-preserved-goal, dot_cols-returns-clause-near-goal
@@ -49,6 +50,21 @@ from native.List use length
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.kernels.crate.needs use
+    dense_rows-loop-j-preserved-goal, dense_rows-loop-k-preserved-goal, dense_rows-loop-k-2-preserved-goal,
+    dense_rows-in_bounds-w-2-goal, dense_rows-in_bounds-w-3-goal, dense_rows-in_bounds-w-4-goal,
+    dense_rows-in_bounds-w-5-goal, dense_rows-in_bounds-w-6-goal, dense_rows-in_bounds-w-7-goal,
+    dense_rows-in_bounds-w-8-goal,
+    seg_join-not_nan_add-z-goal, seg_join-loop-j-preserved-goal,
+    seg_finish-not_nan_add-y-goal, seg_finish-loop-j-preserved-goal,
+    put_all-loop-i-preserved-goal
+from Rattle.kernels.crate.proofs.Seg use
+    finish_nan, finish_step, join_nan, join_step, put_step as put_all_step, row_at, seg_get, seg_hop, seg_put, seg_w_row,
+    zero_step
+from Rattle.kernels.specs use SegFits, SegOne, zero
+from native.List use get_or, set
+use RattleIeee.Arithmetic as Ieee
+from Rattle.lemmas.specs.Prelude use binary32
 
 pub dense_one-loop-i-init {𝓁} : dense_one-loop-i-init-goal {𝓁}
 dense_one-loop-i-init known =
@@ -732,3 +748,221 @@ first_best-returns known =
     let inv = known.loop-k.invariant in
     best_end known.args.v.now known.len-n.result known.loop-k.k known.loop-k.best inv.2 inv.1
       known.loop-k-test.is inv.3
+
+-- ---- dense_rows: rows r to r + n − 1, from zero
+
+pub dense_rows-loop-j-preserved {𝓁} : dense_rows-loop-j-preserved-goal {𝓁}
+dense_rows-loop-j-preserved known =
+    let inv = known.loop-j.invariant in
+    let lt = known.loop-j-test.is in
+    let jj = known.j.is in
+    let j = known.loop-j.j in
+    let len : length known.loop-j.y ≡ known.len-m.result = known.loop-j.y-keeps_length ∙ sym inv.1 in
+    let step : known.j.result ≤ known.len-m.result = omega in
+    let ly : j < length known.loop-j.y = subst (λ L. j < L) (sym len) lt in
+    (step, inv.1, inv.2,
+      zero_step known.args.x.now known.args.w.now known.len-m.result known.args.r j known.j.result
+        known.loop-j.y jj ly inv.3)
+
+-- Eight rows at a time: entry k gains the terms of rows i to i + 7, one fused multiply-add each.
+pub dense_rows-loop-k-preserved {𝓁} : dense_rows-loop-k-preserved-goal {𝓁}
+dense_rows-loop-k-preserved known =
+    let iinv = known.loop-i.invariant in
+    let kinv = known.loop-k.invariant in
+    let lt = known.loop-k-test.is in
+    let kk = known.k.is in
+    let xs = known.args.x.now in
+    let ws = known.args.w.now in
+    let r = known.args.r in
+    let m = known.len-m.result in
+    let i = known.loop-i.i in
+    let k = known.loop-k.k in
+    let len : length known.loop-k.y ≡ m =
+      known.loop-k.y-keeps_length ∙ known.loop-i.y-keeps_length ∙ known.loop-j.y-keeps_length ∙ sym iinv.1 in
+    let step : known.k.result ≤ m = omega in
+    let fits : SegFits xs ws m r = subst (λ q. SegFits xs ws q r) (sym iinv.1) known.requires.fits in
+    let top : i + 8 ≤ length xs = subst (λ q. i + 8 ≤ q) iinv.2 known.loop-i-test.is in
+    let a = seg_get xs ws m r i k known.loop-k.y known.element-y.value lt len known.element-y.is kinv.2 in
+    let h0 = seg_hop xs ws m r k i (i + 1) known.r0.result known.element-y.value known.element-x.value
+      known.element-w.value known.mul_add-a0.result refl fits lt omega known.element-x.is known.r0.is
+      known.element-w.is a known.mul_add-a0.ensures.number in
+    let h1 = seg_hop xs ws m r k (i + 1) (i + 2) known.r1.result known.mul_add-a0.result known.element-x-2.value
+      known.element-w-2.value known.mul_add-a1.result omega fits lt omega known.element-x-2.is
+      (row_at r i 1 m known.r1.result known.r1.is) known.element-w-2.is h0 known.mul_add-a1.ensures.number in
+    let h2 = seg_hop xs ws m r k (i + 2) (i + 3) known.r2.result known.mul_add-a1.result known.element-x-3.value
+      known.element-w-3.value known.mul_add-a2.result omega fits lt omega known.element-x-3.is
+      (row_at r i 2 m known.r2.result known.r2.is) known.element-w-3.is h1 known.mul_add-a2.ensures.number in
+    let h3 = seg_hop xs ws m r k (i + 3) (i + 4) known.r3.result known.mul_add-a2.result known.element-x-4.value
+      known.element-w-4.value known.mul_add-a3.result omega fits lt omega known.element-x-4.is
+      (row_at r i 3 m known.r3.result known.r3.is) known.element-w-4.is h2 known.mul_add-a3.ensures.number in
+    let h4 = seg_hop xs ws m r k (i + 4) (i + 5) known.r4.result known.mul_add-a3.result known.element-x-5.value
+      known.element-w-5.value known.mul_add-a4.result omega fits lt omega known.element-x-5.is
+      (row_at r i 4 m known.r4.result known.r4.is) known.element-w-5.is h3 known.mul_add-a4.ensures.number in
+    let h5 = seg_hop xs ws m r k (i + 5) (i + 6) known.r5.result known.mul_add-a4.result known.element-x-6.value
+      known.element-w-6.value known.mul_add-a5.result omega fits lt omega known.element-x-6.is
+      (row_at r i 5 m known.r5.result known.r5.is) known.element-w-6.is h4 known.mul_add-a5.ensures.number in
+    let h6 = seg_hop xs ws m r k (i + 6) (i + 7) known.r6.result known.mul_add-a5.result known.element-x-7.value
+      known.element-w-7.value known.mul_add-a6.result omega fits lt omega known.element-x-7.is
+      (row_at r i 6 m known.r6.result known.r6.is) known.element-w-7.is h5 known.mul_add-a6.ensures.number in
+    let h7 = seg_hop xs ws m r k (i + 7) (i + 8) known.r7.result known.mul_add-a6.result known.element-x-8.value
+      known.element-w-8.value known.mul_add-y.result omega fits lt omega known.element-x-8.is
+      (row_at r i 7 m known.r7.result known.r7.is) known.element-w-8.is h6 known.mul_add-y.ensures.number in
+    let both = seg_put xs ws m r i (i + 8) k known.k.result known.loop-k.y known.mul_add-y.result kk lt len
+      kinv.1 kinv.2 h7 in
+    (step, both.0, both.1)
+
+-- The rows of a pass lie in w. The default tactic proves some of these goals but not always the
+-- same ones, so each is answered here.
+pub dense_rows-in_bounds-w-2 {𝓁} : dense_rows-in_bounds-w-2-goal {𝓁}
+dense_rows-in_bounds-w-2 known =
+    seg_w_row known.args.r known.loop-i.i 1 known.len-n.result known.len-m.result known.loop-k.k known.r1.result
+      (length known.args.w.now) (length known.args.x.now) (length known.args.y.old) known.requires.fits.3
+      known.loop-i.invariant.2 known.loop-i.invariant.1 known.loop-i-test.is omega known.loop-k-test.is known.r1.is
+
+pub dense_rows-in_bounds-w-3 {𝓁} : dense_rows-in_bounds-w-3-goal {𝓁}
+dense_rows-in_bounds-w-3 known =
+    seg_w_row known.args.r known.loop-i.i 2 known.len-n.result known.len-m.result known.loop-k.k known.r2.result
+      (length known.args.w.now) (length known.args.x.now) (length known.args.y.old) known.requires.fits.3
+      known.loop-i.invariant.2 known.loop-i.invariant.1 known.loop-i-test.is omega known.loop-k-test.is known.r2.is
+
+pub dense_rows-in_bounds-w-4 {𝓁} : dense_rows-in_bounds-w-4-goal {𝓁}
+dense_rows-in_bounds-w-4 known =
+    seg_w_row known.args.r known.loop-i.i 3 known.len-n.result known.len-m.result known.loop-k.k known.r3.result
+      (length known.args.w.now) (length known.args.x.now) (length known.args.y.old) known.requires.fits.3
+      known.loop-i.invariant.2 known.loop-i.invariant.1 known.loop-i-test.is omega known.loop-k-test.is known.r3.is
+
+pub dense_rows-in_bounds-w-5 {𝓁} : dense_rows-in_bounds-w-5-goal {𝓁}
+dense_rows-in_bounds-w-5 known =
+    seg_w_row known.args.r known.loop-i.i 4 known.len-n.result known.len-m.result known.loop-k.k known.r4.result
+      (length known.args.w.now) (length known.args.x.now) (length known.args.y.old) known.requires.fits.3
+      known.loop-i.invariant.2 known.loop-i.invariant.1 known.loop-i-test.is omega known.loop-k-test.is known.r4.is
+
+pub dense_rows-in_bounds-w-6 {𝓁} : dense_rows-in_bounds-w-6-goal {𝓁}
+dense_rows-in_bounds-w-6 known =
+    seg_w_row known.args.r known.loop-i.i 5 known.len-n.result known.len-m.result known.loop-k.k known.r5.result
+      (length known.args.w.now) (length known.args.x.now) (length known.args.y.old) known.requires.fits.3
+      known.loop-i.invariant.2 known.loop-i.invariant.1 known.loop-i-test.is omega known.loop-k-test.is known.r5.is
+
+pub dense_rows-in_bounds-w-7 {𝓁} : dense_rows-in_bounds-w-7-goal {𝓁}
+dense_rows-in_bounds-w-7 known =
+    seg_w_row known.args.r known.loop-i.i 6 known.len-n.result known.len-m.result known.loop-k.k known.r6.result
+      (length known.args.w.now) (length known.args.x.now) (length known.args.y.old) known.requires.fits.3
+      known.loop-i.invariant.2 known.loop-i.invariant.1 known.loop-i-test.is omega known.loop-k-test.is known.r6.is
+
+pub dense_rows-in_bounds-w-8 {𝓁} : dense_rows-in_bounds-w-8-goal {𝓁}
+dense_rows-in_bounds-w-8 known =
+    seg_w_row known.args.r known.loop-i.i 7 known.len-n.result known.len-m.result known.loop-k.k known.r7.result
+      (length known.args.w.now) (length known.args.x.now) (length known.args.y.old) known.requires.fits.3
+      known.loop-i.invariant.2 known.loop-i.invariant.1 known.loop-i-test.is omega known.loop-k-test.is known.r7.is
+
+-- The rows left over, one at a time.
+pub dense_rows-loop-k-2-preserved {𝓁} : dense_rows-loop-k-2-preserved-goal {𝓁}
+dense_rows-loop-k-2-preserved known =
+    let iinv = known.loop-i-2.invariant in
+    let kinv = known.loop-k-2.invariant in
+    let lt = known.loop-k-2-test.is in
+    let kk = known.k.is in
+    let xs = known.args.x.now in
+    let ws = known.args.w.now in
+    let r = known.args.r in
+    let m = known.len-m.result in
+    let i = known.loop-i-2.i in
+    let k = known.loop-k-2.k in
+    let len : length known.loop-k-2.y ≡ m =
+      known.loop-k-2.y-keeps_length ∙ known.loop-i-2.y-keeps_length ∙ known.loop-i.y-keeps_length
+        ∙ known.loop-j.y-keeps_length ∙ sym iinv.1 in
+    let step : known.k.result ≤ m = omega in
+    let fits : SegFits xs ws m r = subst (λ q. SegFits xs ws q r) (sym iinv.1) known.requires.fits in
+    let li : i < length xs = subst (λ q. i < q) iinv.2 known.loop-i-2-test.is in
+    let a = seg_get xs ws m r i k known.loop-k-2.y known.element-y.value lt len known.element-y.is kinv.2 in
+    let h = seg_hop xs ws m r k i (i + 1) known.row.result known.element-y.value known.element-x.value
+      known.element-w.value known.mul_add-y-2.result refl fits lt li known.element-x.is known.row.is
+      known.element-w.is a known.mul_add-y-2.ensures.number in
+    let both = seg_put xs ws m r i (i + 1) k known.k.result known.loop-k-2.y known.mul_add-y-2.result kk lt len
+      kinv.1 kinv.2 h in
+    (step, both.0, both.1)
+
+-- ---- seg_join, seg_finish, put_all
+
+pub seg_join-not_nan_add-z {𝓁} : seg_join-not_nan_add-z-goal {𝓁}
+seg_join-not_nan_add-z known =
+    let inv = known.loop-j.invariant in
+    let r = known.requires in
+    let L = length known.args.z.old in
+    let lt : known.loop-j.j < L = subst (λ q. known.loop-j.j < q) inv.1 known.loop-j-test.is in
+    let fine = join_nan known.args.xa.now known.args.xb.now known.args.xs.now known.args.w.now known.args.a.now
+      known.args.b.now L known.args.r known.loop-j.j known.args.da known.args.db known.element-a.value
+      known.element-b.value lt r.unnamed-1.0 r.unnamed-1.1 r.parts r.fits r.unnamed-1.2 r.unnamed-1.3
+      r.unnamed-2.0 r.unnamed-2.1 r.near_a r.near_b known.element-a.is known.element-b.is in
+    subst (λ b. T (not b)) (sym fine) tt
+
+pub seg_join-loop-j-preserved {𝓁} : seg_join-loop-j-preserved-goal {𝓁}
+seg_join-loop-j-preserved known =
+    let inv = known.loop-j.invariant in
+    let r = known.requires in
+    let ml = inv.1 in
+    let L = length known.args.z.old in
+    let xs = known.args.xs.now in
+    let ws = known.args.w.now in
+    let D = known.args.da + known.args.db + 1 in
+    let lt : known.loop-j.j < L = subst (λ q. known.loop-j.j < q) ml known.loop-j-test.is in
+    let step : known.j.result ≤ known.len-m.result = omega in
+    let done : (q : ℕ) → q < known.loop-j.j → SegOne xs ws L known.args.r q (length xs) D (get_or known.loop-j.z q zero) =
+      subst (λ M. (q : ℕ) → q < known.loop-j.j → SegOne xs ws M known.args.r q (length xs) D (get_or known.loop-j.z q zero))
+        ml inv.2 in
+    let v = Ieee.add binary32 known.element-a.value known.element-b.value in
+    let next = join_step known.args.xa.now known.args.xb.now xs ws known.args.a.now known.args.b.now known.loop-j.z
+      L known.args.r known.loop-j.j known.j.result known.args.da known.args.db known.element-a.value
+      known.element-b.value known.j.is lt known.loop-j.z-keeps_length r.unnamed-1.0 r.unnamed-1.1 r.parts r.fits
+      r.unnamed-1.2 r.unnamed-1.3 r.unnamed-2.0 r.unnamed-2.1 r.near_a r.near_b known.element-a.is
+      known.element-b.is done in
+    (step, ml,
+      subst (λ M. (q : ℕ) → q < known.j.result
+                    → SegOne xs ws M known.args.r q (length xs) D (get_or (set known.loop-j.z known.loop-j.j v) q zero))
+        (sym ml) next)
+
+pub seg_finish-not_nan_add-y {𝓁} : seg_finish-not_nan_add-y-goal {𝓁}
+seg_finish-not_nan_add-y known =
+    let inv = known.loop-j.invariant in
+    let r = known.requires in
+    let L = length known.args.y.old in
+    let lt : known.loop-j.j < L = subst (λ q. known.loop-j.j < q) inv.1 known.loop-j-test.is in
+    let fine = finish_nan known.args.x.now known.args.w.now known.args.b.now known.args.p.now L known.loop-j.j
+      known.args.d known.element-p.value known.element-b.value lt r.unnamed-1.0 r.fits r.unnamed-1.2 r.near
+      known.element-p.is known.element-b.is in
+    subst (λ b. T (not b)) (sym fine) tt
+
+pub seg_finish-loop-j-preserved {𝓁} : seg_finish-loop-j-preserved-goal {𝓁}
+seg_finish-loop-j-preserved known =
+    let inv = known.loop-j.invariant in
+    let r = known.requires in
+    let ml = inv.1 in
+    let L = length known.args.y.old in
+    let xs = known.args.x.now in
+    let ws = known.args.w.now in
+    let bs = known.args.b.now in
+    let lt : known.loop-j.j < L = subst (λ q. known.loop-j.j < q) ml known.loop-j-test.is in
+    let step : known.j.result ≤ known.len-m.result = omega in
+    let done : NearDenseUpto xs ws bs L known.loop-j.j known.loop-j.y =
+      subst (λ M. NearDenseUpto xs ws bs M known.loop-j.j known.loop-j.y) ml inv.2 in
+    let v = Ieee.add binary32 known.element-p.value known.element-b.value in
+    let next = finish_step xs ws bs known.args.p.now known.loop-j.y L known.loop-j.j known.j.result known.args.d
+      known.element-p.value known.element-b.value known.j.is lt known.loop-j.y-keeps_length r.unnamed-1.0 r.fits
+      r.unnamed-1.2 r.near known.element-p.is known.element-b.is done in
+    (step, ml, subst (λ M. NearDenseUpto xs ws bs M known.j.result (set known.loop-j.y known.loop-j.j v)) (sym ml) next)
+
+pub put_all-loop-i-preserved {𝓁} : put_all-loop-i-preserved-goal {𝓁}
+put_all-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let room = known.requires.room in
+    let yk = known.loop-i.y-keeps_length in
+    let ke = inv.1 in
+    let ii = known.i.is in
+    let i = known.loop-i.i in
+    let lt = known.loop-i-test.is in
+    let li : i < length known.args.part.now = omega in
+    let ly : known.args.at + i < length known.loop-i.y = omega in
+    let p = put_all_step known.args.y.old known.loop-i.y known.args.part.now known.args.at i known.i.result
+      known.element-part.value ii li ly known.element-part.is inv.2 inv.3 in
+    let step : known.i.result ≤ known.len-k.result = omega in
+    (step, ke, p.0, p.1)

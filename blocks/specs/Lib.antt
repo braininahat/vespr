@@ -15,7 +15,8 @@ from compose.Blocks use BlockFacts, Stages
 from compose.Traces use Prefix
 from Rattle.lemmas.specs.Prelude use Float
 from Rattle.kernels.specs use AllFinite, IsFinite, real, vec, zero
-pub from Rattle.kernels.specs use DenseFitsAll, NearDenseAll, NearDenseAt, NearRowsFrom
+pub from Rattle.kernels.specs use DenseFitsAll, NearDenseAll, NearDenseAt, NearRowsFrom, NearSeg
+from Rattle.gelu.specs use NearGeluAll
 from Rattle.layout.specs use block_meaning, meaning
 pub from Rattle.layout.specs use BlockShaped, Shaped
 from Rattle.layout.types use Block, Weights
@@ -101,6 +102,23 @@ HeadFacts cache l pos h scores weights mixed =
 abbrev pub BlockDone : Block → List Float → ℕ → ℕ → (x y : List Float) → Type 1
 BlockDone b cache l pos x y =
     (s : Stages) × BlockFacts gpt2_small (block_meaning b) (row cache l) pos (vec x) (vec y) s
+
+-- ---- The MLP, in shares of rows
+
+-- The second layer norm's outputs: 768 finite entries, each at most 24641 in size.
+abbrev pub NormedFits : List Float → Type 0
+NormedFits x = (length x ≡ 768) × AllFinite x × ((j : ℕ) → j < 768 → abs (vec x j) ≤ℝ whole 24641)
+
+-- The MLP's share of rows first to first + count − 1: wid holds those outputs of the first layer,
+-- act their GELU, each at most mixed_bound in size, and part the second layer's sums over those
+-- rows, joined by d additions.
+abbrev pub MlpPart : (x : List Float) (b : Block) (first count d : ℕ) (wid act part : List Float) → Type 0
+MlpPart x b first count d wid act part =
+    (length wid ≡ count) × (length act ≡ count) × (length part ≡ 768)
+      × NearDenseAt x b.fc_w b.fc_b 3072 first count wid
+      × NearGeluAll wid act
+      × ((u : ℕ) → u < count → abs (vec act u) ≤ℝ mixed_bound)
+      × NearSeg act b.out_w 768 first count d part
 
 -- ---- What the proofs track
 

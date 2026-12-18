@@ -8,7 +8,9 @@ from vespr.Linear use dense
 from vespr.Faithful use IsFirstBest
 from vespr.Real use whole, ℝ, ℝ_field, ◌*◌ as ◌*ℝ◌, ◌+◌ as ◌+ℝ◌, ◌≤◌, ◌<◌ as ◌<ℝ◌
 from std.List use List
-from Rattle.lemmas.specs.Prelude use Float, fin, false, pos, ◌-◌ as ◌-ℝ◌, ◌≤±◌
+from Rattle.lemmas.specs.Prelude use Float, fin, false, pos, ◌-◌ as ◌-ℝ◌, ◌≤±◌, ◌≡◌
+from vespr.Real use rat, 𝟙
+from native.Rat use ◌//◌
 pub from Rattle.lemmas.specs.Floats use IsFinite, real
 from vespr.Linear use Matrix, Vector
 
@@ -80,6 +82,61 @@ PartialAt xs ws bs m f q i ys =
 -- The first k entries of ys stand for a dense layer's outputs f to f + k − 1.
 abbrev pub NearDenseAt : (xs ws bs : List Float) (m f k : ℕ) (ys : List Float) → Type 0
 NearDenseAt xs ws bs m f k ys = (u : ℕ) → u < k → NearDenseOne xs ws bs m (f + u) (get_or ys u zero)
+
+-- ---- A dense layer's rows from r on, without the bias: a part of its sums
+
+-- The k terms of output j from rows r to r + k − 1, against the k entries of xs, and the sum of
+-- their sizes.
+abbrev pub seg_value : (xs ws : List Float) (m r j k : ℕ) → ℝ
+seg_value xs ws m r j k = sum (λ i. vec xs i *ℝ mat m ws (r + i) j) k
+
+abbrev pub seg_size : (xs ws : List Float) (m r j k : ℕ) → ℝ
+seg_size xs ws m r j k = sum (λ i. abs (vec xs i *ℝ mat m ws (r + i) j)) k
+
+-- An eighth of a tiny: what one rounding may lose to underflow.
+abbrev pub eighth : ℝ
+eighth = tiny *ℝ rat (1 // 8)
+
+-- The tolerance of k terms summed in pieces that d additions joined: a fused multiply-add may
+-- lose a tiny to underflow, and an addition an eighth of one.
+abbrev pub seg_tol : ℕ → ℕ → ℝ → ℝ
+seg_tol k d s = whole 2 *ℝ (whole k +ℝ 𝟙) *ℝ unit *ℝ s +ℝ (whole 8 *ℝ whole k +ℝ whole d) *ℝ eighth
+
+-- r is finite and stands for output j's terms from rows r to r + k − 1.
+abbrev pub SegOne : (xs ws : List Float) (m r j k d : ℕ) (v : Float) → Type 0
+SegOne xs ws m r j k d v =
+    IsFinite v × (real v -ℝ seg_value xs ws m r j k ≤± seg_tol k d (seg_size xs ws m r j k))
+
+-- The first m entries of ys stand for every output's terms from rows r to r + length xs − 1.
+abbrev pub NearSeg : (xs ws : List Float) (m r k d : ℕ) (ys : List Float) → Type 0
+NearSeg xs ws m r k d ys = (j : ℕ) → j < m → SegOne xs ws m r j k d (get_or ys j zero)
+
+-- Rows r to r + length xs − 1 of a matrix with m columns, against xs, stay in range.
+abbrev pub SegFits : (xs ws : List Float) (m r : ℕ) → Type 0
+SegFits xs ws m r =
+    AllFinite xs × AllFinite ws × (length xs < 65536) × ((r + length xs) * m < length ws + 1)
+      × ((j : ℕ) → j < m → seg_size xs ws m r j (length xs) ≤ limit) × (r + length xs < 65536)
+
+-- Entry q of ys holds output q's terms from the first i rows, as the loop of `dense_rows` goes.
+abbrev pub SegAt : (xs ws : List Float) (m r q i : ℕ) (ys : List Float) → Type 0
+SegAt xs ws m r q i ys = SegOne xs ws m r q i 0 (get_or ys q zero)
+
+-- xs is xa followed by xb.
+abbrev pub Joined : (xa xb xs : List Float) → Type 0
+Joined xa xb xs =
+    (length xs ≡ length xa + length xb)
+      × ((u : ℕ) → u < length xa → get_or xs u zero ≡ get_or xa u zero)
+      × ((u : ℕ) → u < length xb → get_or xs (length xa + u) zero ≡ get_or xb u zero)
+
+-- ---- Copies
+
+-- The entries of part are in ys from at on.
+abbrev pub PutAt : (ys : List Float) (at : ℕ) (part : List Float) → Type 0
+PutAt ys at part = (u : ℕ) → u < length part → get_or ys (at + u) zero ≡ get_or part u zero
+
+-- The entries below at are as they were.
+abbrev pub KeptBelow : (old new : List Float) (at : ℕ) → Type 0
+KeptBelow old new at = (q : ℕ) → q < at → get_or new q zero ≡ get_or old q zero
 
 -- ---- Dot products with offsets and strides
 

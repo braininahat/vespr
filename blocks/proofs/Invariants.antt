@@ -6,7 +6,8 @@ from native.List use length
 from Rattle.blocks.crate.given use head-given, block-given
 from Rattle.blocks.specs use CopiedUpto, HeadsUpto, MixedUpto, MixUpto, SameOutside, ScoresUpto
 from std.Path use ◌≡◌
-from Rattle.blocks.crate.closures use dense_span-closure-2-Value
+from Rattle.blocks.crate.closures use dense_span-closure-2-Value, mlp_span-closure-2-Value
+from Rattle.layout.types use Block
 from Rattle.lemmas.specs.Prelude use Float, List
 from RattleOwnership.References use RefValue
 
@@ -20,6 +21,17 @@ abbrev pub dense_span-closure-2-FnOnce-call_once-size {𝓁}
     → dense_span-closure-2-Value X W B (RefValue ℕ) (RefValue ℕ) (RefValue ℕ) (RefValue ℕ)
     → Unit {0} → ℕ
 dense_span-closure-2-FnOnce-call_once-size _ it _ = 2 * it.ways.now
+
+-- mlp_span likewise.
+abbrev pub mlp_span-size {𝓁}
+    : RefValue (List Float) → RefValue Block → ℕ → ℕ → ℕ → ℕ
+mlp_span-size _ _ _ _ ways = 2 * ways + 1
+
+abbrev pub mlp_span-closure-2-FnOnce-call_once-size {𝓁}
+    : {X B : Type 0} → Unit {𝓁}
+    → mlp_span-closure-2-Value X B (RefValue ℕ) (RefValue ℕ) (RefValue ℕ)
+    → Unit {0} → ℕ
+mlp_span-closure-2-FnOnce-call_once-size _ it _ = 2 * it.ways.now
 
 -- Loop u: the first u scores are done. Loop i: the first i entries of the head's part of mixed
 -- are done, and nothing else changed.

@@ -6,7 +6,7 @@
 #![targets("x86_64-linux")]
 
 use gelu::gelu;
-use kernels::{add, dense_cols, dense_put, dot_cols, dots_from, put_cols};
+use kernels::{add, dense_cols, dense_put, dense_rows, dot_cols, dots_from, put_all, put_cols, seg_finish, seg_join};
 use layout::Block;
 use norm::layer_norm;
 use softmax::softmax;
@@ -229,11 +229,122 @@ where
     add(x.as_slice(), 0, attended.as_slice(), 0, middle.as_mut_slice());
     let mut normed_2 = vec![0.0f32; 768];
     layer_norm(middle.as_slice(), b.ln_2_g.as_slice(), b.ln_2_b.as_slice(), normed_2.as_mut_slice());
-    let mut widened = vec![0.0f32; 3072];
-    dense(normed_2.as_slice(), b.fc_w.as_slice(), b.fc_b.as_slice(), widened.as_mut_slice());
-    let mut activated = vec![0.0f32; 3072];
-    gelu(widened.as_slice(), activated.as_mut_slice());
+    let (widened, activated, part) = mlp_span(normed_2.as_slice(), b, 0, 3072, THREADS);
     let mut narrowed = vec![0.0f32; 768];
-    dense(activated.as_slice(), b.out_w.as_slice(), b.out_b.as_slice(), narrowed.as_mut_slice());
+    seg_finish(
+        activated.as_slice(),
+        b.out_w.as_slice(),
+        b.out_b.as_slice(),
+        THREADS - 1,
+        part.as_slice(),
+        narrowed.as_mut_slice(),
+    );
     add(middle.as_slice(), 0, narrowed.as_slice(), 0, x.as_mut_slice());
+}
+
+/// Rows in each share of the MLP but the last: a sixth of 3072.
+const SHARE: usize = 512;
+
+/// The MLP's share of rows first to first + count − 1, on this thread: those outputs of its first
+/// layer, their GELU, and the second layer's sums over those rows, without its bias.
+#[total]
+fn mlp_part<level k>(x: &[f32], b: &Block, first: usize, count: usize) -> (Vec<f32>, Vec<f32>, Vec<f32>)
+where
+    k >= 1,
+    logic k
+    requires { 0 < count × first + count ≤ 3072 }
+    requires shaped { specs.BlockShaped b.now }
+    requires input { specs.NormedFits x.now }
+    ensures { specs.MlpPart x.now b.now first count 0 result.0 result.1 result.2 }
+{
+    let mut wid = vec![0.0f32; count];
+    dense_cols(x, b.fc_w.as_slice(), b.fc_b.as_slice(), first, wid.as_mut_slice());
+    let mut act = vec![0.0f32; count];
+    gelu(wid.as_slice(), act.as_mut_slice());
+    let mut part = vec![0.0f32; 768];
+    dense_rows(act.as_slice(), b.out_w.as_slice(), first, part.as_mut_slice());
+    (wid, act, part)
+}
+
+/// Two shares that follow one another, lo from row first and hi after it, as one.
+#[total]
+fn mlp_glue<level k>(
+    x: &[f32],
+    b: &Block,
+    first: usize,
+    da: usize,
+    db: usize,
+    lo: (Vec<f32>, Vec<f32>, Vec<f32>),
+    hi: (Vec<f32>, Vec<f32>, Vec<f32>),
+) -> (Vec<f32>, Vec<f32>, Vec<f32>)
+where
+    k >= 1,
+    logic k
+    requires { da ≤ 8 × db ≤ 8 × 0 < length lo.0 × 0 < length hi.0 × first + length lo.0 + length hi.0 ≤ 3072 }
+    requires shaped { specs.BlockShaped b.now }
+    requires near_lo { specs.MlpPart x.now b.now first (length lo.0) da lo.0 lo.1 lo.2 }
+    requires near_hi { specs.MlpPart x.now b.now (first + length lo.0) (length hi.0) db hi.0 hi.1 hi.2 }
+    ensures { specs.MlpPart x.now b.now first (length lo.0 + length hi.0) (da + db + 1) result.0 result.1 result.2 }
+{
+    let n = lo.0.len() + hi.0.len();
+    let mut wid = vec![0.0f32; n];
+    put_all(wid.as_mut_slice(), 0, lo.0.as_slice());
+    put_all(wid.as_mut_slice(), lo.0.len(), hi.0.as_slice());
+    let mut act = vec![0.0f32; n];
+    put_all(act.as_mut_slice(), 0, lo.1.as_slice());
+    put_all(act.as_mut_slice(), lo.1.len(), hi.1.as_slice());
+    let mut part = vec![0.0f32; 768];
+    seg_join(
+        lo.1.as_slice(),
+        hi.1.as_slice(),
+        act.as_slice(),
+        b.out_w.as_slice(),
+        first,
+        da,
+        db,
+        lo.2.as_slice(),
+        hi.2.as_slice(),
+        part.as_mut_slice(),
+    );
+    (wid, act, part)
+}
+
+/// The MLP's rows first to first + count − 1 on `ways` threads: this one computes the last share,
+/// and each of the others one share of SHARE rows. Each thread computes its share of the first
+/// layer's outputs, their GELU, and the second layer's sums over those rows, so one fork serves
+/// both layers; the shares' sums are then added.
+fn mlp_span<level k>(x: &[f32], b: &Block, first: usize, count: usize, ways: usize) -> (Vec<f32>, Vec<f32>, Vec<f32>)
+where
+    k >= 1,
+    logic k
+    requires { 0 < ways × ways ≤ 8 × 512 * (ways - 1) < count × first + count ≤ 3072 }
+    requires shaped { specs.BlockShaped b.now }
+    requires input { specs.NormedFits x.now }
+    ensures { specs.MlpPart x.now b.now first count (ways - 1) result.0 result.1 result.2 }
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    if ways == 1 {
+        return mlp_part(x, b, first, count);
+    }
+    let (lo, hi) = thread::join(
+        ||
+            requires { first.now + 512 ≤ 3072 × specs.BlockShaped b.now × specs.NormedFits x.now }
+            ensures { specs.MlpPart x.now b.now first.now 512 0 result.0 result.1 result.2 }
+            total_if { ⊤ }
+            panics_only_if { ⊥ }
+        { mlp_part(x, b, first, SHARE) },
+        ||
+            requires {
+                1 < ways.now × ways.now ≤ 8 × 512 * (ways.now - 1) < count.now × first.now + count.now ≤ 3072
+                  × specs.BlockShaped b.now × specs.NormedFits x.now
+            }
+            ensures {
+                specs.MlpPart x.now b.now (first.now + 512) (count.now - 512) (ways.now - 2) result.0 result.1 result.2
+            }
+            total_if { 2 < this-call.lock_limit }
+            panics_only_if { ⊥ }
+        { mlp_span(x, b, first + SHARE, count - SHARE, ways - 1) },
+    );
+    mlp_glue(x, b, first, 0, ways - 2, lo, hi)
 }

@@ -372,3 +372,145 @@ where
     }
     best
 }
+
+/// y[q] = Σᵢ x[i] w[(r + i)·m + q] over i < n = x.len(), for every q < m = y.len(): rows r to
+/// r + n − 1 of a matrix with m columns against x, without a bias. Several of these, on rows that
+/// follow one another, joined by `seg_join` and finished by `seg_finish`, are a dense layer.
+///
+/// Row by row from zero, eight rows at a time while eight are left, as `dense_cols` goes: w is
+/// read in order, and the sums are independent of each other.
+#[total]
+pub fn dense_rows<level l>(x: &[f32], w: &[f32], r: usize, y: &mut [f32])
+where
+    l >= 1,
+    logic l
+    requires fits { specs.SegFits x.now w.now (length y.old) r }
+    ensures { length y.new ≡ length y.old }
+    ensures near { specs.NearSeg x.now w.now (length y.old) r (length x.now) 0 y.new }
+{
+    let m = y.len();
+    let n = x.len();
+    let mut j = 0;
+    while j < m {
+        y[j] = 0.0f32;
+        j += 1;
+    }
+    let mut i = 0;
+    while i + 8 <= n {
+        let x0 = x[i];
+        let x1 = x[i + 1];
+        let x2 = x[i + 2];
+        let x3 = x[i + 3];
+        let x4 = x[i + 4];
+        let x5 = x[i + 5];
+        let x6 = x[i + 6];
+        let x7 = x[i + 7];
+        let r0 = (r + i) * m;
+        let r1 = (r + i + 1) * m;
+        let r2 = (r + i + 2) * m;
+        let r3 = (r + i + 3) * m;
+        let r4 = (r + i + 4) * m;
+        let r5 = (r + i + 5) * m;
+        let r6 = (r + i + 6) * m;
+        let r7 = (r + i + 7) * m;
+        let mut k = 0;
+        while k < m {
+            let a0 = x0.mul_add(w[r0 + k], y[k]);
+            let a1 = x1.mul_add(w[r1 + k], a0);
+            let a2 = x2.mul_add(w[r2 + k], a1);
+            let a3 = x3.mul_add(w[r3 + k], a2);
+            let a4 = x4.mul_add(w[r4 + k], a3);
+            let a5 = x5.mul_add(w[r5 + k], a4);
+            let a6 = x6.mul_add(w[r6 + k], a5);
+            y[k] = x7.mul_add(w[r7 + k], a6);
+            k += 1;
+        }
+        i += 8;
+    }
+    while i < n {
+        let xi = x[i];
+        let row = (r + i) * m;
+        let mut k = 0;
+        while k < m {
+            y[k] = xi.mul_add(w[row + k], y[k]);
+            k += 1;
+        }
+        i += 1;
+    }
+}
+
+/// z[q] = a[q] + b[q] for every q < z.len(): output q's terms from rows r to r + xa.len() − 1 in
+/// a, and from the xb.len() rows after them in b, become its terms from all of them, against xs,
+/// whose entries are xa's and then xb's.
+#[total]
+pub fn seg_join<level l>(
+    xa: &[f32],
+    xb: &[f32],
+    xs: &[f32],
+    w: &[f32],
+    r: usize,
+    da: usize,
+    db: usize,
+    a: &[f32],
+    b: &[f32],
+    z: &mut [f32],
+)
+where
+    l >= 1,
+    logic l
+    requires { length a.now ≡ length z.old × length b.now ≡ length z.old × 0 < length xa.now × 0 < length xb.now }
+    requires { da ≤ 8 × db ≤ 8 }
+    requires parts { specs.Joined xa.now xb.now xs.now }
+    requires fits { specs.SegFits xs.now w.now (length z.old) r }
+    requires near_a { specs.NearSeg xa.now w.now (length z.old) r (length xa.now) da a.now }
+    requires near_b { specs.NearSeg xb.now w.now (length z.old) (r + length xa.now) (length xb.now) db b.now }
+    ensures { length z.new ≡ length z.old }
+    ensures near { specs.NearSeg xs.now w.now (length z.old) r (length xs.now) (da + db + 1) z.new }
+{
+    let m = z.len();
+    let mut j = 0;
+    while j < m {
+        z[j] = a[j] + b[j];
+        j += 1;
+    }
+}
+
+/// y[j] = p[j] + b[j] for every j < y.len(): a dense layer's outputs, from the terms of all its
+/// rows, which d ≤ 8 additions joined, and its bias.
+#[total]
+pub fn seg_finish<level l>(x: &[f32], w: &[f32], b: &[f32], d: usize, p: &[f32], y: &mut [f32])
+where
+    l >= 1,
+    logic l
+    requires { length p.now ≡ length y.old × length b.now ≡ length y.old × d ≤ 8 }
+    requires fits { specs.DenseFitsAll x.now w.now b.now (length y.old) }
+    requires near { specs.NearSeg x.now w.now (length y.old) 0 (length x.now) d p.now }
+    ensures { length y.new ≡ length y.old }
+    ensures near { specs.NearDenseAll x.now w.now b.now (length y.old) y.new }
+{
+    let m = y.len();
+    let mut j = 0;
+    while j < m {
+        y[j] = p[j] + b[j];
+        j += 1;
+    }
+}
+
+/// y[at + i] = part[i] for every i < part.len(); the entries of y below at stay as they were.
+#[total]
+pub fn put_all<level l>(y: &mut [f32], at: usize, part: &[f32])
+where
+    l >= 1,
+    logic l
+    requires room { at + length part.now ≤ length y.old }
+    ensures { length y.new ≡ length y.old }
+    ensures put { specs.PutAt y.new at part.now }
+    ensures kept { specs.KeptBelow y.old y.new at }
+{
+    let k = part.len();
+    let mut i = 0;
+    while i < k {
+        y[at + i] = part[i];
+        i += 1;
+    }
+}
