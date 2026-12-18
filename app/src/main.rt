@@ -1,0 +1,92 @@
+//! `vespr WEIGHTS VOCAB MERGES N [THREADS]` reads GPT-2 small's weights (safetensors), vocabulary
+//! (vocab.json) and merges (merges.txt), then a prompt on standard input, and prints the N tokens
+//! that follow the prompt.
+//!
+//! Only the contract of `main` has to be read, with app/specs/, the `files` crate's specs/Claims.antt
+//! and the Spec (spec/src/Run.antt and what it names). Everything else is proved to meet it.
+
+#![never_panics]
+#![targets("x86_64-linux")]
+
+use std::env;
+
+ghost { from Rattle.files.specs use Exits, Safe };
+ghost { from Rattle.std.specs.System.Io use Own, all_calls };
+
+/// A call failed, or a path was bad.
+const FAILED: u8 = 1;
+
+/// Fewer than four arguments.
+const USAGE: u8 = 2;
+
+/// The Spec refuses what was read.
+const REFUSED: u8 = 3;
+
+#[never_panics]
+fn main() -> u8
+    always io { Own (Safe (specs.paths_in this-call.inputs.arguments)) io.log }
+    ensures io {
+        Exits (specs.paths_in this-call.inputs.arguments) (specs.TooFew this-call.inputs.arguments)
+          (specs.Answers this-call.inputs.arguments) (specs.Refuses this-call.inputs.arguments)
+          result (all_calls io.log)
+    }
+{
+    let mut arguments = env::args();
+    let Some(_program) = arguments.next_bytes() else { return USAGE };
+    let Some(weights_path) = arguments.next_bytes() else { return USAGE };
+    let Some(vocab_path) = arguments.next_bytes() else { return USAGE };
+    let Some(merges_path) = arguments.next_bytes() else { return USAGE };
+    let Some(count) = arguments.next_bytes() else { return USAGE };
+    let Some(weights_file) = files::read_file(weights_path) else { return FAILED };
+    let Some(vocab_file) = files::read_file(vocab_path) else { return FAILED };
+    let Some(merges_file) = files::read_file(merges_path) else { return FAILED };
+    let Some(prompt) = files::read_input() else { return FAILED };
+
+    let Some(tables) = tables::load(&vocab_file, &merges_file) else { return REFUSED };
+    let Some(weights) = weights::load(&weights_file) else { return REFUSED };
+    let Some(n) = count_of(count) else { return REFUSED };
+    let Some(text) = json::utf8(&prompt) else { return REFUSED };
+    let Some(ids) = tokenizer::encode(&tables, &text) else { return REFUSED };
+    if ids.len() == 0 || ids.len() + n > 1024 || !in_vocab(&ids) {
+        return REFUSED;
+    }
+    let generated = model::generate(&weights, &ids, n);
+    let Some(out) = tokenizer::decode(&tables, &generated) else { return REFUSED };
+    if !files::write_all(1, &out) {
+        return FAILED;
+    }
+    0
+}
+
+/// N, if it is written in decimal digits and at most 1024; any larger N leaves no room after a
+/// prompt, so the Spec refuses it too.
+#[total]
+fn count_of(arg: &[u8]) -> Option<usize> {
+    if arg.len() == 0 || arg.len() > 4 {
+        return None;
+    }
+    let mut n = 0;
+    let mut k = 0;
+    while k < arg.len() {
+        let c = arg[k];
+        if c < 48 || c > 57 {
+            return None;
+        }
+        n = n * 10 + (c - 48) as usize;
+        k += 1;
+    }
+    if n > 1024 { None } else { Some(n) }
+}
+
+/// Every id is in GPT-2's vocabulary.
+#[total]
+fn in_vocab(ids: &[u32]) -> bool {
+    let mut k = 0;
+    while k < ids.len() {
+        if ids[k] >= 50257 {
+            return false;
+        }
+        k += 1;
+    }
+    true
+}

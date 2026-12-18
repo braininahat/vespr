@@ -1,0 +1,35 @@
+load("@rattle//bazel:proofs.bzl", "rattle_logic")
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+load("@rattle//tests:defs.bzl", "verdict_test")
+
+rattle_logic(
+    name = "logic",
+    libraries = {
+        # Each after the libraries that it imports.
+        "//spec": "vespr",
+        "//compose": "compose",
+    },
+)
+
+# The program. Its `main` claims what app/specs/ and the Spec say; the build proves it.
+rattle_binary(
+    name = "vespr",
+    logic = ":logic",
+    o3 = True,
+    visibility = ["//visibility:public"],
+    deps = [
+        "//files",
+        "//json",
+        "//layout",
+        "//model",
+        "//tables",
+        "//tokenizer",
+        "//weights",
+        "@rattle//library/std",
+    ],
+)
+
+verdict_test(
+    name = "verdict",
+    program = ":vespr",
+)
