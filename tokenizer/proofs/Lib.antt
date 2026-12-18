@@ -6,10 +6,30 @@ from Rattle.tokenizer.crate.needs use
     same-returns-then-len-len-goal, same-returns-then-a-b-goal, same-loop-i-preserved-goal, same-returns-goal,
     same_symbol-returns-then-len-len-goal, same_symbol-returns-then-a-b-goal, same_symbol-loop-i-preserved-goal,
     same_symbol-returns-goal
-from Rattle.tokenizer.crate.proofs.Lists use bytes_eq-end, bytes_eq-eq, bytes_eq-length, bytes_eq-ne
+from Rattle.tokenizer.crate.needs use
+    append-loop-i-init-goal, append-loop-i-preserved-goal, append-returns-goal,
+    append_bytes-loop-i-init-goal, append_bytes-loop-i-preserved-goal, append_bytes-returns-goal,
+    in_ranges-returns-then-c-hi-goal, in_ranges-loop-i-preserved-goal, in_ranges-returns-goal,
+    run-returns-then-not-test-goal, run-loop-i-preserved-goal, run-returns-goal,
+    starts_with-returns-then-i-len-goal, starts_with-returns-then-k-s-goal, starts_with-loop-i-preserved-goal,
+    starts_with-returns-goal,
+    lookup-returns-then-same-goal, lookup-loop-j-preserved-goal, lookup-returns-goal,
+    spelling-returns-then-vocab-id-goal, spelling-loop-j-preserved-goal, spelling-returns-goal,
+    rank-loop-j-init-goal, rank-returns-then-same-goal, rank-loop-j-preserved-goal, rank-returns-goal
+from Rattle.tokenizer.crate.proofs.Lists use
+    appended, bytes_eq-end, bytes_eq-eq, bytes_eq-length, bytes_eq-ne, in_ranges-end, in_ranges-hit,
+    in_ranges-miss, lookup-end, lookup-hit, lookup-miss, rank-end, rank-hit, rank-init, rank-miss,
+    run-end, run-go, run-stop, some-fits, spelled-hit, spelling-end, spelling-miss, starts_with-end,
+    starts_with-eq, starts_with-ne, starts_with-short, take_end
+from Rattle.tokenizer.specs use shift, spelled, test
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
-from native.List use drop, length
-from std.Path use subst, sym, ◌∙◌, ◌≡◌
+from native.List use drop, length, take
+from native.Nat use add-zero
+from std.Bool use false, true, ◌&&◌
+from std.List use [], ◌++◌, ◌∷◌, append-nil
+from std.Logic use inl, inr
+from std.Option use Option-elim
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 use vespr.Tokenizer as T
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
@@ -82,3 +102,280 @@ same_symbol-returns known =
     let h1 : length known.args.a.now ≤ known.loop-i.i = omega in
     let h2 : length known.args.b.now ≤ known.loop-i.i = omega in
     sym (inv.2 ∙ bytes_eq-end known.args.a.now known.args.b.now known.loop-i.i h1 h2)
+
+-- ---- append
+
+pub append-loop-i-init {𝓁} : append-loop-i-init-goal {𝓁}
+append-loop-i-init known = (omega, sym (append-nil known.args.out.old))
+
+pub append-loop-i-preserved {𝓁} : append-loop-i-preserved-goal {𝓁}
+append-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let o = known.args.out.old in
+    let src = known.args.src.now in
+    let t = known.loop-i-test.is in
+    let l = known.len.ensures.value in
+    let s = known.i.is in
+    let v = known.element-src.value in
+    (omega,
+      known.push.ensures.value ∙ ap (λ x. x ++ [ v ]) inv.1
+        ∙ subst (λ k. o ++ take known.loop-i.i src ++ [ v ] ≡ o ++ take k src) (sym s)
+            (appended o src known.loop-i.i v known.element-src.is))
+
+pub append-returns {𝓁} : append-returns-goal {𝓁}
+append-returns known =
+    let inv = known.loop-i.invariant in
+    let t = known.loop-i-test.is in
+    let l = known.len.ensures.value in
+    let h0 = inv.0 in
+    let h : length known.args.src.now ≤ known.loop-i.i = omega in
+    known.end-out ∙ inv.1 ∙ ap (λ x. known.args.out.old ++ x) (take_end known.args.src.now known.loop-i.i h0 h)
+
+pub append_bytes-loop-i-init {𝓁} : append_bytes-loop-i-init-goal {𝓁}
+append_bytes-loop-i-init known = (omega, sym (append-nil known.args.out.old))
+
+pub append_bytes-loop-i-preserved {𝓁} : append_bytes-loop-i-preserved-goal {𝓁}
+append_bytes-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let o = known.args.out.old in
+    let src = known.args.src.now in
+    let t = known.loop-i-test.is in
+    let l = known.len.ensures.value in
+    let s = known.i.is in
+    let v = known.element-src.value in
+    (omega,
+      known.push.ensures.value ∙ ap (λ x. x ++ [ v ]) inv.1
+        ∙ subst (λ k. o ++ take known.loop-i.i src ++ [ v ] ≡ o ++ take k src) (sym s)
+            (appended o src known.loop-i.i v known.element-src.is))
+
+pub append_bytes-returns {𝓁} : append_bytes-returns-goal {𝓁}
+append_bytes-returns known =
+    let inv = known.loop-i.invariant in
+    let t = known.loop-i-test.is in
+    let l = known.len.ensures.value in
+    let h0 = inv.0 in
+    let h : length known.args.src.now ≤ known.loop-i.i = omega in
+    known.end-out ∙ inv.1 ∙ ap (λ x. known.args.out.old ++ x) (take_end known.args.src.now known.loop-i.i h0 h)
+
+-- ---- in_ranges
+
+pub in_ranges-returns-then-c-hi {𝓁} : in_ranges-returns-then-c-hi-goal {𝓁}
+in_ranges-returns-then-c-hi known =
+    sym (known.loop-i.invariant.1 ∙ in_ranges-hit known.args.ranges.now known.args.c known.loop-i.i
+      known.element-ranges.value known.element-ranges.is known.if-lo-c.is known.if-c-hi.is)
+
+pub in_ranges-loop-i-preserved {𝓁} : in_ranges-loop-i-preserved-goal {𝓁}
+in_ranges-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let R = known.args.ranges.now in
+    let c = known.args.c in
+    let t = known.loop-i-test.is in
+    let l = known.len.ensures.value in
+    let s = known.i.is in
+    let v = known.element-ranges.value in
+    (omega,
+      subst (λ k. T.in_ranges R c ≡ T.in_ranges (drop k R) c) (sym s)
+        (inv.1 ∙ in_ranges-miss R c known.loop-i.i v known.element-ranges.is
+          (λ h. elim known.not-then-lo-c.branch [ inl w ↦ absurd omega | inr w ↦ absurd omega ])))
+
+pub in_ranges-returns {𝓁} : in_ranges-returns-goal {𝓁}
+in_ranges-returns known =
+    let inv = known.loop-i.invariant in
+    let t = known.loop-i-test.is in
+    let l = known.len.ensures.value in
+    let h : length known.args.ranges.now ≤ known.loop-i.i = omega in
+    sym (inv.1 ∙ in_ranges-end known.args.ranges.now known.args.c known.loop-i.i h)
+
+-- ---- run
+
+pub run-returns-then-not-test {𝓁} : run-returns-then-not-test-goal {𝓁}
+run-returns-then-not-test known =
+    let i = known.loop-i.i in
+    let p = test known.args.k in
+    let s = known.args.s.now in
+    let n = sym known.test.ensures.value ∙ known.if-not-test.is in
+    sym (known.loop-i.invariant.1 ∙ ap (λ x. i + x) (run-stop p s i known.element-s.value known.element-s.is n)
+      ∙ add-zero i)
+
+pub run-loop-i-preserved {𝓁} : run-loop-i-preserved-goal {𝓁}
+run-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let i = known.loop-i.i in
+    let p = test known.args.k in
+    let s = known.args.s.now in
+    let t = known.loop-i-test.is in
+    let l = known.len.ensures.value in
+    let si = known.i.is in
+    let y = sym known.test.ensures.value ∙ known.if-not-test.is in
+    let g = run-go p s i known.element-s.value known.element-s.is y in
+    let e = inv.1 in
+    let x : T.run p s ≡ (i + 1) + T.run p (drop (i + 1) s) = omega in
+    (omega, subst (λ k. T.run p s ≡ k + T.run p (drop k s)) (sym si) x)
+
+pub run-returns {𝓁} : run-returns-goal {𝓁}
+run-returns known =
+    let inv = known.loop-i.invariant in
+    let i = known.loop-i.i in
+    let t = known.loop-i-test.is in
+    let l = known.len.ensures.value in
+    let h : length known.args.s.now ≤ i = omega in
+    sym (inv.1 ∙ ap (λ x. i + x) (run-end (test known.args.k) known.args.s.now i h) ∙ add-zero i)
+
+-- ---- starts_with
+
+pub starts_with-returns-then-i-len {𝓁} : starts_with-returns-then-i-len-goal {𝓁}
+starts_with-returns-then-i-len known =
+    let inv = known.loop-i.invariant in
+    let t = known.loop-i-test.is in
+    let l = known.len.ensures.value in
+    let l2 = known.len-2.ensures.value in
+    let f = known.if-i-len.is in
+    let h1 : known.loop-i.i < length known.args.k.now = omega in
+    let h2 : length known.args.s.now ≤ known.loop-i.i = omega in
+    sym (inv.2 ∙ starts_with-short known.args.k.now known.args.s.now known.loop-i.i h1 h2)
+
+pub starts_with-returns-then-k-s {𝓁} : starts_with-returns-then-k-s-goal {𝓁}
+starts_with-returns-then-k-s known =
+    sym (known.loop-i.invariant.2 ∙ starts_with-ne known.args.k.now known.args.s.now known.loop-i.i
+      known.element-k.value known.element-s.value known.element-k.is known.element-s.is known.if-k-s.is)
+
+pub starts_with-loop-i-preserved {𝓁} : starts_with-loop-i-preserved-goal {𝓁}
+starts_with-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let k = known.args.k.now in
+    let s = known.args.s.now in
+    let t = known.loop-i-test.is in
+    let l = known.len.ensures.value in
+    let l2 = known.len-2.ensures.value in
+    let f = known.if-i-len.is in
+    let si = known.i.is in
+    (omega, omega,
+      subst (λ j. T.starts_with k s ≡ T.starts_with (drop j k) (drop j s)) (sym si)
+        (inv.2 ∙ starts_with-eq k s known.loop-i.i known.element-k.value known.element-s.value
+          known.element-k.is known.element-s.is known.if-k-s.is))
+
+pub starts_with-returns {𝓁} : starts_with-returns-goal {𝓁}
+starts_with-returns known =
+    let inv = known.loop-i.invariant in
+    let t = known.loop-i-test.is in
+    let l = known.len.ensures.value in
+    let h : length known.args.k.now ≤ known.loop-i.i = omega in
+    sym (inv.2 ∙ starts_with-end known.args.k.now known.args.s.now known.loop-i.i h)
+
+-- ---- lookup
+
+pub lookup-returns-then-same {𝓁} : lookup-returns-then-same-goal {𝓁}
+lookup-returns-then-same known =
+    let V = known.args.vocab.now in
+    let s = known.args.s.now in
+    let e = known.element-vocab.value in
+    let b = subst (λ x. T.bytes_eq x s ≡ true) known.as_slice.ensures.value
+      (sym known.same.ensures.value ∙ known.if-same.is) in
+    sym (known.loop-j.invariant.1 ∙ lookup-hit V s known.loop-j.j e known.element-vocab.is b)
+
+pub lookup-loop-j-preserved {𝓁} : lookup-loop-j-preserved-goal {𝓁}
+lookup-loop-j-preserved known =
+    let inv = known.loop-j.invariant in
+    let V = known.args.vocab.now in
+    let s = known.args.s.now in
+    let e = known.element-vocab.value in
+    let t = known.loop-j-test.is in
+    let l = known.len.ensures.value in
+    let sj = known.j.is in
+    let b = subst (λ x. T.bytes_eq x s ≡ false) known.as_slice.ensures.value
+      (sym known.same.ensures.value ∙ known.if-same.is) in
+    (omega,
+      subst (λ k. T.lookup V s ≡ T.lookup (drop k V) s) (sym sj)
+        (inv.1 ∙ lookup-miss V s known.loop-j.j e known.element-vocab.is b))
+
+pub lookup-returns {𝓁} : lookup-returns-goal {𝓁}
+lookup-returns known =
+    let inv = known.loop-j.invariant in
+    let t = known.loop-j-test.is in
+    let l = known.len.ensures.value in
+    let h : length known.args.vocab.now ≤ known.loop-j.j = omega in
+    sym (inv.1 ∙ lookup-end known.args.vocab.now known.args.s.now known.loop-j.j h)
+
+-- ---- spelling
+
+pub spelling-returns-then-vocab-id {𝓁} : spelling-returns-then-vocab-id-goal {𝓁}
+spelling-returns-then-vocab-id known =
+    let V = known.args.vocab.now in
+    let t = known.loop-j-test.is in
+    let l = known.len.ensures.value in
+    let lt : known.loop-j.j < length V = omega in
+    spelled-hit V known.args.id known.loop-j.j known.element-vocab.value known.element-vocab.is
+      known.if-vocab-id.is ∙ sym known.loop-j.invariant.1
+
+pub spelling-loop-j-preserved {𝓁} : spelling-loop-j-preserved-goal {𝓁}
+spelling-loop-j-preserved known =
+    let inv = known.loop-j.invariant in
+    let V = known.args.vocab.now in
+    let id = known.args.id in
+    let t = known.loop-j-test.is in
+    let l = known.len.ensures.value in
+    let sj = known.j.is in
+    (omega,
+      subst (λ k. T.spelling V id ≡ T.spelling (drop k V) id) (sym sj)
+        (inv.1 ∙ spelling-miss V id known.loop-j.j known.element-vocab.value known.element-vocab.is
+          known.if-vocab-id.is))
+
+pub spelling-returns {𝓁} : spelling-returns-goal {𝓁}
+unfolding Option-elim
+spelling-returns known =
+    let inv = known.loop-j.invariant in
+    let t = known.loop-j-test.is in
+    let l = known.len.ensures.value in
+    let h : length known.args.vocab.now ≤ known.loop-j.j = omega in
+    sym (inv.1 ∙ spelling-end known.args.vocab.now known.args.id known.loop-j.j h)
+
+-- ---- rank
+
+pub rank-loop-j-init {𝓁} : rank-loop-j-init-goal {𝓁}
+rank-loop-j-init known = (omega, rank-init known.args.merges.now known.args.a.now known.args.b.now)
+
+pub rank-returns-then-same {𝓁} : rank-returns-then-same-goal {𝓁}
+rank-returns-then-same known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let m = known.element-merges.value in
+    let x = subst (λ y. T.bytes_eq y a ≡ true) known.as_slice.ensures.value
+      (sym known.same.ensures.value ∙ known.if-same.is) in
+    let y = subst (λ z. T.bytes_eq z b ≡ true) known.as_slice-then-same.ensures.value
+      (sym known.same-then-same.ensures.value ∙ known.if-same-then-same.is) in
+    sym (known.loop-j.invariant.1 ∙ rank-hit known.args.merges.now a b known.loop-j.j m known.element-merges.is x y)
+
+pub rank-loop-j-preserved {𝓁} : rank-loop-j-preserved-goal {𝓁}
+rank-loop-j-preserved known =
+    let inv = known.loop-j.invariant in
+    let M = known.args.merges.now in
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let m = known.element-merges.value in
+    let t = known.loop-j-test.is in
+    let l = known.len.ensures.value in
+    let sj = known.j.is in
+    let miss : (T.bytes_eq m.0 a && T.bytes_eq m.1 b) ≡ false =
+      elim known.if-same.branch [
+        inl w ↦
+          let x = subst (λ y. T.bytes_eq y a ≡ true) known.as_slice.ensures.value
+            (sym known.same.ensures.value ∙ w.if-same.is) in
+          let y = subst (λ z. T.bytes_eq z b ≡ false) w.as_slice-then-same.ensures.value
+            (sym w.same-then-same.ensures.value ∙ w.if-same-then-same.is) in
+          rw (x, y) refl
+      | inr w ↦
+          let x = subst (λ y. T.bytes_eq y a ≡ false) known.as_slice.ensures.value
+            (sym known.same.ensures.value ∙ w.if-same.is) in
+          rw x refl
+      ] in
+    (omega,
+      subst (λ k. T.rank M a b ≡ shift k (T.rank (drop k M) a b)) (sym sj)
+        (inv.1 ∙ rank-miss M a b known.loop-j.j m known.element-merges.is miss))
+
+pub rank-returns {𝓁} : rank-returns-goal {𝓁}
+rank-returns known =
+    let inv = known.loop-j.invariant in
+    let t = known.loop-j-test.is in
+    let l = known.len.ensures.value in
+    let h : length known.args.merges.now ≤ known.loop-j.j = omega in
+    sym (inv.1 ∙ rank-end known.args.merges.now known.args.a.now known.args.b.now known.loop-j.j h)
