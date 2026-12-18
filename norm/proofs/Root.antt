@@ -1,0 +1,44 @@
+-- Square roots, bounded by comparing squares.
+
+from Rattle.lemmas.specs.Prelude use
+    atom, follows, linear, square, of_≡, whole, ℝ, ℝ_field, 𝟘, 𝟙, ◌&◌, ◌*◌, ◌+◌, ◌-◌, ◌≡◌, ◌≤±◌,
+    ◌≤◌, ◌✕◌, rat, multiple
+from Rattle.lemmas.specs.Reals use by_squares
+from native.Rat use ◌//◌
+
+mod _ where
+  unfolding follows
+
+  -- A root of at least (1 − z) σ² is at least (1 − 11z/20) σ.
+  pub root_low : (W r σ z : ℝ)
+      → (𝟘 ≤ z) × (z ≤ rat (1 // 4)) × (𝟘 ≤ σ) × (𝟘 ≤ r) × (r * r ≡ W)
+      → (𝟙 - z) * (σ * σ) ≤ W
+      → (𝟙 - rat (11 // 20) * z) * σ ≤ r
+  root_low W r σ z (pz, bz, pσ, pr, rr) low =
+      let bz' : 𝟘 ≤ rat (1 // 4) - z = linear bz (reify atom) in
+      let facts = low & pz & bz & pr & of_≡ rr & (pz ✕ bz') ✕ square σ & pz ✕ square σ in
+      (by_squares (pr, linear facts (reify atom))).1
+
+  -- A root of at most (1 + z)(σ² + E²) times σ is at most (1 + z/2)(σ² + E²/2).
+  pub root_high : (W r σ E z : ℝ)
+      → (𝟘 ≤ z) × (𝟘 ≤ σ) × (𝟘 ≤ r) × (r * r ≡ W)
+      → W ≤ (𝟙 + z) * (σ * σ + E * E)
+      → r * σ ≤ (𝟙 + rat (1 // 2) * z) * (σ * σ + rat (1 // 2) * (E * E))
+  root_high W r σ E z (pz, pσ, pr, rr) high =
+      let Y : ℝ = σ * σ + rat (1 // 2) * (E * E) in
+      let hY : 𝟘 ≤ Y * Y - (σ * σ + E * E) * (σ * σ) = linear (square (E * E)) (reify atom) in
+      let p1z : 𝟘 ≤ 𝟙 + z = linear pz (reify atom) in
+      let hW : 𝟘 ≤ (𝟙 + z) * (σ * σ + E * E) - W = linear high (reify atom) in
+      let pY : 𝟘 ≤ (𝟙 + rat (1 // 2) * z) * Y =
+        linear (pz & square σ & square E & pz ✕ square σ & pz ✕ square E) (reify atom) in
+      let facts =
+        of_≡ rr & p1z ✕ hY & square z ✕ square Y & hW ✕ square σ & pY
+          & multiple (σ * σ) (of_≡ rr) in
+      (by_squares (pY, linear facts (reify atom))).1
+
+  -- σ² ≥ 10⁻⁵ puts σ above 3/1000.
+  pub sigma_floor : (σ v : ℝ) → (𝟘 ≤ σ) × (𝟘 ≤ v) × (σ * σ ≡ v + rat (1 // 100000))
+      → rat (3 // 1000) ≤ σ
+  sigma_floor σ v (pσ, pv, sq) =
+      let low : rat (3 // 1000) ≤± σ = by_squares (pσ, linear (pv & of_≡ sq) (reify atom)) in
+      low.1

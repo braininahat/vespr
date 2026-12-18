@@ -4,7 +4,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌, ◌<◌
 from native.List use get_or, length
 from Rattle.norm.crate.given use layer_norm-given, mean_of-given, spread-given
-from Rattle.norm.specs use NormOne, acc_tol
+from Rattle.norm.specs use NormOne, acc_tol, squares_upto
 from Rattle.kernels.specs use IsFinite, real, vec
 from reals.Field.Sum use sum
 from Rattle.lemmas.specs.Prelude use abs, whole, ℝ_field, ◌-◌ as ◌-ℝ◌, ◌≤±◌
@@ -31,6 +31,9 @@ mean_of = record {
 
 abbrev pub spread {𝓁} : spread-given {𝓁, _}
 spread = record {
-  loop-i = λ now. ?;
+  loop-i = λ now.
+    (now.i ≤ length now.x.now) × IsFinite now.squares
+      × (real now.squares -ℝ squares_upto now.x.now now.mean now.i
+          ≤± acc_tol (whole now.i) (squares_upto now.x.now now.mean now.i));
   loop-i-measure = λ now. now.n - now.i;
 }

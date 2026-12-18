@@ -4,6 +4,10 @@ pub mod Assemble
 pub mod Sums
 pub mod Basics
 pub mod MeanOf
+pub mod Wide
+pub mod Root
+pub mod Variance
+pub mod Spread
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
 from Rattle.norm.crate.proofs.Assemble use assemble, upto_next
@@ -12,7 +16,7 @@ from std.Path use subst, sym, ◌∙◌, ◌≡◌
 from Prim.Native.Nat use ◌<◌, ◌≤◌, suc
 from Rattle.lemmas.specs.Prelude use binary32
 from native.Rat.Dec use le→leb
-from Rattle.norm.specs use acc_tol
+from Rattle.norm.specs use acc_tol, squares_upto
 from Rattle.kernels.specs use IsFinite, real, vec
 from reals.Field.Sum use sum
 from Rattle.lemmas.specs.Prelude use abs, whole, ℝ_field, ◌-◌, ◌≤±◌
@@ -31,7 +35,11 @@ from Rattle.norm.crate.needs use
     layer_norm-returns-clause-near-goal,
     layer_norm-returns-clause-bounded-goal,
     mean_of-loop-i-init-goal, mean_of-not_nan_add-sum-goal, mean_of-loop-i-preserved-goal,
-    mean_of-cast-result-goal, mean_of-not_nan_div-result-goal, mean_of-returns-goal
+    mean_of-cast-result-goal, mean_of-not_nan_div-result-goal, mean_of-returns-goal,
+    spread-loop-i-init-goal, spread-not_nan_sub-d-goal, spread-loop-i-preserved-goal,
+    spread-cast-result-goal, spread-not_nan_div-result-goal, spread-not_nan_add-result-goal,
+    spread-returns-goal
+from Rattle.norm.crate.proofs.Spread use spread_step, sub_finite
 from Rattle.norm.crate.proofs.MeanOf use mean_end, mean_step, sum_start
 from Rattle.norm.crate.proofs.Basics use finite_notnan
 
@@ -161,3 +169,51 @@ mean_of-returns known =
     let lo = inv.0 in
     let all : known.loop-i.i ≡ length known.args.x.now = omega in
     mean_end known.args.x.now known.loop-i.i known.len-n.result known.loop-i.sum known.requires.fits all lv inv.1 inv.2
+
+-- ---- spread
+
+pub spread-loop-i-init {𝓁} : spread-loop-i-init-goal {𝓁}
+spread-loop-i-init known = (omega, tt, sum_start _ _)
+
+pub spread-not_nan_sub-d {𝓁} : spread-not_nan_sub-d-goal {𝓁}
+spread-not_nan_sub-d known =
+    let lv = known.len-n.ensures.value in
+    let t = known.loop-i-test.is in
+    let lt : known.loop-i.i < length known.args.x.now = omega in
+    finite_notnan _
+      (sub_finite known.args.x.now known.args.mean known.loop-i.i known.element-x.value
+        known.requires.fits known.requires.near lt known.element-x.is)
+
+pub spread-loop-i-preserved {𝓁} : spread-loop-i-preserved-goal {𝓁}
+spread-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let lv = known.len-n.ensures.value in
+    let t = known.loop-i-test.is in
+    let ii = known.i.is in
+    let lt : known.loop-i.i < length known.args.x.now = omega in
+    let next : known.i.result ≡ suc known.loop-i.i = omega in
+    let xs = known.args.x.now in
+    let m = known.args.mean in
+    let step = spread_step xs m known.loop-i.i known.loop-i.squares known.element-x.value known.d.result
+        known.mul_add-squares.result known.requires.fits known.requires.near lt known.element-x.is known.d.is
+        inv.1 inv.2 known.mul_add-squares.ensures.number in
+    subst (λ q. (q ≤ length xs) × IsFinite known.mul_add-squares.result
+                  × (real known.mul_add-squares.result - squares_upto xs m q
+                      ≤± acc_tol (whole q) (squares_upto xs m q)))
+      (sym next)
+      (omega, step.1, step.2)
+
+pub spread-cast-result {𝓁} : spread-cast-result-goal {𝓁}
+spread-cast-result known =
+    let lv = known.len-n.ensures.value in
+    let few = known.requires.fits.2 in
+    le→leb _ _ omega
+
+pub spread-not_nan_div-result {𝓁} : spread-not_nan_div-result-goal {𝓁}
+spread-not_nan_div-result known = ?
+
+pub spread-not_nan_add-result {𝓁} : spread-not_nan_add-result-goal {𝓁}
+spread-not_nan_add-result known = ?
+
+pub spread-returns {𝓁} : spread-returns-goal {𝓁}
+spread-returns known = ?

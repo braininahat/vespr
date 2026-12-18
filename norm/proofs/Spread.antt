@@ -1,0 +1,142 @@
+-- The spread: entries less the mean, squared and summed in f32, divided by n, plus 10⁻⁵, rooted.
+
+from Prim.Native.Nat use ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌, ◌^◌ as ◌^ℕ◌
+from Rattle.lemmas.specs.Prelude use
+    Float, abs, abs-≤, atom, binary32, follows, inl, inr, linear, ap, refl, subst, sym, whole,
+    whole-add, whole-mul, whole-suc, whole_mono, whole_nonneg, ℕ, ℝ, ℝ_field, ℝ_algebra, ≤±-abs,
+    ≤±-mul, 𝟘, 𝟙, ◌&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌∙◌, ◌≡◌, ◌≤±◌, ◌≤◌, ◌✕◌, ≤_refl, ≤_trans, of_≡, to_≡,
+    multiple, square, suc, zero, false, rat, of_int, pos, ≤_antisymm
+from reals.Field.Size use ≤±_of_abs-≤
+from Rattle.lemmas.specs.Floats use Rounds, add_rounds, div_rounds, huge, mul_add_rounds, rounding_error, sub_rounds
+from Rattle.lemmas.specs.Reals use bit
+from Rattle.kernels.specs use IsFinite, real, vec, zero as float_zero
+from Rattle.norm.specs use InputFits, MeanNear, acc_tol, avg, dev, mean_tol, size_avg, squares_upto
+from Rattle.norm.crate.proofs.Basics use finite_not_nan
+from Rattle.norm.crate.proofs.MeanOf use avg_facts, mean_small
+from Rattle.norm.crate.proofs.Sums use abs_nonneg, acc_step
+from Rattle.norm.crate.proofs.Wide use rounding_wide
+from RattleIeee.Arithmetic use mul_add, sub
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, length
+from native.Rat use ◌//◌
+from reals.Field.Sum use sum, sum-const, sum_mono, sum_nonneg
+from RattleIeee.Float use is_nan
+from reals.Solver.Order use abs-square
+from std.List use List
+from std.Option use some, some-injective
+from vespr.Faithful use tiny, unit
+
+mod _ where
+  unfolding follows
+
+  -- Entry i less the mean: finite, rounded once, and at most 9/4 · 2⁵² in size.
+  pub dev_facts : (xs : List Float) (m : Float) (i : ℕ) → InputFits xs → MeanNear xs m → i <ℕ length xs
+      → IsFinite (dev xs m i)
+        × (real (dev xs m i) - (vec xs i - real m) ≤± unit * (abs (vec xs i - real m) + tiny / 8))
+        × (abs (vec xs i - real m) ≤ whole (2 ^ℕ 52) * rat (9 // 4))
+  dev_facts xs m i fits near lt =
+      let (fx, npos, few, big) = fits in
+      let fm = near.0 in
+      let ms = mean_small xs m fits near in
+      let xb = ≤±_of_abs-≤ _ _ (big i lt) in
+      let D : ℝ = vec xs i - real m in
+      let Db : D ≤± whole (2 ^ℕ 52) * rat (9 // 4) =
+        (linear (ms.0 & ms.1 & xb.0 & xb.1) (reify atom), linear (ms.0 & ms.1 & xb.0 & xb.1) (reify atom)) in
+      let size = abs-≤ _ _ Db in
+      let rounds = sub_rounds binary32 (get_or xs i float_zero) m (fx i lt) fm in
+      let (finite, err) =
+        rounding_error rounds (abs D) (≤±-abs D, linear size (reify atom)) in
+      (finite, err, size)
+
+  -- The square of an entry less the mean, against the exact one.
+  pub dev_square : (d D : ℝ)
+      → d - D ≤± unit * (abs D + tiny / 8)
+      → abs D ≤ whole (2 ^ℕ 52) * rat (9 // 4)
+      → (d * d ≤ whole (2 ^ℕ 104) * whole 6)
+        × ((𝟙 - whole 2 * unit) * (D * D) - bit 90 ≤ d * d)
+        × (d * d ≤ (𝟙 + whole 3 * unit) * (D * D) + bit 90)
+  dev_square d D close size =
+      let aD = ≤±-abs D in
+      let pa = abs_nonneg D in
+      let sq = of_≡ (abs-square ℝ_algebra D) in
+      let B : ℝ = unit * (abs D + tiny / 8) in
+      let lo1 : 𝟘 ≤ abs D - D = linear aD.1 (reify atom) in
+      let lo2 : 𝟘 ≤ abs D + D = linear aD.0 (reify atom) in
+      let e1 : 𝟘 ≤ B - (d - D) = linear close.1 (reify atom) in
+      let e2 : 𝟘 ≤ B + (d - D) = linear close.0 (reify atom) in
+      let facts =
+        close.0 & close.1 & aD.0 & aD.1 & pa & sq & size & lo1 ✕ e1 & lo2 ✕ e2 & lo1 ✕ e2 & lo2 ✕ e1
+          & e1 ✕ e2 & pa ✕ size & size ✕ size & square (d - D) in
+      (linear facts (reify atom), linear facts (reify atom), linear facts (reify atom))
+
+  -- Each square is at most 6 · 2¹⁰⁴, so the first k add up to at most k times that.
+  pub squares_below : (xs : List Float) (m : Float) (k : ℕ) → InputFits xs → MeanNear xs m
+      → k ≤ℕ length xs
+      → (𝟘 ≤ squares_upto xs m k) × (squares_upto xs m k ≤ whole k * (whole (2 ^ℕ 104) * whole 6))
+  squares_below xs m k fits near le =
+      let term : (j : ℕ) → j <ℕ k → real (dev xs m j) * real (dev xs m j) ≤ whole (2 ^ℕ 104) * whole 6 =
+        λ j h. let f = dev_facts xs m j fits near omega in (dev_square _ _ f.1 f.2).0 in
+      (sum_nonneg _ k (λ j h. square _),
+        ≤_trans _ _ _ (sum_mono _ (λ j. whole (2 ^ℕ 104) * whole 6) k term)
+          (linear (of_≡ (sum-const (whole (2 ^ℕ 104) * whole 6) k)) (reify atom)))
+
+  spread_step' : (xs : List Float) (m : Float) (i : ℕ) (acc r : Float)
+      → InputFits xs → MeanNear xs m → i <ℕ length xs
+      → IsFinite acc
+      → real acc - squares_upto xs m i ≤± acc_tol (whole i) (squares_upto xs m i)
+      → (is_nan (mul_add binary32 (dev xs m i) (dev xs m i) acc) ≡ false
+          → r ≡ mul_add binary32 (dev xs m i) (dev xs m i) acc)
+      → IsFinite r
+        × (real r - squares_upto xs m (suc i) ≤± acc_tol (whole (suc i)) (squares_upto xs m (suc i)))
+  unfolding sum
+  spread_step' xs m i acc r fits near lt facc close result =
+      let d : Float = dev xs m i in
+      let f = dev_facts xs m i fits near lt in
+      let fd : IsFinite d = f.0 in
+      let z : ℝ = real d * real d in
+      let zb = (dev_square _ _ f.1 f.2).0 in
+      let (ps, sb) = squares_below xs m i fits near omega in
+      let s : ℝ = squares_upto xs m i in
+      let K : ℝ = whole i in
+      let pK = whole_nonneg ℝ i in
+      let bK = whole_mono ℝ i 1048576 omega in
+      let pz : 𝟘 ≤ z = square (real d) in
+      let rounds = mul_add_rounds binary32 d d fd fd acc facc in
+      let size : ℝ = s + z + acc_tol K s in
+      let facts = close.0 & close.1 & ps & sb & pK & bK & pz & zb & bK ✕ ps in
+      let fits' : (real d * real d + real acc ≤± size) × (size ≤ whole (2 ^ℕ 127)) =
+        ((linear facts (reify atom), linear facts (reify atom)), linear facts (reify atom)) in
+      let (finite, err) = rounding_wide rounds size fits' in
+      let same : r ≡ mul_add binary32 d d acc = result (finite_not_nan _ finite) in
+      let err' : real (mul_add binary32 d d acc) - (real acc + z) ≤± unit * (size + tiny / 8) =
+        (linear (err.0 & err.1) (reify atom), linear (err.0 & err.1) (reify atom)) in
+      let ss : s ≤± s = (linear ps (reify atom), ≤_refl s) in
+      let zz : z ≤± z = (linear pz (reify atom), ≤_refl z) in
+      let next = acc_step K s z z (real acc) s (real (mul_add binary32 d d acc)) (pK, bK, ps, ss, zz) close err' in
+      subst (λ q. IsFinite q × (real q - (s + z) ≤± acc_tol (whole (suc i)) (s + z))) (sym same)
+        (finite, subst (λ c. real (mul_add binary32 d d acc) - (s + z) ≤± acc_tol c (s + z)) (sym (whole-suc i)) next)
+
+  -- One trip of the loop that sums the squares.
+  pub spread_step : (xs : List Float) (m : Float) (i : ℕ) (acc v d r : Float)
+      → InputFits xs → MeanNear xs m → i <ℕ length xs
+      → get_elem? xs i ≡ some v
+      → d ≡ sub binary32 v m
+      → IsFinite acc
+      → real acc - squares_upto xs m i ≤± acc_tol (whole i) (squares_upto xs m i)
+      → (is_nan (mul_add binary32 d d acc) ≡ false → r ≡ mul_add binary32 d d acc)
+      → IsFinite d × IsFinite r
+        × (real r - squares_upto xs m (suc i) ≤± acc_tol (whole (suc i)) (squares_upto xs m (suc i)))
+  spread_step xs m i acc v d r fits near lt gx dv facc close result =
+      let ex : get_or xs i float_zero ≡ v =
+        some-injective _ _ (sym (get_elem?-eq-get_or xs float_zero lt) ∙ gx) in
+      let dd : d ≡ dev xs m i = dv ∙ ap (λ q. sub binary32 q m) (sym ex) in
+      let result' = subst (λ q. is_nan (mul_add binary32 q q acc) ≡ false → r ≡ mul_add binary32 q q acc) dd result in
+      let step = spread_step' xs m i acc r fits near lt facc close result' in
+      (subst IsFinite (sym dd) (dev_facts xs m i fits near lt).0, step.0, step.1)
+
+  pub sub_finite : (xs : List Float) (m : Float) (i : ℕ) (v : Float)
+      → InputFits xs → MeanNear xs m → i <ℕ length xs → get_elem? xs i ≡ some v
+      → IsFinite (sub binary32 v m)
+  sub_finite xs m i v fits near lt gx =
+      let ex : get_or xs i float_zero ≡ v =
+        some-injective _ _ (sym (get_elem?-eq-get_or xs float_zero lt) ∙ gx) in
+      subst (λ q. IsFinite (sub binary32 q m)) ex (dev_facts xs m i fits near lt).0

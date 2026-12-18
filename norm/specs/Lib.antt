@@ -74,7 +74,7 @@ abbrev pub sigma : List Float → ℝ
 sigma xs = sqrt (variance (length xs) (vec xs) +ℝ ln_ε)
 
 abbrev pub slack : ℕ → ℝ
-slack n = rat (3 // 4) * whole n * unit +ℝ whole 4 * unit
+slack n = whole n * unit +ℝ whole 4 * unit
 
 -- s is near the exact spread (above it by at most what the mean's error adds), and every
 -- entry less the mean is within √n s.

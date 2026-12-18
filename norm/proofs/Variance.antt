@@ -1,0 +1,154 @@
+-- The spread's numbers, from the sum of squares to the root, as bounds on reals.
+
+from Prim.Native.Nat use ◌^◌ as ◌^ℕ◌
+from Rattle.lemmas.specs.Prelude use
+    atom, follows, linear, square, of_≡, multiple, whole, ℝ, ℝ_field, 𝟘, 𝟙, ◌&◌, ◌*◌, ◌+◌, ◌-◌,
+    ◌≡◌, ◌≤±◌, ◌≤◌, ◌✕◌, ◌/◌, rat, to_≡
+from Rattle.lemmas.specs.Floats use huge
+from Rattle.lemmas.specs.Reals use bit
+from native.Rat use ◌//◌
+from vespr.Faithful use tiny, unit
+from Rattle.norm.crate.proofs.Root use root_high, root_low, sigma_floor
+
+abbrev pub big : ℝ
+big = whole (2 ^ℕ 104) * whole 6
+
+mod _ where
+  unfolding follows
+
+  -- Dividing the sum of squares, its error, and its bounds by n.
+  pub stage_v : (N r Q QD VarS ee S2 : ℝ)
+      → (N * r ≡ 𝟙) × (whole 1 ≤ N) × (N ≤ whole 1048576) × (𝟘 ≤ r) × (𝟘 ≤ Q) × (Q ≤ N * big)
+        × (𝟘 ≤ VarS) × (𝟘 ≤ ee)
+      → QD ≡ VarS + N * ee
+      → ((𝟙 - whole 2 * unit) * QD - N * bit 90 ≤ Q) × (Q ≤ (𝟙 + whole 3 * unit) * QD + N * bit 90)
+      → S2 - Q ≤± rat (9 // 8) * N * unit * Q + N * tiny
+      → (𝟘 ≤ Q * r) × (Q * r ≤ big) × (Q ≡ N * (Q * r)) × (𝟘 ≤ VarS * r)
+        × ((𝟙 - whole 2 * unit) * (VarS * r + ee) - bit 90 ≤ Q * r)
+        × (Q * r ≤ (𝟙 + whole 3 * unit) * (VarS * r + ee) + bit 90)
+        × (S2 * r - Q * r ≤± rat (9 // 8) * unit * N * (Q * r) + tiny)
+  stage_v N r Q QD VarS ee S2 (nr, one, bN, pr, pQ, bQ, pV, pe) id (lo, hi) close =
+      let base = of_≡ nr & multiple Q (of_≡ nr) & multiple ee (of_≡ nr) & multiple r (of_≡ id) & pr in
+      let facts =
+        base & pr ✕ pQ & pr ✕ bQ & pr ✕ pV & pr ✕ lo & pr ✕ hi & pr ✕ close.0 & pr ✕ close.1 in
+      (linear facts (reify atom), linear facts (reify atom), to_≡ (linear base (reify atom)),
+        linear facts (reify atom), linear facts (reify atom), linear facts (reify atom),
+        (linear facts (reify atom), linear facts (reify atom)))
+
+  -- The sum of squares over n, against the variance.
+  pub stage_mean : (N q v var ee : ℝ)
+      → (whole 1 ≤ N) × (N ≤ whole 1048576) × (𝟘 ≤ q) × (q ≤ big) × (𝟘 ≤ var) × (𝟘 ≤ ee)
+      → ((𝟙 - whole 2 * unit) * (var + ee) - bit 90 ≤ q) × (q ≤ (𝟙 + whole 3 * unit) * (var + ee) + bit 90)
+      → v - q ≤± rat (9 // 8) * unit * N * q + tiny
+      → (v ≤± v + whole 2 * tiny) × (v + whole 2 * tiny ≤ whole 2 * big)
+        × ((𝟙 - rat (9 // 8) * unit * N - whole 2 * unit) * var - bit 90 - tiny ≤ v)
+        × (v ≤ (𝟙 + rat (9 // 8) * unit * N + whole 4 * unit) * (var + ee) + whole 2 * bit 90 + tiny)
+        × ((𝟙 - rat (9 // 8) * unit * N) * q - tiny ≤ v)
+  stage_mean N q v var ee (one, bN, pq, bq, pvar, pee) (lo, hi) close =
+      let pN : 𝟘 ≤ N = linear one (reify atom) in
+      let bN' : 𝟘 ≤ whole 1048576 - N = linear bN (reify atom) in
+      let g1 : 𝟘 ≤ 𝟙 - rat (9 // 8) * unit * N = linear bN (reify atom) in
+      let g2 : 𝟘 ≤ 𝟙 + rat (9 // 8) * unit * N = linear pN (reify atom) in
+      let lo' : 𝟘 ≤ q - ((𝟙 - whole 2 * unit) * (var + ee) - bit 90) = linear lo (reify atom) in
+      let hi' : 𝟘 ≤ (𝟙 + whole 3 * unit) * (var + ee) + bit 90 - q = linear hi (reify atom) in
+      let facts =
+        one & bN & pq & bq & pvar & pee & lo & hi & close.0 & close.1 & pN & g1 & g2
+          & pN ✕ pq & bN' ✕ pq & g1 ✕ lo' & g2 ✕ hi' & pN ✕ pvar & pN ✕ pee & bN' ✕ pvar & bN' ✕ pee in
+      ((linear facts (reify atom), linear facts (reify atom)), linear facts (reify atom),
+        linear facts (reify atom), linear facts (reify atom), linear facts (reify atom))
+
+  -- What is added to 10⁻⁵: positive, and not large.
+  pub stage_sum : (N q v V εf var ee : ℝ)
+      → (whole 1 ≤ N) × (N ≤ whole 1048576) × (𝟘 ≤ q) × (q ≤ big) × (𝟘 ≤ var) × (𝟘 ≤ ee)
+      → (v ≤± v + whole 2 * tiny) × (v + whole 2 * tiny ≤ whole 2 * big)
+        × ((𝟙 - rat (9 // 8) * unit * N) * q - tiny ≤ v)
+      → V - v ≤± unit * ((v + whole 2 * tiny) + tiny / 8)
+      → (rat (1 // 100000) * (𝟙 - unit) ≤ εf) × (εf ≤ rat (1 // 100000))
+      → (V + εf ≤± V + εf) × (V + εf ≤ whole 2 * huge)
+  stage_sum N q v V εf var ee (one, bN, pq, bq, pvar, pee) (vv, vtop, vB) close (elo, ehi) =
+      let g1 : 𝟘 ≤ 𝟙 - rat (9 // 8) * unit * N = linear bN (reify atom) in
+      let facts = one & bN & pq & bq & vv.0 & vv.1 & vtop & vB & close.0 & close.1 & elo & ehi & g1 ✕ pq in
+      ((linear facts (reify atom), linear facts (reify atom)), linear facts (reify atom))
+
+  -- The number under the root, against the variance plus 10⁻⁵.
+  pub stage_w : (N q v V εf W var ee : ℝ)
+      → (whole 1 ≤ N) × (N ≤ whole 1048576) × (𝟘 ≤ q) × (q ≤ big) × (𝟘 ≤ var) × (𝟘 ≤ ee)
+      → (v ≤± v + whole 2 * tiny) × (v + whole 2 * tiny ≤ whole 2 * big)
+        × ((𝟙 - rat (9 // 8) * unit * N - whole 2 * unit) * var - bit 90 - tiny ≤ v)
+        × (v ≤ (𝟙 + rat (9 // 8) * unit * N + whole 4 * unit) * (var + ee) + whole 2 * bit 90 + tiny)
+        × ((𝟙 - rat (9 // 8) * unit * N) * q - tiny ≤ v)
+      → V - v ≤± unit * ((v + whole 2 * tiny) + tiny / 8)
+      → (rat (1 // 100000) * (𝟙 - unit) ≤ εf) × (εf ≤ rat (1 // 100000))
+      → (V + εf ≤± V + εf)
+      → W - (V + εf) ≤± unit * ((V + εf) + tiny / 8)
+      → ((𝟙 - (rat (9 // 8) * unit * N + whole 4 * unit + bit 70)) * (var + rat (1 // 100000)) ≤ W)
+        × (W ≤ (𝟙 + (rat (9 // 8) * unit * N + rat (25 // 4) * unit + bit 70)) * (var + ee + rat (1 // 100000)))
+        × ((𝟙 - rat (9 // 8) * unit * N - whole 3 * unit) * q + rat (1 // 200000) ≤ W)
+        × (W ≤ whole 4 * big)
+  stage_w N q v V εf W var ee (one, bN, pq, bq, pvar, pee) (vv, vtop, vlo, vhi, vB) close (elo, ehi) pos round =
+      let pN : 𝟘 ≤ N = linear one (reify atom) in
+      let bN' : 𝟘 ≤ whole 1048576 - N = linear bN (reify atom) in
+      let g1 : 𝟘 ≤ 𝟙 - rat (9 // 8) * unit * N = linear bN (reify atom) in
+      let facts =
+        one & bN & pq & bq & pvar & pee & vv.0 & vv.1 & vtop & vlo & vhi & vB & close.0 & close.1
+          & elo & ehi & pos.0 & pos.1 & round.0 & round.1 & pN & g1
+          & pN ✕ pq & pN ✕ pvar & pN ✕ pee & bN' ✕ pvar & bN' ✕ pee & bN' ✕ pq & g1 ✕ pq in
+      (linear facts (reify atom), linear facts (reify atom), linear facts (reify atom), linear facts (reify atom))
+
+  -- The root is not large, nor far below 0.
+  pub stage_root_size : (W r x : ℝ)
+      → (𝟘 ≤ W) × (W ≤ whole 4 * big) × (𝟘 ≤ r) × (r * r ≡ W)
+      → x - r ≤± tiny
+      → (x ≤± x + whole 2 * tiny) × (x + whole 2 * tiny ≤ whole 2 * huge)
+  stage_root_size W r x (pW, bW, pr, rr) close =
+      let facts = pW & bW & pr & of_≡ rr & close.0 & close.1 & square (r - rat (1 // 2)) in
+      ((linear facts (reify atom), linear facts (reify atom)), linear facts (reify atom))
+
+  -- The computed spread against the exact one.
+  pub stage_final : (N q W r x s σ var ee E : ℝ)
+      → (whole 1 ≤ N) × (N ≤ whole 1048576) × (𝟘 ≤ q) × (𝟘 ≤ var) × (𝟘 ≤ ee) × (ee ≤ E * E)
+        × (𝟘 ≤ σ) × (σ * σ ≡ var + rat (1 // 100000)) × (𝟘 ≤ r) × (r * r ≡ W)
+      → ((𝟙 - (rat (9 // 8) * unit * N + whole 4 * unit + bit 70)) * (var + rat (1 // 100000)) ≤ W)
+        × (W ≤ (𝟙 + (rat (9 // 8) * unit * N + rat (25 // 4) * unit + bit 70)) * (var + ee + rat (1 // 100000)))
+        × ((𝟙 - rat (9 // 8) * unit * N - whole 3 * unit) * q + rat (1 // 200000) ≤ W)
+      → x - r ≤± tiny
+      → s - x ≤± unit * ((x + whole 2 * tiny) + tiny / 8)
+      → ((𝟙 - (N * unit + whole 4 * unit)) * σ ≤ s)
+        × (s * σ ≤ (𝟙 + (N * unit + whole 4 * unit)) * (σ * σ + E * E * rat (1 // 2)))
+        × (N * q ≤ (N + rat (1 // 2)) * (N + rat (1 // 2)) * (s * s))
+        × (bit 30 ≤ s)
+  stage_final N q W r x s σ var ee E (one, bN, pq, pvar, pee, eE, pσ, sq, pr, rr) (wlo, whi, wB) xclose sclose =
+      let pN : 𝟘 ≤ N = linear one (reify atom) in
+      let bN' : 𝟘 ≤ whole 1048576 - N = linear bN (reify atom) in
+      let z : ℝ = rat (9 // 8) * unit * N + whole 4 * unit + bit 70 in
+      let z' : ℝ = rat (9 // 8) * unit * N + rat (25 // 4) * unit + bit 70 in
+      let pz : 𝟘 ≤ z = linear pN (reify atom) in
+      let bz : z ≤ rat (1 // 4) = linear bN (reify atom) in
+      let pz' : 𝟘 ≤ z' = linear pN (reify atom) in
+      let wlo' : (𝟙 - z) * (σ * σ) ≤ W = linear (wlo & of_≡ sq & multiple N (of_≡ sq)) (reify atom) in
+      let low = root_low W r σ z (pz, bz, pσ, pr, rr) wlo' in
+      let p1z' : 𝟘 ≤ 𝟙 + z' = linear pz' (reify atom) in
+      let eE' : 𝟘 ≤ E * E - ee = linear eE (reify atom) in
+      let whi' : W ≤ (𝟙 + z') * (σ * σ + E * E) = linear (whi & of_≡ sq & multiple N (of_≡ sq) & p1z' ✕ eE') (reify atom) in
+      let high = root_high W r σ E z' (pz', pσ, pr, rr) whi' in
+      let floor = sigma_floor σ var (pσ, pvar, sq) in
+      let base = one & bN & pN & pσ & pr & floor & low & xclose.0 & xclose.1 & sclose.0 & sclose.1 in
+      let L : (𝟙 - (N * unit + whole 4 * unit)) * σ ≤ s =
+        linear (base & pN ✕ pσ & pz ✕ pσ) (reify atom) in
+      let up : 𝟘 ≤ (𝟙 + unit) * r + whole 4 * tiny - s = linear base (reify atom) in
+      let fσ : 𝟘 ≤ σ - rat (3 // 1000) = linear floor (reify atom) in
+      let n1 : 𝟘 ≤ N - 𝟙 = linear one (reify atom) in
+      let U : s * σ ≤ (𝟙 + (N * unit + whole 4 * unit)) * (σ * σ + E * E * rat (1 // 2)) =
+        linear (base & high & up ✕ pσ & pN ✕ square σ & pN ✕ square E & n1 ✕ square σ & n1 ✕ square E & fσ ✕ pσ & square E) (reify atom) in
+      let L0 : ℝ = (𝟙 - unit) * r - whole 4 * tiny in
+      let sL : 𝟘 ≤ s - L0 = linear base (reify atom) in
+      let bz' : 𝟘 ≤ rat (1 // 4) - z = linear bz (reify atom) in
+      let sL' : 𝟘 ≤ s + L0 = linear (base & sL & bz' ✕ pσ) (reify atom) in
+      let s2lo : (𝟙 - rat (9 // 8) * unit * N - whole 6 * unit) * q ≤ s * s =
+        linear (sL ✕ sL' & of_≡ rr & wB & pr & square (r - rat (1 // 2)) & pN ✕ pq & pq) (reify atom) in
+      let s2lo' : 𝟘 ≤ s * s - (𝟙 - rat (9 // 8) * unit * N - whole 6 * unit) * q = linear s2lo (reify atom) in
+      let h1 : N * q ≤ whole 2 * (N * (s * s)) = linear (pN ✕ s2lo' & bN' ✕ (pN ✕ pq) & pN ✕ pq) (reify atom) in
+      let h1' : 𝟘 ≤ whole 2 * (N * (s * s)) - N * q = linear h1 (reify atom) in
+      let B : N * q ≤ (N + rat (1 // 2)) * (N + rat (1 // 2)) * (s * s) =
+        linear (pN ✕ s2lo' & pN ✕ h1' & n1 ✕ (pN ✕ square s) & pN ✕ square s & square s & pN ✕ pq) (reify atom) in
+      (L, U, B, linear (L & floor & bN & pσ & bN' ✕ pσ) (reify atom))
