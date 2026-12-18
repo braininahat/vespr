@@ -1,0 +1,37 @@
+-- GELU is no larger than its input: ½ x (1 + tanh y), with tanh y between −1 and 1.
+from Rattle.lemmas.specs.Prelude use
+    abs, atom, follows, inr, linear, multiple, of_≡, whole, ℝ, ℝ_field, ℝ_archimedean, ℝ_complete,
+    𝟘, 𝟙, ◌&◌, ◌*◌, ◌+◌, ◌-◌, ◌≤±◌, ◌≤◌, ◌✕◌, rat, ◌//◌, ≤±-mul, ≤±-abs, abs-≤, ≤_antisymm,
+    ≤_stable, neg, ◌≡◌, mul-inv
+from reals.Analysis.Exp use exp, exp_lower, exp_nonneg
+from vespr.Ops use gelu, tanh
+from vespr.Real use exp-sum-pos, inv, sqrt
+from reals.Analysis.Pi use π, π_irrational
+
+mod _ where
+  unfolding follows
+
+  -- tanh y (e^y + e^-y) = e^y − e^-y
+  pub tanh-times : (y : ℝ) → tanh y * (exp y + exp (neg y)) ≡ exp y - exp (neg y)
+  unfolding tanh vespr.Real.divide
+  tanh-times y =
+      let one = mul-inv (exp y + exp (neg y)) (inr (exp-sum-pos y (neg y))) in
+      let facts = multiple (exp y - exp (neg y)) (of_≡ one) in
+      ≤_antisymm _ _ (linear facts (reify atom)) (linear facts (reify atom))
+
+  pub tanh_size : (y : ℝ) → tanh y ≤± 𝟙
+  tanh_size y =
+      let e = tanh-times y in
+      let two : whole 2 ≤ exp y + exp (neg y) = linear (exp_lower y & exp_lower (neg y)) (reify atom) in
+      let facts = of_≡ e & two & exp_nonneg y & exp_nonneg (neg y) in
+      (≤_stable _ _ λ k. linear (facts & k ✕ two & k) (reify atom),
+        ≤_stable _ _ λ k. linear (facts & k ✕ two & k) (reify atom))
+
+  pub gelu_abs : (x : ℝ) → abs (gelu x) ≤ abs x
+  unfolding gelu
+  gelu_abs x =
+      let y : ℝ = sqrt (whole 2 * inv π (π_irrational _)) * (x + rat (44715 // 1000000) * (x * x * x)) in
+      let t = tanh_size y in
+      let half : rat (1 // 2) * (𝟙 + tanh y) ≤± 𝟙 = (linear (t.0 & t.1) (reify atom), linear (t.0 & t.1) (reify atom)) in
+      let p = ≤±-mul _ _ _ _ (≤±-abs x) half in
+      abs-≤ _ _ (linear (p.0 & p.1) (reify atom), linear (p.0 & p.1) (reify atom))

@@ -1,0 +1,34 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from native.List use length
+from Rattle.blocks.crate.given use head-given, block-given
+from Rattle.blocks.specs use CopiedUpto, HeadsUpto, MixedUpto, MixUpto, SameOutside, ScoresUpto
+from std.Path use ◌≡◌
+
+-- Loop u: the first u scores are done. Loop i: the first i entries of the head's part of mixed
+-- are done, and nothing else changed.
+abbrev pub head {𝓁} : head-given {𝓁, _}
+head = record {
+  loop-u = λ now.
+    (now.u ≤ now.n) × (length now.s ≡ now.n)
+      × ScoresUpto now.cache.now now.l now.pos now.h now.u now.s;
+  loop-u-measure = λ now. now.n - now.u;
+  loop-i = λ now.
+    (now.i ≤ 64) × SameOutside now.args.mixed.old now.mixed.old (now.h * 64) 64
+      × MixedUpto now.mixed.old (now.h * 64 + now.i)
+      × MixUpto now.cache.now now.l now.pos now.h now.p now.i now.mixed.old;
+  loop-i-measure = λ now. 64 - now.i;
+}
+
+-- Loop j: the first j entries of the row are copied. Loop h: the first h heads are done.
+abbrev pub block {𝓁} : block-given {𝓁, _}
+block = record {
+  loop-j = λ now.
+    (now.j ≤ 2304) × CopiedUpto now.args.cache.old now.cache.old now.qkv now.l now.pos now.j;
+  loop-j-measure = λ now. 2304 - now.j;
+  loop-h = λ now.
+    (now.h ≤ 12) × HeadsUpto now.cache.old now.l now.pos now.h now.scores now.weights now.mixed;
+  loop-h-measure = λ now. 12 - now.h;
+}

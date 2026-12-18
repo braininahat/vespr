@@ -1,0 +1,108 @@
+-- A score: a dot product times 1/8, which is exact but for underflow.
+
+from Prim.Native.Nat use ℕ, suc, ◌^◌ as ◌^ℕ◌
+from Rattle.lemmas.specs.Prelude use
+    Float, abs, abs-≤, atom, binary32, follows, inl, inr, linear, ap, refl, subst, sym, whole, ℝ,
+    ℝ_field, 𝟘, 𝟙, ◌&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌∙◌, ◌≡◌, ◌≤±◌, ◌≤◌, ◌✕◌, of_≡, to_≡, false,
+    rat, fin, nan, is_nan, ≤_antisymm, ≤±-abs, sqrt_unique, sqrt
+from Rattle.lemmas.specs.Floats use limits
+from Rattle.kernels.specs use IsFinite, real
+from RattleIeee.Bits use of_bits
+from RattleIeee.Arithmetic use mul
+from RattleIeee.Float use inf
+from RattleSep.Proofs.Ieee.Class use NotNan, fits
+from RattleFloats.Proofs.FloatOps use mul_val
+from RattleFloats.Proofs.Scaling use fl_error_scaled
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat_mono, rat_reflects
+from RattleFloats.Value use val, fl, underflow_error, largest
+from reals.Field.FieldLaws use mul-inv
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Rational.Rat as Q
+from native.Rat use ◌//◌
+from vespr.Real use divide, inv
+from vespr.Gpt2 use attention_scale
+from vespr.Faithful use Near, tiny, unit, sum_tol
+from reals.Field.Strict use whole-suc-pos
+from reals.Field.Size use ≤±_of_abs-≤
+from RattleFloats.Proofs.FloatOps use InRange
+from Rattle.lemmas.specs.Floats use rat-neg, rat_inward
+from RattleTriples.Tests use T
+from reals.Analysis.Sqrt use sqrt-pos
+from Rattle.kernels.specs use tol1
+
+pub finite_notnan : (a : Float) → IsFinite a → NotNan a
+finite_notnan (fin _ _ _) h = tt
+finite_notnan (inf _) h = absurd h
+finite_notnan (nan _ _ _) h = absurd h
+
+-- The constant 0.125f32.
+abbrev pub eighth : Float
+eighth = of_bits binary32 1040187392
+
+pub eighth_val : val eighth ≡ 1 // 8
+unfolding val
+eighth_val = refl
+
+pub eighth_finite : IsFinite eighth
+eighth_finite = tt
+
+-- 1/√64 is 1/8.
+pub scale_64 : attention_scale 64 ≡ rat (1 // 8)
+unfolding attention_scale divide follows
+scale_64 =
+    let pos = whole-suc-pos ℝ 63 in
+    let s : ℝ = sqrt (whole 64) in
+    let root : s ≡ whole 8 = sqrt_unique (whole 64) (whole 8) (linear tt (reify atom)) (to_≡ (linear tt (reify atom))) in
+    let x : ℝ = inv s (inr (sqrt-pos _ pos)) in
+    let one : s * x ≡ 𝟙 = mul-inv s (inr (sqrt-pos _ pos)) in
+    let one' : whole 8 * x ≡ 𝟙 = subst (λ t. t * x ≡ 𝟙) root one in
+    to_≡ (linear (of_≡ one') (reify atom))
+
+-- d/8 in f32 is d/8 but for underflow, 2⁻¹⁵⁰.
+pub scaled : (d : Float) → T (fits binary32 d) → IsFinite d → abs (real d) ≤ whole (2 ^ℕ 100)
+    → IsFinite (mul binary32 d eighth) × (real (mul binary32 d eighth) - rat (1 // 8) * real d ≤± unit * tiny)
+unfolding follows
+scaled d fit fd small =
+    let q : Q.ℚ = Q.◌*◌ (val d) (val eighth) in
+    let rq : rat q ≡ real d * rat (1 // 8) = rat-mul _ _ ∙ ap (λ v. real d * rat v) eighth_val in
+    let lim = limits binary32 in
+    let r = ≤±_of_abs-≤ (real d) _ small in
+    let facts = r.0 & r.1 & lim.1 & of_≡ rq in
+    let lo : rat (Q.neg (largest binary32)) ≤ rat q =
+      subst (λ v. v ≤ rat q) (sym (rat-neg (largest binary32))) (linear facts (reify atom)) in
+    let hi : rat q ≤ rat (largest binary32) = linear facts (reify atom) in
+    let range : InRange binary32 q = (rat_reflects _ _ lo, rat_reflects _ _ hi) in
+    let (done, value) = mul_val binary32 d eighth fd eighth_finite range in
+    let w = fl_error_scaled binary32 d 0 3 fit fd in
+    let X : Q.ℚ = Q.◌*◌ (val d) (2 ^ℕ 0 // 2 ^ℕ 3) in
+    let qX : q ≡ X = ap (λ v. Q.◌*◌ (val d) v) eighth_val in
+    let is : real (mul binary32 d eighth) ≡ rat (fl binary32 X) = ap rat (value ∙ ap (fl binary32) qX) in
+    let e : Q.ℚ = underflow_error binary32 in
+    let F : Q.ℚ = fl binary32 X in
+    let up : rat F ≤ rat X + rat e = subst (λ v. rat F ≤ v) (rat-add X e) (rat_mono F (Q.◌+◌ X e) w.0) in
+    let down : rat X ≤ rat F + rat e = subst (λ v. rat X ≤ v) (rat-add F e) (rat_mono X (Q.◌+◌ F e) w.1) in
+    let xis : rat X ≡ real d * rat (1 // 8) = rat-mul _ _ in
+    let all = up & down & of_≡ xis & of_≡ is & lim.2 in
+    (done, (linear all (reify atom), linear all (reify atom)))
+
+-- A score: the dot product d, near D within tol1 64 S, times 1/8.
+pub score_near : (d : Float) (D S : ℝ) → T (fits binary32 d) → IsFinite d
+    → abs D ≤ S → S ≤ whole (2 ^ℕ 66) → real d - D ≤± tol1 64 S
+    → IsFinite (mul binary32 d eighth)
+      × Near (attention_scale 64 * sum_tol 64 S) (real (mul binary32 d eighth)) (attention_scale 64 * D)
+      × (abs (real (mul binary32 d eighth)) ≤ whole (2 ^ℕ 64))
+unfolding follows
+score_near d D S fit fd size big near =
+    let rD = ≤±_of_abs-≤ D S size in
+    let pt : 𝟘 ≤ tiny = linear tt (reify atom) in
+    let f0 = rD.0 & rD.1 & big & near.0 & near.1 & pt in
+    let dsmall : abs (real d) ≤ whole (2 ^ℕ 100) =
+      abs-≤ _ _ (linear f0 (reify atom), linear f0 (reify atom)) in
+    let (done, err) = scaled d fit fd dsmall in
+    let r : ℝ = real (mul binary32 d eighth) in
+    let f1 = f0 & err.0 & err.1 in
+    let close : r - rat (1 // 8) * D ≤± rat (1 // 8) * sum_tol 64 S =
+      (linear f1 (reify atom), linear f1 (reify atom)) in
+    (done,
+      subst (λ a. r - a * D ≤± a * sum_tol 64 S) (sym scale_64) close,
+      abs-≤ _ _ (linear f1 (reify atom), linear f1 (reify atom)))
