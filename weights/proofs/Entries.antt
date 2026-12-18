@@ -12,8 +12,8 @@ from vespr.Json use
     Json, Members, Values, array, as_nat, boolean, field, no_values, null, number, object, string, then,
     value_then
 from vespr.Safetensors use Parts, Tensor, entry, fits, is_f32, moderate_from, nats, product
-from Rattle.json.specs use array_of, below, object_of, values
-from Rattle.weights.specs use is_nat, parts
+from Rattle.json.specs use array_of, below, object_of, seen, values
+from Rattle.weights.specs use Located, Range, is_nat, parts
 
 
 abbrev pub dtype_key : List ℕ
@@ -343,3 +343,34 @@ pair_nats rs a b l ha hb = nats_all rs (a ∷ b ∷ []) l (at ha hb)
     at ha hb zero h = ha
     at ha hb (suc zero) h = hb
     at ha hb (suc (suc i)) h = absurd omega
+
+-- ---- What a lookup that answers with a reference finds
+
+pub seen_some {ℓ} : {R : Type ℓ} {A : Type 0} (f : R → A) (o : Option R) (r : R) (x : Option A)
+    → seen f o ≡ x → o ≡ some r → x ≡ some (f r)
+seen_some f o r x e h = sym (subst (λ y. seen f y ≡ x) h e)
+
+pub seen_none {ℓ} : {R : Type ℓ} {A : Type 0} (f : R → A) (o : Option R) (x : Option A)
+    → seen f o ≡ x → o ≡ none → x ≡ none
+seen_none f o x e h = sym (subst (λ y. seen f y ≡ x) h e)
+
+-- The header's entry, as the code finds it.
+pub located_end : (h : Members) (name shape : List ℕ) (count len : ℕ) (m : Members) (dt : Json)
+    (dims rs : List Json) (o : Option ℕ)
+    → field h name ≡ some (object m) → field m dtype_key ≡ some dt → is_f32 dt ≡ true
+    → field m shape_key ≡ some (array (values dims)) → field m offsets_key ≡ some (array (values rs))
+    → nats (values dims) ≡ some shape → count ≡ product shape
+    → Range rs count len o → Located h name shape count len o
+located_end h name shape count len m dt dims rs (some a) f1 f2 f3 f4 f5 nd hc R =
+    let b = R.0 in
+    let sized : b ≡ a + 4 * product shape = rw (sym hc) R.2 in
+    (record { shape = shape; start = a; stop = b },
+      entry_intro h name m dt (values dims) (values rs) shape a b f1 f2 f3 f4 f5 nd R.1 sized,
+      refl, refl, R.2, R.3)
+located_end h name shape count len m dt dims rs none f1 f2 f3 f4 f5 nd hc R = λ t e hs hl.
+    let E = entry_inv h name t e in
+    let mm : m ≡ E.m = cc only (sym f1 ∙ E.found) in
+    let rr : array (values rs) ≡ array E.range = cc only (sym f5 ∙ ap (λ x. field x offsets_key) mm ∙ E.offsets) in
+    let vr : values rs ≡ E.range = cc only rr in
+    let sized : t.stop ≡ t.start + 4 * count = rw (hc, sym hs) E.sized in
+    R t.start t.stop (ap nats vr ∙ E.rs) sized hl
