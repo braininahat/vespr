@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# Acceptance gate: bench/gate.sh BASE CANDIDATE   (git revisions; run inside the repo)
+# Accepts CANDIDATE only if spec/ and main's contract are unchanged, no trust was added, the
+# build has zero open goals with the same axioms, the correctness test passes, and tokens/s beat
+# BASE's by GATE_MARGIN. Accept: writes bench/history/<sha>.json, exit 0.
+# Reject: appends to bench/rejections.jsonl, prints one reason on stderr, exit 1.
+set -euo pipefail
+
+# ---- paths and commands (override via environment) --------------------------------------------
+MAIN_RT=app/src/main.rt                 # contract extracted from here (see gate_util.py)
+SPECS_DIR=app/specs                     # hashed as a tree together with main's contract
+BINARY_REL=bazel-bin/app/vespr          # built binary, relative to the worktree
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+UTIL=$HERE/gate_util.py
+GATE_PYTHON=${GATE_PYTHON:-/run/media/varun/hdd-data/repos/vespr/.venv/bin/python}
+[ -x "$GATE_PYTHON" ] || GATE_PYTHON=python3
+GATE_MARGIN=${GATE_MARGIN:-0.02}
+GATE_BUILD_CMD=${GATE_BUILD_CMD:-'PATH=$HOME/.local/bin:$PATH bazel build //app:vespr //app:verdict 2>&1'}
+GATE_TEST_CMD=${GATE_TEST_CMD:-"\"$GATE_PYTHON\" tests/binary_vs_oracle.py <binary>"}
+GATE_BENCH_CMD=${GATE_BENCH_CMD:-"\"$GATE_PYTHON\" bench/run.py <binary> 7"}
+TRUST_PATTERNS=('proved = False' '--unproved' '#[unproved]' 'axiom' 'postulate' 'trusted' 'foreign')
+# -----------------------------------------------------------------------------------------------
+
+[ $# -eq 2 ] || { echo "usage: $0 BASE CANDIDATE" >&2; exit 2; }
+ROOT=$(git rev-parse --show-toplevel)
+BASE=$(git -C "$ROOT" rev-parse --verify "$1^{commit}")
+CAND=$(git -C "$ROOT" rev-parse --verify "$2^{commit}")
+SHORT=$(git -C "$ROOT" rev-parse --short "$CAND")
+PARENT_DIR=${GATE_WORKTREE_PARENT:-$(dirname "$ROOT")}
+WT=$PARENT_DIR/vespr-gate-run-$SHORT
+OUT=$ROOT/bench/out
+HIST=$ROOT/bench/history
+mkdir -p "$OUT" "$HIST"
+LOG=$OUT/$CAND.build.log
+NOTES=$(mktemp)
+TMP=$(mktemp -d)
+
+cleanup() {
+  if [ -d "$WT" ]; then git -C "$ROOT" worktree remove --force "$WT" >/dev/null 2>&1 || rm -rf "$WT"; fi
+  git -C "$ROOT" worktree prune >/dev/null 2>&1 || true
+  rm -rf "$NOTES" "$TMP"
+}
+trap cleanup EXIT
+
+reject() { # stage reason [detail]
+  "$GATE_PYTHON" "$UTIL" reject "$ROOT" "$CAND" "$BASE" "$1" "$2" "${3:-}"
+  echo "$2" >&2
+  exit 1
+}
+
+# a. spec/ tree-identical
+b_spec=$(git -C "$ROOT" rev-parse "$BASE:spec" 2>/dev/null || echo none)
+c_spec=$(git -C "$ROOT" rev-parse "$CAND:spec" 2>/dev/null || echo none)
+[ "$b_spec" = "$c_spec" ] || reject spec "spec/ changed" "base $b_spec candidate $c_spec"
+
+# b. main's contract and app/specs unchanged
+b_con=$("$GATE_PYTHON" "$UTIL" contract-hash "$ROOT" "$BASE")
+c_con=$("$GATE_PYTHON" "$UTIL" contract-hash "$ROOT" "$CAND" --strict 2>"$TMP/err") ||
+  reject contract "main's contract cannot be extracted" "$(cat "$TMP/err")"
+[ "$b_con" = "$c_con" ] || reject contract "main's contract or app/specs changed" "base $b_con candidate $c_con"
+
+# c. no trust added (tracked files outside docs/, bench/, *.md)
+count_trust() { # rev pattern
+  git -C "$ROOT" grep -I -o -F -e "$2" "$1" -- . ':(exclude)docs' ':(exclude)bench' ':(exclude)*.md' 2>/dev/null | wc -l || true
+}
+for p in "${TRUST_PATTERNS[@]}"; do
+  nb=$(count_trust "$BASE" "$p")
+  nc=$(count_trust "$CAND" "$p")
+  [ "$nc" -le "$nb" ] || reject trust "trust added: '$p' count grew" "base $nb candidate $nc"
+done
+
+# d. build in a sibling worktree of the candidate
+git -C "$ROOT" worktree prune
+[ ! -e "$WT" ] || git -C "$ROOT" worktree remove --force "$WT" 2>/dev/null || rm -rf "$WT"
+git -C "$ROOT" worktree add --detach "$WT" "$CAND" >/dev/null 2>&1 || reject build "cannot create worktree" "$WT"
+# weights are untracked: share them with the worktree
+if [ -d "$ROOT/weights" ] && [ ! -e "$WT/weights" ]; then ln -s "$ROOT/weights" "$WT/weights"; fi
+BIN=$WT/$BINARY_REL
+export GATE_BINARY=$BIN
+subst() { local c=$1; printf '%s' "${c//<binary>/$BIN}"; }
+
+t0=$(date +%s.%N)
+set +e
+(cd "$WT" && bash -c "$(subst "$GATE_BUILD_CMD")") >"$LOG" 2>&1
+build_rc=$?
+set -e
+build_seconds=$(echo "$(date +%s.%N) - $t0" | bc 2>/dev/null || "$GATE_PYTHON" -c "import sys;print(round(float(sys.argv[1])-float(sys.argv[2]),2))" "$(date +%s.%N)" "$t0")
+[ "$build_rc" -eq 0 ] || reject build "build failed (exit $build_rc)" "$(tail -n 20 "$LOG")"
+
+"$GATE_PYTHON" "$UTIL" axioms <"$LOG" >"$TMP/axioms"
+base_rec=$HIST/$BASE.json
+if [ -f "$base_rec" ]; then
+  "$GATE_PYTHON" "$UTIL" jget "$base_rec" axioms >"$TMP/base_axioms"
+  if ! diff -q "$TMP/base_axioms" "$TMP/axioms" >/dev/null; then
+    reject axioms "axiom list changed" "$(diff "$TMP/base_axioms" "$TMP/axioms" | head -n 20)"
+  fi
+else
+  echo "axiom list not compared: no history record for base $BASE" >>"$NOTES"
+fi
+
+# e. correctness
+set +e
+(cd "$WT" && bash -c "$(subst "$GATE_TEST_CMD")") >"$TMP/test.out" 2>&1
+test_rc=$?
+set -e
+[ "$test_rc" -eq 0 ] || reject test "correctness test failed (exit $test_rc)" "$(tail -n 20 "$TMP/test.out")"
+
+# f. speed
+set +e
+(cd "$WT" && bash -c "$(subst "$GATE_BENCH_CMD")") >"$TMP/bench.out" 2>"$TMP/bench.err"
+bench_rc=$?
+set -e
+[ "$bench_rc" -eq 0 ] || reject speed "benchmark failed (exit $bench_rc)" "$(tail -n 20 "$TMP/bench.err")"
+cand_tps=$("$GATE_PYTHON" -c "import json,sys;print(json.loads([l for l in open(sys.argv[1]).read().splitlines() if l.strip()][-1])['tokens_per_second'])" "$TMP/bench.out" 2>/dev/null) ||
+  reject speed "benchmark output is not JSON with tokens_per_second" "$(tail -n 5 "$TMP/bench.out")"
+if [ -f "$base_rec" ]; then
+  base_tps=$("$GATE_PYTHON" "$UTIL" jget "$base_rec" tokens_per_second)
+  "$GATE_PYTHON" "$UTIL" faster "$cand_tps" "$base_tps" "$GATE_MARGIN" ||
+    reject speed "not faster: $cand_tps tok/s vs base $base_tps (margin $GATE_MARGIN)" "$cand_tps vs $base_tps"
+else
+  echo "speed not compared: no history record for base $BASE (candidate is the first)" >>"$NOTES"
+fi
+
+# accept
+"$GATE_PYTHON" "$UTIL" record "$ROOT" "$CAND" "$BASE" "$TMP/bench.out" "$build_seconds" "$TMP/axioms" "$NOTES" >"$TMP/rec.json"
+mv "$TMP/rec.json" "$HIST/$CAND.json"
+echo "accepted $SHORT: $cand_tps tokens/s" >&2
+exit 0
