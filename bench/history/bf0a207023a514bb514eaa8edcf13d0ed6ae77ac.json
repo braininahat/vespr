@@ -1,0 +1,31 @@
+{
+ "commit": "bf0a207023a514bb514eaa8edcf13d0ed6ae77ac",
+ "parent": "a12f4583f7f7d91a9a01f7bccd7aa0bca084804f",
+ "subject": "gate: link the model files, not the loader crate's folder",
+ "time_utc": "2026-12-18T20:50:39Z",
+ "tokens_per_second": 0.071,
+ "first_token_seconds": 2.5509,
+ "threads": 7,
+ "tokens": 128,
+ "bench_raw": {
+  "threads": 7,
+  "runs": 1,
+  "tokens": 128,
+  "first_token_seconds": 2.5509,
+  "tokens_per_second": 0.071,
+  "output_bytes": 550
+ },
+ "build_seconds": 6.517982031,
+ "open_goals": 0,
+ "axioms": [],
+ "proof_lines": 17515,
+ "proof_files": 128,
+ "code_lines": 2621,
+ "spec_hash": "ef84d10291f26df4cbf7cdea6d9c3dd6fb1d9d26",
+ "contract_hash": "40fdf6798bda383138f28728862bcd9bd63cf99770eb9cd9fa8bd972849c8b4a",
+ "notes": [
+  "axiom list not compared: no history record for base bf0a207023a514bb514eaa8edcf13d0ed6ae77ac",
+  "speed not compared: no history record for base bf0a207023a514bb514eaa8edcf13d0ed6ae77ac (candidate is the first)"
+ ],
+ "gate_version": 1
+}
