@@ -1,0 +1,134 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.List use drop, get_or, length, take
+from std.List use List, [], map, ◌++◌
+from std.Path use ◌≡◌
+from Rattle.tokenizer.crate.given use
+    append-given, append_bytes-given, best-given, bpe-given, decode-given, encode-given,
+    in_ranges-given, join-given, lookup-given, lookup_all-given, rank-given, run-given,
+    same-given, same_symbol-given, spelling-given, starts_with-given, utf8-given
+from Rattle.tokenizer.specs use Fits, after, gather, ranked, shift, single, tables, test
+use vespr.Tokenizer as T
+
+abbrev pub same {𝓁} : same-given {𝓁, _}
+same = record {
+  loop-i = λ now. (now.i ≤ length now.a.now) × (length now.a.now ≡ length now.b.now)
+    × (T.bytes_eq now.a.now now.b.now ≡ T.bytes_eq (drop now.i now.a.now) (drop now.i now.b.now));
+  loop-i-measure = λ now. length now.a - now.i;
+}
+
+abbrev pub same_symbol {𝓁} : same_symbol-given {𝓁, _}
+same_symbol = record {
+  loop-i = λ now. (now.i ≤ length now.a.now) × (length now.a.now ≡ length now.b.now)
+    × (T.bytes_eq now.a.now now.b.now ≡ T.bytes_eq (drop now.i now.a.now) (drop now.i now.b.now));
+  loop-i-measure = λ now. length now.a - now.i;
+}
+
+abbrev pub append {𝓁} : append-given {𝓁, _}
+append = record {
+  loop-i = λ now. (now.i ≤ length now.src.now) × (now.out.old ≡ now.args.out.old ++ take now.i now.src.now);
+  loop-i-measure = λ now. length now.src - now.i;
+}
+
+abbrev pub append_bytes {𝓁} : append_bytes-given {𝓁, _}
+append_bytes = record {
+  loop-i = λ now. (now.i ≤ length now.src.now) × (now.out.old ≡ now.args.out.old ++ take now.i now.src.now);
+  loop-i-measure = λ now. length now.src - now.i;
+}
+
+abbrev pub in_ranges {𝓁} : in_ranges-given {𝓁, _}
+in_ranges = record {
+  loop-i = λ now. (now.i ≤ length now.ranges.now)
+    × (T.in_ranges now.ranges.now now.c ≡ T.in_ranges (drop now.i now.ranges.now) now.c);
+  loop-i-measure = λ now. length now.ranges - now.i;
+}
+
+abbrev pub run {𝓁} : run-given {𝓁, _}
+run = record {
+  loop-i = λ now. (now.i ≤ length now.s.now)
+    × (T.run (test now.k) now.s.now ≡ now.i + T.run (test now.k) (drop now.i now.s.now));
+  loop-i-measure = λ now. length now.s - now.i;
+}
+
+abbrev pub starts_with {𝓁} : starts_with-given {𝓁, _}
+starts_with = record {
+  loop-i = λ now. (now.i ≤ length now.k.now) × (now.i ≤ length now.s.now)
+    × (T.starts_with now.k.now now.s.now ≡ T.starts_with (drop now.i now.k.now) (drop now.i now.s.now));
+  loop-i-measure = λ now. length now.k - now.i;
+}
+
+abbrev pub utf8 {𝓁} : utf8-given {𝓁, _}
+utf8 = record {
+  loop-i = λ now. (now.i ≤ length now.cs.now) × (T.utf8 now.cs.now ≡ now.out ++ T.utf8 (drop now.i now.cs.now));
+  loop-i-measure = λ now. length now.cs - now.i;
+}
+
+abbrev pub rank {𝓁} : rank-given {𝓁, _}
+rank = record {
+  loop-j = λ now. (now.j ≤ length now.merges.now)
+    × (T.rank now.merges.now now.a.now now.b.now ≡ shift now.j (T.rank (drop now.j now.merges.now) now.a.now now.b.now));
+  loop-j-measure = λ now. length now.merges - now.j;
+}
+
+abbrev pub best {𝓁} : best-given {𝓁, _}
+best = record {
+  loop-j = λ now. (now.j < length now.word.now)
+    × (ranked now.word.now now.acc ≡ T.best_from now.merges.now (get_or now.word.now now.j []) (drop (now.j + 1) now.word.now))
+    × Fits (length now.word.now) now.acc;
+  loop-j-measure = λ now. now.j;
+}
+
+abbrev pub join {𝓁} : join-given {𝓁, _}
+join = record {
+  loop-i = λ now. (now.i ≤ length now.word.now)
+    × (T.join now.a.now now.b.now now.word.now ≡ now.out ++ T.join now.a.now now.b.now (drop now.i now.word.now));
+  loop-i-measure = λ now. length now.word - now.i;
+}
+
+abbrev pub bpe {𝓁} : bpe-given {𝓁, _}
+bpe = record {
+  loop-i = λ now. (now.i ≤ length now.bytes.now)
+    × (now.word ++ map single (drop now.i now.bytes.now) ≡ map single now.bytes.now);
+  loop-i-measure = λ now. length now.bytes - now.i;
+  loop-fuel = λ now. T.bpe now.merges.now now.bytes.now ≡ T.merge now.merges.now now.fuel now.word;
+  loop-fuel-measure = λ now. now.fuel;
+}
+
+abbrev pub lookup {𝓁} : lookup-given {𝓁, _}
+lookup = record {
+  loop-j = λ now. (now.j ≤ length now.vocab.now)
+    × (T.lookup now.vocab.now now.s.now ≡ T.lookup (drop now.j now.vocab.now) now.s.now);
+  loop-j-measure = λ now. length now.vocab - now.j;
+}
+
+abbrev pub lookup_all {𝓁} : lookup_all-given {𝓁, _}
+lookup_all = record {
+  loop-i = λ now. (now.i ≤ length now.word.now)
+    × (T.all_some (map (T.lookup now.vocab.now) now.word.now)
+        ≡ after now.out (T.all_some (map (T.lookup now.vocab.now) (drop now.i now.word.now))));
+  loop-i-measure = λ now. length now.word - now.i;
+}
+
+abbrev pub encode {𝓁} : encode-given {𝓁, _}
+encode = record {
+  loop-i = λ now. (now.i ≤ length now.text.now) × (length now.text.now - now.i ≤ now.fuel)
+    × (T.encode (tables now.t.now) now.text.now
+        ≡ after now.out (gather (T.encode_piece (tables now.t.now)) (T.split now.fuel (drop now.i now.text.now))));
+  loop-i-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub spelling {𝓁} : spelling-given {𝓁, _}
+spelling = record {
+  loop-j = λ now. (now.j ≤ length now.vocab.now)
+    × (T.spelling now.vocab.now now.id ≡ T.spelling (drop now.j now.vocab.now) now.id);
+  loop-j-measure = λ now. length now.vocab - now.j;
+}
+
+abbrev pub decode {𝓁} : decode-given {𝓁, _}
+decode = record {
+  loop-i = λ now. (now.i ≤ length now.ids.now) × (now.vocab.now ≡ now.t.now.vocab)
+    × (T.decode now.t.now.vocab now.ids.now ≡ after now.out (gather (T.spelling now.t.now.vocab) (drop now.i now.ids.now)));
+  loop-i-measure = λ now. length now.ids - now.i;
+}

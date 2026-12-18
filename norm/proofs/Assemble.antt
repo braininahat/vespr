@@ -1,0 +1,37 @@
+-- The entries, one by one, make up the layer norm.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
+from native.List use get_or, get_or-set-ne, get_or-set_same, length, set
+from std.List use List
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use subst, sym, ◌∙◌, ◌≡◌
+from Rattle.kernels.specs use vec, zero
+from Rattle.lemmas.specs.Prelude use Float
+from Rattle.norm.specs use NearNormAll, NormBounded, NormOne
+from reals.Field.CompleteField use abs
+from vespr.Real use whole, ℝ, ℝ_field, 𝟙, ◌*◌, ◌+◌ as ◌+ℝ◌, ◌≤◌
+
+pub upto_next : (xs gs bs : List Float) (j : ℕ) (ys : List Float) (r : Float) (j' : ℕ)
+    → j' ≡ j + 1
+    → j < length ys
+    → ((k : ℕ) → k < j → NormOne xs gs bs k (get_or ys k zero))
+    → NormOne xs gs bs j r
+    → (k : ℕ) → k < j' → NormOne xs gs bs k (get_or (set ys j r) k zero)
+upto_next xs gs bs j ys r j' jj lt before now k h =
+    let cases : (k ≡ j) ⊎ (k < j) = omega in
+    elim cases
+      [ inl same ↦ subst (λ q. NormOne xs gs bs q (get_or (set ys j r) q zero)) (sym same)
+          (subst (λ v. NormOne xs gs bs j v) (sym (get_or-set_same ys j r zero lt)) now)
+      | inr less ↦ subst (λ v. NormOne xs gs bs k v)
+          (sym (get_or-set-ne ys j k r zero (λ e. absurd omega)))
+          (before k less) ]
+
+pub assemble : (xs gs bs ys : List Float) (j : ℕ)
+    → j ≡ length xs
+    → length ys ≡ length xs
+    → ((k : ℕ) → k < j → NormOne xs gs bs k (get_or ys k zero))
+    → NearNormAll xs gs bs ys × NormBounded gs bs ys
+assemble xs gs bs ys j hj hy all =
+    ((λ k h. (all k omega).0, λ k h. (all k omega).1),
+      λ k h. subst (λ q. abs (vec ys k) ≤ abs (vec gs k) * whole (q + 1) +ℝ abs (vec bs k) +ℝ 𝟙) (sym hy)
+        (all k omega).2)

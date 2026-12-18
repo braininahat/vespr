@@ -1,0 +1,47 @@
+-- The answers for `digits` and `copy`.
+from RattleGenerated.Prelude use ThisTarget
+mod Counting ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use inl, inr
+from Rattle.json.crate.needs use digits-loop-p-preserved-goal, digits-returns-goal, copy-loop-i-preserved-goal
+from Rattle.json.crate.proofs.Digits use run_end, run_more, run_stop, take_more
+from native.List use drop
+from std.List use [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from vespr.Json use is_digit
+from vespr.Tokenizer use run
+
+pub digits-loop-p-preserved {𝓁} : digits-loop-p-preserved-goal {𝓁}
+digits-loop-p-preserved known =
+    let t = known.args.text.now in
+    let inv = known.loop-p.invariant in
+    let r = run_more t known.loop-p.p _ known.element-text.is known.if-text.is known.if-text-le57.is in
+    let r2 = rw (← known.p.is) at r in
+    (omega only (inv.0, known.p.is),
+     omega only (known.p.is, known.if-p-len.is, known.len.ensures.value),
+     omega only (inv.0, inv.2, r2, known.p.is))
+
+pub digits-returns {𝓁} : digits-returns-goal {𝓁}
+digits-returns known =
+    let t = known.args.text.now in
+    let p = known.loop-p.p in
+    let inv = known.loop-p.invariant in
+    let z : run is_digit (drop p t) ≡ 0 = elim known.not-then-p-len.branch [
+    | inl way ↦ run_end t p (omega only (way.if-p-len.is, known.len.ensures.value))
+    | inr (inl way) ↦ run_stop t p _ way.element-text.is (inl way.if-text.is)
+    | inr (inr way) ↦ run_stop t p _ way.element-text.is (inr way.if-text-le57.is)
+    ] in
+    omega only (inv.0, inv.2, z)
+
+pub copy-loop-i-preserved {𝓁} : copy-loop-i-preserved-goal {𝓁}
+copy-loop-i-preserved known =
+    let t = known.args.text.now in
+    let i = known.loop-i.i in
+    let s = known.args.start in
+    let inv = known.loop-i.invariant in
+    let more = take_more t s i _ known.element-text.is inv.0 in
+    let at : i + 1 ≡ known.i.result = sym known.i.is in
+    (omega only (inv.0, known.i.is),
+     omega only (known.loop-i-test.is, known.i.is),
+     known.push.ensures.value ∙ ap (λ o. o ++ [ known.element-text.value ]) inv.2 ∙ rw at at more)

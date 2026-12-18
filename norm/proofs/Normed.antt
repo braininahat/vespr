@@ -1,0 +1,186 @@
+-- One entry of the layer norm, in f32: g · ((x − mean) / spread) + b.
+
+from Prim.Native.Nat use ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌, ◌^◌ as ◌^ℕ◌
+from Rattle.lemmas.specs.Prelude use
+    Float, abs, abs-≤, atom, binary32, follows, inl, inr, linear, ap, refl, subst, sym, whole,
+    whole-add, whole-mul, whole_mono, whole_nonneg, ℕ, ℝ, ℝ_field, ≤±-abs, ≤±-mul, 𝟘, 𝟙, ◌&◌,
+    ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌∙◌, ◌≡◌, ◌≤±◌, ◌≤◌, ◌✕◌, ≤_refl, ≤_trans, ≤_of_<, ≤_stable, of_≡, to_≡,
+    multiple, square, suc, zero, rat, sqrt_nonneg, sqrt-mul-sqrt_of_nonneg
+from Rattle.lemmas.specs.Floats use add_rounds, div_rounds, huge, mul_rounds, rounding_error
+from Rattle.lemmas.specs.Reals use by_squares
+from Rattle.kernels.specs use IsFinite, real, vec, zero as float_zero
+from Rattle.norm.specs use InputFits, MeanNear, NormFits, NormOne, Spread, dev, mean_tol, size_avg, squares_upto
+from Rattle.norm.crate.proofs.MeanOf use avg_facts
+from Rattle.norm.crate.proofs.Spread use dev_facts
+from Rattle.norm.crate.proofs.Sums use partial_le
+from Rattle.norm.crate.proofs.Root use sigma_floor
+from Rattle.norm.crate.proofs.Entry use entry_bound, entry_dims, entry_near, entry_q
+from RattleIeee.Arithmetic use add, div, mul, sub
+from native.List use get_elem?, get_elem?-eq-get_or
+from std.Option use some, some-injective
+from native.List use get_or, length
+from native.Rat use ◌//◌
+from reals.Analysis.Sqrt use sqrt-pos
+from reals.Field.FieldLaws use mul-inv, <_irrefl
+from reals.Field.Size use ≤_cases
+from reals.Field.Strict use inv-pos
+from reals.Field.Sum use sum, sum_nonneg
+from std.List use List
+from vespr.Faithful use tiny, unit
+from vespr.Gpt2 use ln_ε, ln_ε-pos
+from vespr.Ops use layer_norm, mean, variance, variance_nonneg
+from vespr.Real use divide, inv, nonneg-add-pos, sqrt, ◌<◌
+
+mod _ where
+  unfolding follows
+
+  -- One square is at most the sum of all of them.
+  term_le : (f : ℕ → ℝ) (j n : ℕ) → ((i : ℕ) → 𝟘 ≤ f i) → j <ℕ n → f j ≤ sum f n
+  unfolding sum
+  term_le f j n pos lt =
+      let before = sum_nonneg f j (λ i h. pos i) in
+      let upto = partial_le f pos (suc j) n omega in
+      linear (before & upto) (reify atom)
+
+  -- d k is at most c when d² ≤ Q ≤ c² s² and s k = 1.
+  ratio_bound : (d Q s k c : ℝ) → 𝟘 ≤ c → d * d ≤ Q → Q ≤ c * c * (s * s) → s * k ≡ 𝟙 → d * k ≤± c
+  ratio_bound d Q s k c pc dq qs sk =
+      let dq' : 𝟘 ≤ Q - d * d = linear dq (reify atom) in
+      let qs' : 𝟘 ≤ c * c * (s * s) - Q = linear qs (reify atom) in
+      by_squares (pc, linear (dq' ✕ square k & qs' ✕ square k & of_≡ sk & multiple (c * c * s * k) (of_≡ sk)
+        & multiple (c * c) (of_≡ sk)) (reify atom))
+
+  pub normed_entry : (xs gs bs : List Float) (m sg : Float) (j : ℕ)
+      → j <ℕ length xs → length gs ≡ length xs → length bs ≡ length xs
+      → NormFits xs gs bs → MeanNear xs m → Spread xs m sg
+      → IsFinite (dev xs m j)
+        × IsFinite (div binary32 (dev xs m j) sg)
+        × IsFinite (mul binary32 (get_or gs j float_zero) (div binary32 (dev xs m j) sg))
+        × NormOne xs gs bs j
+            (add binary32 (mul binary32 (get_or gs j float_zero) (div binary32 (dev xs m j) sg)) (get_or bs j float_zero))
+  unfolding divide layer_norm
+  normed_entry xs gs bs m sg j lt lg lb fits near spread =
+      let (fx, fg, fb, npos, few, xbig, gbbig) = fits in
+      let inputs : InputFits xs = (fx, npos, few, xbig) in
+      let n : ℕ = length xs in
+      let N : ℝ = whole n in
+      let (nr, pr, one, bN, within, pA, bA) = avg_facts xs inputs in
+      let d : Float = dev xs m j in
+      let (fd, dclose, dsize) = dev_facts xs m j inputs near lt in
+      let (fs, spos, devs, L, U, B) = spread in
+      let s : ℝ = real sg in
+      let nonzero : ¬ (s ≡ 𝟘) = λ z. <_irrefl 𝟘 (subst (λ v. 𝟘 < v) z spos) in
+      let (k, sk, roundsQ) = div_rounds binary32 d sg fd fs nonzero in
+      let ps : 𝟘 ≤ s = ≤_of_< _ _ spos in
+      let pk : 𝟘 ≤ k =
+        ≤_cases 𝟘 k (≤_stable 𝟘 k) (λ h. h)
+          (λ h. let h' : 𝟘 ≤ 𝟘 - k = linear h (reify atom) in linear (ps ✕ h' & of_≡ sk) (reify atom)) in
+      let Q : ℝ = squares_upto xs m n in
+      let dd : real d * real d ≤ Q =
+        term_le (λ i. real (dev xs m i) * real (dev xs m i)) j n (λ i. square _) lt in
+      let c : ℝ = N + rat (1 // 2) in
+      let pc : 𝟘 ≤ c = linear one (reify atom) in
+      let dk : real d * k ≤± c = ratio_bound (real d) Q s k c pc dd B sk in
+      let adk = abs-≤ _ _ dk in
+      let (fq, qerr) = rounding_error roundsQ (abs (real d * k)) (≤±-abs _, linear (adk & bN) (reify atom)) in
+      let qf : Float = div binary32 d sg in
+      let qh : ℝ = real qf in
+      let qb : qh ≤± c * (𝟙 + unit) + unit * tiny / 8 =
+        (linear (qerr.0 & qerr.1 & dk.0 & dk.1 & adk) (reify atom), linear (qerr.0 & qerr.1 & dk.0 & dk.1 & adk) (reify atom)) in
+      let aq = abs-≤ _ _ qb in
+      let jg : j <ℕ length gs = omega in
+      let jb : j <ℕ length bs = omega in
+      let g0 : Float = get_or gs j float_zero in
+      let b0 : Float = get_or bs j float_zero in
+      let (gbound, bbound) = gbbig j lt in
+      let ag = ≤±-abs (real g0) in
+      let pg : 𝟘 ≤ abs (real g0) = linear (ag.0 & ag.1) (reify atom) in
+      let aqh = ≤±-abs qh in
+      let pq : 𝟘 ≤ abs qh = linear (aqh.0 & aqh.1) (reify atom) in
+      let gb' : 𝟘 ≤ whole 1024 - abs (real g0) = linear gbound (reify atom) in
+      let aq' : 𝟘 ≤ c * (𝟙 + unit) + unit * tiny / 8 - abs qh = linear aq (reify atom) in
+      let gqsize : abs (real g0) * abs qh ≤ whole 1024 * (c * (𝟙 + unit) + unit * tiny / 8) =
+        linear (gb' ✕ pq & pg ✕ aq' & aq & pq & bN) (reify atom) in
+      let (fp, perr) =
+        rounding_error (mul_rounds binary32 g0 qf (fg j jg) fq) (abs (real g0) * abs qh)
+          (≤±-mul _ _ _ _ ag aqh, linear (gqsize & bN) (reify atom)) in
+      let pf : Float = mul binary32 g0 qf in
+      let ph : ℝ = real pf in
+      let ab = ≤±-abs (real b0) in
+      let gq2 = ≤±-mul _ _ _ _ ag aqh in
+      let pf' = perr.0 & perr.1 & ab.0 & ab.1 & gq2.0 & gq2.1 & pg ✕ pq & gqsize & bbound & bN in
+      let ybound : ph + real b0 ≤± whole 1024 * (c * (𝟙 + unit) + unit * tiny / 8) * (𝟙 + unit) + unit * tiny / 8 + whole 1024 =
+        (linear pf' (reify atom), linear pf' (reify atom)) in
+      let (fy, yerr) =
+        rounding_error (add_rounds binary32 pf b0 fp (fb j jb)) (abs (ph + real b0))
+          (≤±-abs _, linear (abs-≤ _ _ ybound & bN) (reify atom)) in
+      let x : ℕ → ℝ = vec xs in
+      let var : ℝ = variance n x in
+      let pvar : 𝟘 ≤ var = variance_nonneg n x in
+      let σ : ℝ = sqrt (var + ln_ε) in
+      let σ-pos : 𝟘 < σ = sqrt-pos _ (nonneg-add-pos _ _ (variance_nonneg n x) ln_ε-pos) in
+      let ι : ℝ = inv σ (inr σ-pos) in
+      let σι : σ * ι ≡ 𝟙 = mul-inv σ (inr σ-pos) in
+      let pι : 𝟘 ≤ ι = ≤_of_< _ _ (inv-pos σ (inr σ-pos) σ-pos) in
+      let σσ : σ * σ ≡ var + rat (1 // 100000) = sqrt-mul-sqrt_of_nonneg _ (linear pvar (reify atom)) in
+      let fσ = sigma_floor σ var (sqrt_nonneg _, pvar, σσ) in
+      let A : ℝ = size_avg xs in
+      let E : ℝ = mean_tol xs in
+      let w2n : whole (2 *ℕ n +ℕ 2) ≡ whole 2 * N + whole 2 = whole-add (2 *ℕ n) 2 ∙ ap (λ v. v + whole 2) (whole-mul 2 n) in
+      let Edef : E ≡ (whole 2 * N + whole 2) * unit * A + whole 2 * tiny =
+        to_≡ (linear (multiple (unit * A) (of_≡ w2n)) (reify atom)) in
+      let μ : ℝ = mean n x in
+      let dims =
+        entry_dims N σ ι s k A E (x j) (real m) μ (real d) (one, bN, σι, pι, fσ, sk, pk, pA, Edef, near.1) L U dclose in
+      let (dρ, dhigh, dr, dY, dZ, dsame) = dims in
+      let qerr' : qh - (real d * ι) * (σ * k) ≤± unit * (abs ((real d * ι) * (σ * k)) + tiny / 8) =
+        subst (λ v. qh - v ≤± unit * (abs v + tiny / 8)) (sym dsame) qerr in
+      let Z : ℝ = (x j - μ) * ι in
+      let Za : ℝ = abs (x j - μ) * ι in
+      let a : ℝ = A * ι in
+      let eq = entry_q N (σ * k) (E * ι) a (real d * ι) Z Za qh (one, bN) dρ dhigh dr dY dZ qerr' in
+      let ax = ≤±-abs (x j - μ) in
+      let pX : 𝟘 ≤ abs (x j - μ) = linear (ax.0 & ax.1) (reify atom) in
+      let pZa : 𝟘 ≤ Za = linear (pX ✕ pι) (reify atom) in
+      let w2 : whole (n +ℕ 2) ≡ N + whole 2 = whole-add n 2 in
+      let w4 : whole (4 *ℕ (n +ℕ 2)) ≡ whole 4 * N + whole 8 =
+        to_≡ (linear (of_≡ (whole-mul 4 (n +ℕ 2)) & multiple (whole 4) (of_≡ w2)) (reify atom)) in
+      let w1 : whole (n +ℕ 1) ≡ N + 𝟙 = to_≡ (linear (of_≡ (whole-add n 1)) (reify atom)) in
+      let close =
+        entry_near N (whole (4 *ℕ (n +ℕ 2))) (whole (n +ℕ 2)) Z Za a qh (real g0) (real b0) ph (real (add binary32 pf b0))
+          (one, bN, w4, w2) (pZa, dr.0, dZ) eq perr yerr in
+      let small =
+        entry_bound N (whole (n +ℕ 1)) qh (real g0) (real b0) ph (real (add binary32 pf b0)) (one, bN, w1) aq
+          (gbound, bbound) perr yerr in
+      (fd, fq, fp, (fy, close, small))
+
+-- The same, with the entries as the code reads them.
+pub normed_elems : (xs gs bs : List Float) (m sg : Float) (j : ℕ) (xv gv : Float)
+    → (j <ℕ length xs) × (length gs ≡ length xs) × (length bs ≡ length xs)
+    → NormFits xs gs bs → MeanNear xs m × Spread xs m sg
+    → get_elem? xs j ≡ some xv → get_elem? gs j ≡ some gv
+    → IsFinite (sub binary32 xv m)
+      × IsFinite (div binary32 (sub binary32 xv m) sg)
+      × IsFinite (mul binary32 gv (div binary32 (sub binary32 xv m) sg))
+      × ((bv : Float) → get_elem? bs j ≡ some bv
+          → NormOne xs gs bs j (add binary32 (mul binary32 gv (div binary32 (sub binary32 xv m) sg)) bv))
+normed_elems xs gs bs m sg j xv gv (lt, lg, lb) fits (near, spread) gx gg =
+    let jg : j <ℕ length gs = omega in
+    let ex : get_or xs j float_zero ≡ xv = some-injective _ _ (sym (get_elem?-eq-get_or xs float_zero lt) ∙ gx) in
+    let eg : get_or gs j float_zero ≡ gv = some-injective _ _ (sym (get_elem?-eq-get_or gs float_zero jg) ∙ gg) in
+    let P : Float → Float → Type 0 = λ X G.
+      IsFinite (sub binary32 X m)
+        × IsFinite (div binary32 (sub binary32 X m) sg)
+        × IsFinite (mul binary32 G (div binary32 (sub binary32 X m) sg))
+        × ((bv : Float) → get_elem? bs j ≡ some bv
+            → NormOne xs gs bs j (add binary32 (mul binary32 G (div binary32 (sub binary32 X m) sg)) bv)) in
+    let base = normed_entry xs gs bs m sg j lt lg lb fits near spread in
+    let x0 : Float = get_or xs j float_zero in
+    let g0 : Float = get_or gs j float_zero in
+    let at0 : P x0 g0 =
+      (base.0, base.1, base.2,
+        λ bv gb.
+          let jb : j <ℕ length bs = omega in
+          let eb : get_or bs j float_zero ≡ bv = some-injective _ _ (sym (get_elem?-eq-get_or bs float_zero jb) ∙ gb) in
+          subst (λ B. NormOne xs gs bs j (add binary32 (mul binary32 g0 (div binary32 (sub binary32 x0 m) sg)) B)) eb base.3) in
+    subst (λ X. P X gv) ex (subst (λ G. P x0 G) eg at0)

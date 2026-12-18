@@ -1,0 +1,121 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.json.crate.proofs.Collections use members_after, values_after
+from native.List use drop, length
+use Rattle.json.crate.given as given
+from Rattle.json.crate.given use utf8-given, same-given, field-given, as_nat_below-given, array-given, object-given, chars-given, copy-given, digits-given, lit-given, skip_ws-given
+from native.List use take
+from vespr.Tokenizer use run
+from Rattle.json.crate.proofs.Strings use chars_after
+from Rattle.json.crate.proofs.Sizes use size
+from std.Path use ◌≡◌
+use vespr.Json as spec
+use Rattle.json.specs as specs
+use vespr.Tokenizer as tokenizer
+from std.Bool use So
+from std.List use List, ◌++◌
+
+abbrev pub Json-impl-Drop-drop-size {𝓁} : given.Json-impl-Drop-drop-size-type {𝓁}
+Json-impl-Drop-drop-size = size
+
+abbrev pub skip_ws {𝓁} : skip_ws-given {𝓁, _}
+skip_ws = record {
+  loop-p = λ now. (now.pos ≤ now.p) × (now.p ≤ length now.text.now)
+      × (spec.skip_ws (drop now.p now.text.now) ≡ spec.skip_ws (drop now.pos now.text.now));
+  loop-p-measure = λ now. length now.text - now.p;
+}
+
+abbrev pub lit {𝓁} : lit-given {𝓁, _}
+lit = record {
+  loop-i = λ now. (now.i ≤ length now.word.now) × (now.pos + now.i ≤ length now.text.now)
+      × (spec.after now.word.now (drop now.pos now.text.now)
+          ≡ spec.after (drop now.i now.word.now) (drop (now.pos + now.i) now.text.now));
+  loop-i-measure = λ now. length now.word - now.i;
+}
+
+abbrev pub chars {𝓁} : chars-given {𝓁, _}
+chars = record {
+  loop-g = λ now. (now.p ≤ length now.text.now)
+      × (spec.chars now.fuel (drop now.pos now.text.now)
+          ≡ chars_after now.out (spec.chars now.g (drop now.p now.text.now)));
+  loop-g-measure = λ now. now.g;
+}
+
+abbrev pub digits {𝓁} : digits-given {𝓁, _}
+digits = record {
+  loop-p = λ now. (now.pos ≤ now.p) × (now.p ≤ length now.text.now)
+      × (run spec.is_digit (drop now.pos now.text.now) ≡ (now.p - now.pos) + run spec.is_digit (drop now.p now.text.now));
+  loop-p-measure = λ now. length now.text - now.p;
+}
+
+abbrev pub copy {𝓁} : copy-given {𝓁, _}
+copy = record {
+  loop-i = λ now. (now.start ≤ now.i) × (now.i ≤ now.end)
+      × (now.out ≡ take (now.i - now.start) (drop now.start now.text.now));
+  loop-i-measure = λ now. now.end - now.i;
+}
+
+abbrev pub value-size {𝓁} : given.value-size-type {𝓁}
+value-size text pos fuel = fuel
+
+abbrev pub array-size {𝓁} : given.array-size-type {𝓁}
+array-size text pos fuel = fuel
+
+abbrev pub object-size {𝓁} : given.object-size-type {𝓁}
+object-size text pos fuel = fuel
+
+-- After the values so far, the Spec reads the rest with the fuel that is left.
+abbrev pub array {𝓁} : array-given {𝓁, _}
+array = record {
+  loop-g = λ now. (now.p ≤ length now.text.now) × (now.g < now.fuel)
+      × (spec.elements_open now.fuel (drop now.pos now.text.now)
+          ≡ values_after now.items (spec.elements now.g (drop now.p now.text.now)));
+  loop-g-measure = λ now. now.g;
+}
+
+abbrev pub object {𝓁} : object-given {𝓁, _}
+object = record {
+  loop-g = λ now. (now.p ≤ length now.text.now) × (now.g < now.fuel)
+      × (spec.members_open now.fuel (drop now.pos now.text.now)
+          ≡ members_after now.items (spec.members now.g (drop now.p now.text.now)));
+  loop-g-measure = λ now. now.g;
+}
+
+-- The keys agree so far; the rest decides.
+abbrev pub same {𝓁} : same-given {𝓁, _}
+same = record {
+  loop-i = λ now. (now.i ≤ length now.a.now) × (now.i ≤ length now.b.now)
+      × (specs.same_key now.a.now now.b.now ≡ specs.same_key (drop now.i now.a.now) (drop now.i now.b.now));
+  loop-i-measure = λ now. length now.a - now.i;
+}
+
+-- No member before i has the key.
+abbrev pub field {𝓁} : field-given {𝓁, _}
+field = record {
+  loop-i = λ now. (now.i ≤ length now.members.now)
+      × (spec.field (specs.members now.members.now) now.key.now
+          ≡ spec.field (specs.members (drop now.i now.members.now)) now.key.now);
+  loop-i-measure = λ now. length now.members - now.i;
+}
+
+-- acc is the value of the digits before i, and it is below the bound.
+abbrev pub as_nat_below {𝓁} : as_nat_below-given {𝓁, _}
+as_nat_below = record {
+  loop-i = λ now. (now.i ≤ now.n) × (now.n ≡ length now.t.now) × (now.b ≡ now.bound) × (now.acc < now.b)
+      × (specs.below now.bound (spec.as_nat now.j.now)
+          ≡ specs.below now.bound (spec.digits_value now.acc (drop now.i now.t.now)));
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+-- The bytes so far are the text out; if the rest is no text, the whole is none.
+abbrev pub utf8 {𝓁} : utf8-given {𝓁, _}
+utf8 = record {
+  loop-p = λ now. (now.p ≤ now.n) × (now.n ≡ length now.bytes.now)
+      × (tokenizer.utf8 now.out ++ drop now.p now.bytes.now ≡ now.bytes.now)
+      × So (tokenizer.all_scalar now.out)
+      × (((t : List ℕ) → tokenizer.IsText (drop now.p now.bytes.now) t → ⊥)
+          → (t : List ℕ) → tokenizer.IsText now.bytes.now t → ⊥);
+  loop-p-measure = λ now. now.n - now.p;
+}

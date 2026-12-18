@@ -1,0 +1,15 @@
+-- Reading a `Parsed` fact back, once the code's result is known.
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.json.specs use Parsed
+from native.List use drop, length
+from std.List use List
+from std.Option use Option, none, some
+from std.Path use subst, ◌≡◌
+
+pub parsed_some : {A : Type 0} (t : List ℕ) (s : Option (A × List ℕ)) (r : Option (A × ℕ)) (f : A × ℕ)
+    → Parsed t s r → r ≡ some f → (s ≡ some (f.0, drop f.1 t)) × (f.1 ≤ length t)
+parsed_some t s r f p e = subst (Parsed t s) e p
+
+pub parsed_none : {A : Type 0} (t : List ℕ) (s : Option (A × List ℕ)) (r : Option (A × ℕ))
+    → Parsed t s r → r ≡ none → s ≡ none
+parsed_none t s r p e = subst (Parsed t s) e p

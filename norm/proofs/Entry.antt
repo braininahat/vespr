@@ -1,0 +1,195 @@
+-- One entry: (x − mean) / spread, against (x − μ) / σ, in units of the spread.
+
+from Rattle.lemmas.specs.Prelude use
+    abs, abs-≤, atom, follows, linear, square, of_≡, to_≡, multiple, whole, ℝ, ℝ_field, 𝟘, 𝟙,
+    ◌&◌, ◌*◌, ◌+◌, ◌-◌, ◌≡◌, ◌≤±◌, ◌≤◌, ◌✕◌, ◌/◌, rat, ≤±-abs, ≤±-mul, ≤±_stable
+from Rattle.lemmas.specs.Reals use by_squares
+from native.Rat use ◌//◌
+from reals.Field.Size use ≤_cases
+from vespr.Faithful use tiny, unit
+
+mod _ where
+  unfolding follows
+
+  -- ρ = σ/s, r = (mean's error)/σ, a = (mean size)/σ, Y = (x − mean)/σ computed, Z = (x − μ)/σ.
+  pub entry_q : (N ρ r a Y Z Za qh : ℝ)
+      → (whole 1 ≤ N) × (N ≤ whole 1048576)
+      → (𝟘 ≤ ρ) × ((𝟙 - (N * unit + whole 4 * unit)) * ρ ≤ 𝟙)
+      → 𝟙 ≤ (𝟙 + (N * unit + whole 4 * unit)) * (𝟙 + rat (1 // 2) * (r * r)) * ρ
+      → (𝟘 ≤ a) × (𝟘 ≤ r) × (r ≤ (whole 2 * N + whole 2) * unit * a + whole 800 * tiny)
+      → Y - Z ≤± r + unit * (Za + r) + whole 50 * unit * tiny
+      → Z ≤± Za
+      → qh - Y * ρ ≤± unit * (abs (Y * ρ) + tiny / 8)
+      → qh - Z ≤± (whole 4 * N + whole 5) * unit * ((𝟙 + Za) * (𝟙 + a))
+  entry_q N ρ r a Y Z Za qh (one, bN) (pρ, low) high (pa, pr, rb) yz zz qclose =
+      let pN : 𝟘 ≤ N = linear one (reify atom) in
+      let n1 : 𝟘 ≤ N - 𝟙 = linear one (reify atom) in
+      let bN' : 𝟘 ≤ whole 1048576 - N = linear bN (reify atom) in
+      let κ : ℝ = N * unit + whole 4 * unit in
+      let pκ : 𝟘 ≤ κ = linear pN (reify atom) in
+      let bκ : 𝟘 ≤ rat (7 // 100) - κ = linear bN (reify atom) in
+      let ρtop : ρ ≤ rat (108 // 100) = linear (low & bκ ✕ pρ & pρ) (reify atom) in
+      let ρtop' : 𝟘 ≤ rat (108 // 100) - ρ = linear ρtop (reify atom) in
+      let ρhi : ρ - 𝟙 ≤ rat (108 // 100) * κ = linear (low & ρtop' ✕ pκ & pρ) (reify atom) in
+      let pZa : 𝟘 ≤ Za = linear (zz.0 & zz.1) (reify atom) in
+      let W : ℝ = r + unit * (Za + r) + whole 50 * unit * tiny in
+      let ρb : ρ ≤± rat (108 // 100) = (linear (pρ) (reify atom), ρtop) in
+      let yzρ = ≤±-mul _ _ _ _ yz ρb in
+      let goal : qh - Z ≤± (whole 4 * N + whole 5) * unit * ((𝟙 + Za) * (𝟙 + a)) =
+        ≤_cases r 𝟙 (≤±_stable _ _)
+          (λ small.
+            let small' : 𝟘 ≤ 𝟙 - r = linear small (reify atom) in
+            let rr : r * r ≤ r = linear (small' ✕ pr) (reify atom) in
+            let c : ℝ = rat (108 // 100) * κ + rat (58 // 100) * r in
+            let ρlo : 𝟙 - ρ ≤ c =
+              linear (high & ρtop' ✕ pκ & ρtop' ✕ square r & ρtop' ✕ (pκ ✕ square r) & rr & small & pr & pκ
+                & bκ ✕ pr & bκ ✕ square r & pρ & pκ ✕ pr) (reify atom) in
+            let ρc : ρ - 𝟙 ≤± c = (linear ρlo (reify atom), linear (ρhi & pr) (reify atom)) in
+            let zρ = ≤±-mul _ _ _ _ zz ρc in
+            let mid : Y * ρ - Z ≤± rat (108 // 100) * W + Za * c =
+              (linear (yzρ.0 & zρ.0) (reify atom), linear (yzρ.1 & zρ.1) (reify atom)) in
+            let yρ : Y * ρ ≤± Za + (rat (108 // 100) * W + Za * c) =
+              (linear (mid.0 & zz.0) (reify atom), linear (mid.1 & zz.1) (reify atom)) in
+            let ay = abs-≤ _ _ yρ in
+            let facts =
+              qclose.0 & qclose.1 & mid.0 & mid.1 & ay & pZa & pr & pa & pN & rb & small & bκ
+                & pZa ✕ rb & pZa ✕ pN & pZa ✕ pa & pZa ✕ pr & pa ✕ pN & pZa ✕ (pa ✕ pN) & bN' ✕ pZa & n1 ✕ pZa in
+            (linear facts (reify atom), linear facts (reify atom)))
+          (λ large.
+            let ρc : ρ - 𝟙 ≤± 𝟙 = (linear pρ (reify atom), linear (ρhi & bκ) (reify atom)) in
+            let zρ = ≤±-mul _ _ _ _ zz ρc in
+            let mid : Y * ρ - Z ≤± rat (108 // 100) * W + Za =
+              (linear (yzρ.0 & zρ.0) (reify atom), linear (yzρ.1 & zρ.1) (reify atom)) in
+            let yρ : Y * ρ ≤± Za + (rat (108 // 100) * W + Za) =
+              (linear (mid.0 & zz.0) (reify atom), linear (mid.1 & zz.1) (reify atom)) in
+            let ay = abs-≤ _ _ yρ in
+            let F : rat (199 // 100) ≤ (whole 4 * N + whole 5) * unit * a =
+              linear (rb & large & pa & pN ✕ pa) (reify atom) in
+            let F' : 𝟘 ≤ (whole 4 * N + whole 5) * unit * a - rat (199 // 100) = linear F (reify atom) in
+            let facts =
+              qclose.0 & qclose.1 & mid.0 & mid.1 & ay & pZa & pr & pa & pN & rb & large
+                & pZa ✕ F' & pZa ✕ pN & pZa ✕ pa & pa ✕ pN & pZa ✕ (pa ✕ pN) & n1 ✕ pZa in
+            (linear facts (reify atom), linear facts (reify atom))) in
+      goal
+
+  -- Times the gain, plus the bias: two more roundings.
+  pub entry_near : (N W4 W2 Z Za a qh g b ph yh : ℝ)
+      → (whole 1 ≤ N) × (N ≤ whole 1048576) × (W4 ≡ whole 4 * N + whole 8) × (W2 ≡ N + whole 2)
+      → (𝟘 ≤ Za) × (𝟘 ≤ a) × (Z ≤± Za)
+      → qh - Z ≤± (whole 4 * N + whole 5) * unit * ((𝟙 + Za) * (𝟙 + a))
+      → ph - g * qh ≤± unit * (abs g * abs qh + tiny / 8)
+      → yh - (ph + b) ≤± unit * (abs (ph + b) + tiny / 8)
+      → yh - (g * Z + b) ≤± W4 * unit * (abs g * (𝟙 + Za) * (𝟙 + a) + abs b) + W2 * tiny
+  entry_near N W4 W2 Z Za a qh g b ph yh (one, bN, w4, w2) (pZa, pa, zz) qclose pclose yclose =
+      let pN : 𝟘 ≤ N = linear one (reify atom) in
+      let bN' : 𝟘 ≤ whole 1048576 - N = linear bN (reify atom) in
+      let ag = ≤±-abs g in
+      let pg : 𝟘 ≤ abs g = linear (ag.0 & ag.1) (reify atom) in
+      let ab = ≤±-abs b in
+      let pb : 𝟘 ≤ abs b = linear (ab.0 & ab.1) (reify atom) in
+      let err : ℝ = (whole 4 * N + whole 5) * unit * ((𝟙 + Za) * (𝟙 + a)) in
+      let qa : qh ≤± Za + err = (linear (qclose.0 & zz.0) (reify atom), linear (qclose.1 & zz.1) (reify atom)) in
+      let aq = abs-≤ _ _ qa in
+      let aq' : 𝟘 ≤ Za + err - abs qh = linear aq (reify atom) in
+      let gq = ≤±-mul _ _ _ _ ag qclose in
+      let ga : abs g * abs qh ≤ abs g * (Za + err) = linear (pg ✕ aq') (reify atom) in
+      let aqh = ≤±-abs qh in
+      let pq : 𝟘 ≤ abs qh = linear (aqh.0 & aqh.1) (reify atom) in
+      let pgq : 𝟘 ≤ abs g * abs qh = linear (pg ✕ pq) (reify atom) in
+      let gq2 = ≤±-mul _ _ _ _ ag aqh in
+      let pbound : ph + b ≤± abs g * abs qh * (𝟙 + unit) + unit * tiny / 8 + abs b =
+        (linear (pclose.0 & pclose.1 & ab.0 & ab.1 & gq2.0 & gq2.1 & pgq) (reify atom),
+          linear (pclose.0 & pclose.1 & ab.0 & ab.1 & gq2.0 & gq2.1 & pgq) (reify atom)) in
+      let ap = abs-≤ _ _ pbound in
+      let G : 𝟘 ≤ abs g * ((𝟙 + Za) * (𝟙 + a)) = linear (pg & pg ✕ pZa & pg ✕ pa & pg ✕ (pZa ✕ pa)) (reify atom) in
+      let s1f = yclose.0 & yclose.1 & ap & pclose.0 & pclose.1 & gq.0 & gq.1 & pgq & pb in
+      let S1 : ℝ = abs g * err + unit * (whole 2 + unit) * (abs g * abs qh) + unit * (𝟙 + unit) * abs b + unit * tiny in
+      let s1 : yh - (g * Z + b) ≤± S1 = (linear s1f (reify atom), linear s1f (reify atom)) in
+      let S2 : ℝ = abs g * err + unit * (whole 2 + unit) * (abs g * (Za + err)) + unit * (𝟙 + unit) * abs b + unit * tiny in
+      let s2 : yh - (g * Z + b) ≤± S2 = (linear (s1.0 & ga) (reify atom), linear (s1.1 & ga) (reify atom)) in
+      let facts =
+        of_≡ w4 & of_≡ w2 & multiple (unit * (abs g * (𝟙 + Za) * (𝟙 + a) + abs b)) (of_≡ w4) & multiple tiny (of_≡ w2)
+          & s2.0 & s2.1 & pg & pb & pN & bN
+          & pg ✕ pZa & pg ✕ pa & pg ✕ (pZa ✕ pa) & bN' ✕ G & pN ✕ G & G & pN ✕ pb in
+      (linear facts (reify atom), linear facts (reify atom))
+
+  -- The entry is small: the normalized value is at most n + 1/2, give or take a rounding.
+  pub entry_bound : (N W1 qh g b ph yh : ℝ)
+      → (whole 1 ≤ N) × (N ≤ whole 1048576) × (W1 ≡ N + 𝟙)
+      → abs qh ≤ (N + rat (1 // 2)) * (𝟙 + unit) + unit * tiny / 8
+      → (abs g ≤ whole 1024) × (abs b ≤ whole 1024)
+      → ph - g * qh ≤± unit * (abs g * abs qh + tiny / 8)
+      → yh - (ph + b) ≤± unit * (abs (ph + b) + tiny / 8)
+      → abs yh ≤ abs g * W1 + abs b + 𝟙
+  entry_bound N W1 qh g b ph yh (one, bN, w1) qb (gb, bb) pclose yclose =
+      let pN : 𝟘 ≤ N = linear one (reify atom) in
+      let bN' : 𝟘 ≤ whole 1048576 - N = linear bN (reify atom) in
+      let ag = ≤±-abs g in
+      let pg : 𝟘 ≤ abs g = linear (ag.0 & ag.1) (reify atom) in
+      let ab = ≤±-abs b in
+      let pb : 𝟘 ≤ abs b = linear (ab.0 & ab.1) (reify atom) in
+      let aqh = ≤±-abs qh in
+      let pq : 𝟘 ≤ abs qh = linear (aqh.0 & aqh.1) (reify atom) in
+      let gq2 = ≤±-mul _ _ _ _ ag aqh in
+      let qb' : 𝟘 ≤ (N + rat (1 // 2)) * (𝟙 + unit) + unit * tiny / 8 - abs qh = linear qb (reify atom) in
+      let gqb : abs g * abs qh ≤ abs g * ((N + rat (1 // 2)) * (𝟙 + unit) + unit * tiny / 8) =
+        linear (pg ✕ qb') (reify atom) in
+      let pf = pclose.0 & pclose.1 & ab.0 & ab.1 & gq2.0 & gq2.1 & pg ✕ pq in
+      let pbound : ph + b ≤± abs g * abs qh * (𝟙 + unit) + unit * tiny / 8 + abs b =
+        (linear pf (reify atom), linear pf (reify atom)) in
+      let ap = abs-≤ _ _ pbound in
+      let yf = yclose.0 & yclose.1 & ap & pbound.0 & pbound.1 in
+      let ybound : yh ≤± (abs g * abs qh * (𝟙 + unit) + unit * tiny / 8 + abs b) * (𝟙 + unit) + unit * tiny / 8 =
+        (linear yf (reify atom), linear yf (reify atom)) in
+      let ay = abs-≤ _ _ ybound in
+      let facts = ay & gqb & of_≡ w1 & multiple (abs g) (of_≡ w1) & pg & pb & gb & bb & pN & bN & pg ✕ pN & pg ✕ bN' & pg ✕ pq in
+      linear facts (reify atom)
+
+  -- From the spread's bounds to the quantities of entry_q, in units of σ.
+  pub entry_dims : (N σ ι s k A E xj m μ dj : ℝ)
+      → (whole 1 ≤ N) × (N ≤ whole 1048576) × (σ * ι ≡ 𝟙) × (𝟘 ≤ ι) × (rat (3 // 1000) ≤ σ)
+        × (s * k ≡ 𝟙) × (𝟘 ≤ k) × (𝟘 ≤ A) × (E ≡ (whole 2 * N + whole 2) * unit * A + whole 2 * tiny)
+        × (m - μ ≤± E)
+      → (𝟙 - (N * unit + whole 4 * unit)) * σ ≤ s
+      → s * σ ≤ (𝟙 + (N * unit + whole 4 * unit)) * (σ * σ + E * E * rat (1 // 2))
+      → dj - (xj - m) ≤± unit * (abs (xj - m) + tiny / 8)
+      → ((𝟘 ≤ σ * k) × ((𝟙 - (N * unit + whole 4 * unit)) * (σ * k) ≤ 𝟙))
+        × (𝟙 ≤ (𝟙 + (N * unit + whole 4 * unit)) * (𝟙 + rat (1 // 2) * ((E * ι) * (E * ι))) * (σ * k))
+        × ((𝟘 ≤ A * ι) × (𝟘 ≤ E * ι) × (E * ι ≤ (whole 2 * N + whole 2) * unit * (A * ι) + whole 800 * tiny))
+        × (dj * ι - (xj - μ) * ι ≤± E * ι + unit * (abs (xj - μ) * ι + E * ι) + whole 50 * unit * tiny)
+        × ((xj - μ) * ι ≤± abs (xj - μ) * ι)
+        × ((dj * ι) * (σ * k) ≡ dj * k)
+  entry_dims N σ ι s k A E xj m μ dj (one, bN, σι, pι, fσ, sk, pk, pA, Edef, eb) L U dclose =
+      let pN : 𝟘 ≤ N = linear one (reify atom) in
+      let fσ' : 𝟘 ≤ σ - rat (3 // 1000) = linear fσ (reify atom) in
+      let ιb : ι ≤ whole 400 = linear (fσ' ✕ pι & of_≡ σι) (reify atom) in
+      let pσ : 𝟘 ≤ σ = linear fσ (reify atom) in
+      let L' : 𝟘 ≤ s - (𝟙 - (N * unit + whole 4 * unit)) * σ = linear L (reify atom) in
+      let low : (𝟙 - (N * unit + whole 4 * unit)) * (σ * k) ≤ 𝟙 =
+        linear (pk ✕ L' & of_≡ sk & multiple N (of_≡ sk)) (reify atom) in
+      let U' : 𝟘 ≤ (𝟙 + (N * unit + whole 4 * unit)) * (σ * σ + E * E * rat (1 // 2)) - s * σ = linear U (reify atom) in
+      let pιk : 𝟘 ≤ ι * k = linear (pι ✕ pk) (reify atom) in
+      let high =
+        linear (pιk ✕ U' & of_≡ σι & multiple (σ * ι) (of_≡ sk) & multiple (N * σ * ι) (of_≡ sk) & multiple N (of_≡ σι)
+          & multiple (σ * k) (of_≡ σι) & multiple (N * σ * k) (of_≡ σι)
+          & multiple (E * E * ι * k) (of_≡ σι) & multiple (N * E * E * ι * k) (of_≡ σι)) (reify atom) in
+      let ab = ≤±-abs A in
+      let eb' = ≤±-abs (xj - μ) in
+      let pE : 𝟘 ≤ E = linear (eb.0 & eb.1) (reify atom) in
+      let rdef = multiple ι (of_≡ Edef) in
+      let rb : E * ι ≤ (whole 2 * N + whole 2) * unit * (A * ι) + whole 800 * tiny =
+        linear (rdef & ιb & pι) (reify atom) in
+      let D : ℝ = xj - m in
+      let Db : D ≤± abs (xj - μ) + E =
+        (linear (eb'.0 & eb'.1 & eb.0 & eb.1) (reify atom), linear (eb'.0 & eb'.1 & eb.0 & eb.1) (reify atom)) in
+      let aD = abs-≤ _ _ Db in
+      let dX : dj - (xj - μ) ≤± unit * (abs (xj - μ) + E + tiny / 8) + E =
+        (linear (dclose.0 & dclose.1 & aD & eb.0 & eb.1) (reify atom), linear (dclose.0 & dclose.1 & aD & eb.0 & eb.1) (reify atom)) in
+      let ιι : ι ≤± ι = (linear pι (reify atom), linear pι (reify atom)) in
+      let dXι = ≤±-mul _ _ _ _ dX ιι in
+      let Y : dj * ι - (xj - μ) * ι ≤± E * ι + unit * (abs (xj - μ) * ι + E * ι) + whole 50 * unit * tiny =
+        (linear (dXι.0 & ιb & pι) (reify atom), linear (dXι.1 & ιb & pι) (reify atom)) in
+      ((linear (pσ ✕ pk) (reify atom), low), high,
+        (linear (pA ✕ pι) (reify atom), linear (pE ✕ pι) (reify atom), rb),
+        Y, ≤±-mul _ _ _ _ eb' ιι,
+        to_≡ (linear (multiple (dj * k) (of_≡ σι)) (reify atom)))

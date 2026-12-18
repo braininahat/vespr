@@ -1,0 +1,38 @@
+-- The answers for `parse`.
+from RattleGenerated.Prelude use ThisTarget
+mod ParseGoals ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, suc, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use inl, inr
+from Rattle.json.crate.needs use parse-returns-else-value-goal, parse-returns-goal
+from Rattle.json.crate.proofs.Numbers use nonzero_cond, zero_cond
+from Rattle.json.crate.proofs.Parsing use parsed_none, parsed_some
+from Rattle.json.crate.proofs.Values use parse_none, parse_some
+from native.List use drop, length, length-drop
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from vespr.Json use parse, value
+
+pub parse-returns-else-value {𝓁} : parse-returns-else-value-goal {𝓁}
+parse-returns-else-value known =
+    let t = known.args.text.now in
+    let fe : known.fuel.result ≡ 3 * suc (length t) = omega only (known.fuel.is, known.len-n.ensures.value) in
+    let vn = parsed_none t _ _ known.value-v.ensures.value known.in-None.is in
+    sym (parse_none t (ap (λ φ. value φ t) (sym fe) ∙ vn))
+
+pub parse-returns {𝓁} : parse-returns-goal {𝓁}
+parse-returns known =
+    let t = known.args.text.now in
+    let fe : known.fuel.result ≡ 3 * suc (length t) = omega only (known.fuel.is, known.len-n.ensures.value) in
+    let x = known.in-Some.field-0 in
+    let vs = parsed_some t _ _ x known.value-v.ensures.value known.in-Some.is in
+    let whole = parse_some t _ _ (ap (λ φ. value φ t) (sym fe) ∙ vs.0) in
+    let left = length-drop x.1 t in
+    elim known.if-q-n.branch [
+    | inl way ↦
+        let z : length (drop x.1 t) ≡ 0 = omega only (left, way.if-q-n.is, known.len-n.ensures.value) in
+        way.value-is ∙ sym (whole ∙ zero_cond _ _ _ z)
+    | inr way ↦
+        let nz : ¬ (length (drop x.1 t) ≡ 0) = omega only (left, way.if-q-n.is, known.len-n.ensures.value, vs.1) in
+        way.value-is ∙ sym (whole ∙ nonzero_cond _ _ _ nz)
+    ]

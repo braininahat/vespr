@@ -1,0 +1,58 @@
+-- A string's code points, read so far, then the Spec's rest.
+from Prim.Native.Nat use ℕ, suc, zero, ◌<◌, ◌≤◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌≡◌
+from vespr.Json use chars, escape, then
+
+abbrev pub chars_after : List ℕ → Option (List ℕ × List ℕ) → Option (List ℕ × List ℕ)
+chars_after out o = then o (λ r. some (out ++ r.0, r.1))
+
+pub chars_after_nil : (o : Option (List ℕ × List ℕ)) → chars_after [] o ≡ o
+unfolding std.Option.Option-elim
+chars_after_nil none = refl
+chars_after_nil (some r) = refl
+
+pub chars_after_close : (out r : List ℕ) → chars_after out (some ([], r)) ≡ some (out, r)
+unfolding std.Option.Option-elim
+chars_after_close out r = ap (λ x. some (x, r)) (append-nil out)
+
+pub chars_after_cons : (out : List ℕ) (c : ℕ) (o : Option (List ℕ × List ℕ))
+    → chars_after out (then o (λ r. some (c ∷ r.0, r.1))) ≡ chars_after (out ++ [ c ]) o
+unfolding std.Option.Option-elim
+chars_after_cons out c none = refl
+chars_after_cons out c (some r) = ap (λ x. some (x, r.1)) (sym (append_assoc out [ c ] r.0))
+
+pub chars_after_none : (out : List ℕ) → chars_after out none ≡ none
+unfolding std.Option.Option-elim
+chars_after_none out = refl
+
+-- The Spec's `chars`, a case at a time; g is the fuel, g' what is left of it.
+
+pub chars_empty : (g : ℕ) → chars g [] ≡ none
+unfolding chars
+chars_empty zero = refl
+chars_empty (suc g) = refl
+
+pub chars_quote : (g g' : ℕ) (r : List ℕ) → g ≡ suc g' → chars g (34 ∷ r) ≡ some ([], r)
+unfolding chars
+chars_quote g g' r e = rw e refl
+
+pub chars_control : (g g' c : ℕ) (r : List ℕ) → g ≡ suc g' → ¬ (c ≡ 34) → ¬ (c ≡ 92) → c < 32
+    → chars g (c ∷ r) ≡ none
+unfolding chars
+chars_control g g' c r e n1 n2 h = rw e grind_qf
+
+pub chars_plain : (g g' c : ℕ) (r : List ℕ) → g ≡ suc g' → ¬ (c ≡ 34) → ¬ (c ≡ 92) → 32 ≤ c
+    → chars g (c ∷ r) ≡ then (chars g' r) (λ x. some (c ∷ x.0, x.1))
+unfolding chars
+chars_plain g g' c r e n1 n2 h = rw e grind_qf
+
+pub chars_escape_none : (g g' : ℕ) (r : List ℕ) → g ≡ suc g' → escape r ≡ none → chars g (92 ∷ r) ≡ none
+unfolding chars std.Option.Option-elim
+chars_escape_none g g' r e h = rw (e, h) refl
+
+pub chars_escape_some : (g g' x : ℕ) (r r₂ : List ℕ) → g ≡ suc g' → escape r ≡ some (x, r₂)
+    → chars g (92 ∷ r) ≡ then (chars g' r₂) (λ y. some (x ∷ y.0, y.1))
+unfolding chars std.Option.Option-elim
+chars_escape_some g g' x r r₂ e h = rw (e, h) refl

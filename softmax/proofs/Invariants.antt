@@ -1,0 +1,27 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from native.List use get_or, length
+from Rattle.softmax.crate.given use softmax-given
+from Rattle.softmax.specs use ExpsUpto, NearOne, TopUpto, TotalNear
+from Rattle.kernels.specs use zero
+from std.Path use ◌≡◌
+
+-- Loop 1: top is the largest of the first k scores. Loop 2: the first k weights are computed,
+-- and total is their sum. Loop 3: the first k weights are divided by the total, the rest are not.
+abbrev pub softmax {𝓁} : softmax-given {𝓁, _}
+softmax = record {
+  loop-k = λ now. (1 ≤ now.k) × (now.k ≤ length now.s.now) × TopUpto now.s.now now.k now.top;
+  loop-k-measure = λ now. length now.s - now.k;
+  loop-k-2 = λ now.
+    (now.k ≤ length now.s.now) × (length now.p.old ≡ length now.s.now)
+      × TopUpto now.s.now (length now.s.now) now.top
+      × ExpsUpto now.s.now now.top now.k now.p.old × TotalNear now.k now.p.old now.total;
+  loop-k-2-measure = λ now. length now.s - now.k;
+  loop-k-3 = λ now.
+    (now.k ≤ length now.s.now) × (length now.p.old ≡ length now.s.now)
+      × ((j : ℕ) → j < now.k → NearOne now.s.now j (get_or now.p.old j zero))
+      × ((j : ℕ) → now.k ≤ j → get_or now.p.old j zero ≡ get_or now.p-initial.old j zero);
+  loop-k-3-measure = λ now. length now.s - now.k;
+}

@@ -1,0 +1,149 @@
+from RattleGenerated.Prelude use ThisTarget, inl, inr
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub mod Sums
+pub mod Top
+pub mod Weights
+pub mod Total
+pub mod Final
+
+from Rattle.softmax.crate.needs use
+    softmax-loop-k-init-goal, softmax-loop-k-preserved-goal, softmax-loop-k-2-init-goal,
+    softmax-not_nan_sub-e-goal, softmax-not_nan_add-total-goal, softmax-loop-k-2-preserved-goal,
+    softmax-not_nan_div-p-goal, softmax-loop-k-3-preserved-goal
+from Rattle.softmax.crate.proofs.Final use final_one, ones_next
+from Rattle.softmax.specs use ExpsUpto
+from native.List use get_or-set-ne
+from Rattle.kernels.specs use zero
+from Rattle.softmax.crate.proofs.Top use element, top_keep, top_start, top_up
+from Rattle.softmax.crate.proofs.Weights use diff_close, exp_small, not_nan, weight_near
+from Rattle.softmax.crate.proofs.Total use exps_next, total_start, total_step
+from Rattle.softmax.specs use TopUpto, TotalNear
+from native.List use length, length-set, set
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+from Prim.Native.Nat use suc, ◌<◌, ◌≤◌
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub softmax-loop-k-init {𝓁} : softmax-loop-k-init-goal {𝓁}
+softmax-loop-k-init known =
+    let fits = known.requires.fits in
+    let pos = fits.1 in
+    (omega, omega, top_start known.args.s.now known.element-s.value fits known.element-s.is)
+
+pub softmax-loop-k-preserved {𝓁} : softmax-loop-k-preserved-goal {𝓁}
+softmax-loop-k-preserved known =
+    let inv = known.loop-k.invariant in
+    let one = inv.0 in
+    let lt = subst (λ L. known.loop-k.k < L) known.len-n.ensures.value known.loop-k-test.is in
+    let kk = known.k.is in
+    let ss = known.args.s.now in
+    (omega, omega,
+      elim known.if-s-top.branch
+        [ inl way ↦
+            subst (λ t. TopUpto ss known.k.result t) (sym way.top-is)
+              (top_up ss known.loop-k.k known.k.result known.loop-k.top known.element-s-2.value kk
+                known.requires.fits known.element-s-2.is inv.2 way.if-s-top.is)
+        | inr way ↦
+            subst (λ t. TopUpto ss known.k.result t) (sym way.top-is)
+              (top_keep ss known.loop-k.k known.k.result known.loop-k.top known.element-s-2.value kk
+                known.requires.fits known.element-s-2.is inv.2 way.if-s-top.is) ])
+
+pub softmax-loop-k-2-init {𝓁} : softmax-loop-k-2-init-goal {𝓁}
+softmax-loop-k-2-init known =
+    let inv = known.loop-k.invariant in
+    let le = inv.1 in
+    let ge = subst (λ L. L ≤ known.loop-k.k) known.len-n.ensures.value known.loop-k-test.is in
+    let all : known.loop-k.k ≡ length known.args.s.now = omega in
+    (omega, known.requires.unnamed-1,
+      subst (λ q. TopUpto known.args.s.now q known.loop-k.top) all inv.2,
+      (λ j h. absurd omega), total_start _)
+
+pub softmax-not_nan_sub-e {𝓁} : softmax-not_nan_sub-e-goal {𝓁}
+softmax-not_nan_sub-e known =
+    let inv = known.loop-k-2.invariant in
+    let ss = known.args.s.now in
+    let lt = subst (λ L. known.loop-k-2.k < L) known.len-n.ensures.value known.loop-k-2-test.is in
+    let got = element ss known.loop-k-2.k known.element-s-2.value known.element-s-2.is in
+    not_nan _
+      (diff_close ss known.loop-k.top known.element-s-2.value known.loop-k-2.k known.requires.fits
+        inv.2 lt got.1).1
+
+pub softmax-not_nan_add-total {𝓁} : softmax-not_nan_add-total-goal {𝓁}
+softmax-not_nan_add-total known =
+    let inv = known.loop-k-2.invariant in
+    let ss = known.args.s.now in
+    let fits = known.requires.fits in
+    let lt = subst (λ L. known.loop-k-2.k < L) known.len-n.ensures.value known.loop-k-2-test.is in
+    let few = fits.2 in
+    let got = element ss known.loop-k-2.k known.element-s-2.value known.element-s-2.is in
+    let ltP = subst (λ L. known.loop-k-2.k < L) (sym inv.1) lt in
+    let near =
+      weight_near ss known.loop-k.top known.element-s-2.value known.exp-e.result known.loop-k-2.k
+        fits inv.2 lt got.1 known.exp-e.ensures.near in
+    let small = exp_small ss known.loop-k.top known.exp-e.result known.loop-k-2.k inv.2 lt near in
+    not_nan _
+      (total_step known.loop-k-2.p known.loop-k-2.k (suc known.loop-k-2.k) known.loop-k-2.total
+        known.exp-e.result omega ltP omega inv.4 near.0 small).0
+
+pub softmax-loop-k-2-preserved {𝓁} : softmax-loop-k-2-preserved-goal {𝓁}
+softmax-loop-k-2-preserved known =
+    let inv = known.loop-k-2.invariant in
+    let ss = known.args.s.now in
+    let fits = known.requires.fits in
+    let lt = subst (λ L. known.loop-k-2.k < L) known.len-n.ensures.value known.loop-k-2-test.is in
+    let few = fits.2 in
+    let kk = known.k.is in
+    let got = element ss known.loop-k-2.k known.element-s-2.value known.element-s-2.is in
+    let ltP = subst (λ L. known.loop-k-2.k < L) (sym inv.1) lt in
+    let near =
+      weight_near ss known.loop-k.top known.element-s-2.value known.exp-e.result known.loop-k-2.k
+        fits inv.2 lt got.1 known.exp-e.ensures.near in
+    let small = exp_small ss known.loop-k.top known.exp-e.result known.loop-k-2.k inv.2 lt near in
+    (omega, length-set _ _ _ ∙ inv.1, inv.2,
+      exps_next ss known.loop-k-2.p known.loop-k.top known.exp-e.result known.loop-k-2.k
+        known.k.result kk ltP inv.3 near,
+      subst (λ T. TotalNear known.k.result (set known.loop-k-2.p known.loop-k-2.k known.exp-e.result) T)
+        (sym known.total.is)
+        (total_step known.loop-k-2.p known.loop-k-2.k known.k.result known.loop-k-2.total
+          known.exp-e.result kk ltP omega inv.4 near.0 small))
+
+pub softmax-not_nan_div-p {𝓁} : softmax-not_nan_div-p-goal {𝓁}
+softmax-not_nan_div-p known =
+    let ss = known.args.s.now in
+    let inv2 = known.loop-k-2.invariant in
+    let inv3 = known.loop-k-3.invariant in
+    let ge2 = subst (λ L. L ≤ known.loop-k-2.k) known.len-n.ensures.value known.loop-k-2-test.is in
+    let le2 = inv2.0 in
+    let all2 : known.loop-k-2.k ≡ length ss = omega in
+    let lt3 = subst (λ L. known.loop-k-3.k < L) known.len-n.ensures.value known.loop-k-3-test.is in
+    let got = element known.loop-k-3.p known.loop-k-3.k known.element-p.value known.element-p.is in
+    let k3 = known.loop-k-3.k in
+    let eq2 = sym (inv3.3 k3 omega) ∙ got.1 in
+    not_nan _
+      (final_one ss known.loop-k-2.p known.loop-k.top known.loop-k-2.total known.element-p.value k3
+        known.requires.fits inv2.2
+        (subst (λ q. ExpsUpto ss known.loop-k.top q known.loop-k-2.p) all2 inv2.3)
+        (subst (λ q. TotalNear q known.loop-k-2.p known.loop-k-2.total) all2 inv2.4)
+        lt3 eq2).0
+
+pub softmax-loop-k-3-preserved {𝓁} : softmax-loop-k-3-preserved-goal {𝓁}
+softmax-loop-k-3-preserved known =
+    let ss = known.args.s.now in
+    let inv2 = known.loop-k-2.invariant in
+    let inv3 = known.loop-k-3.invariant in
+    let ge2 = subst (λ L. L ≤ known.loop-k-2.k) known.len-n.ensures.value known.loop-k-2-test.is in
+    let le2 = inv2.0 in
+    let all2 : known.loop-k-2.k ≡ length ss = omega in
+    let lt3 = subst (λ L. known.loop-k-3.k < L) known.len-n.ensures.value known.loop-k-3-test.is in
+    let got = element known.loop-k-3.p known.loop-k-3.k known.element-p.value known.element-p.is in
+    let k3 = known.loop-k-3.k in
+    let kk = known.k.is in
+    let eq2 = sym (inv3.3 k3 omega) ∙ got.1 in
+    let fo =
+      final_one ss known.loop-k-2.p known.loop-k.top known.loop-k-2.total known.element-p.value k3
+        known.requires.fits inv2.2
+        (subst (λ q. ExpsUpto ss known.loop-k.top q known.loop-k-2.p) all2 inv2.3)
+        (subst (λ q. TotalNear q known.loop-k-2.p known.loop-k-2.total) all2 inv2.4)
+        lt3 eq2 in
+    (omega, length-set _ _ _ ∙ inv3.1,
+      ones_next ss known.loop-k-3.p _ k3 known.k.result kk got.0 inv3.2 fo.1,
+      λ j h. get_or-set-ne known.loop-k-3.p k3 j _ zero (λ q. absurd omega) ∙ inv3.3 j omega)

@@ -1,0 +1,183 @@
+-- One entry: each branch of gelu_one is within the tolerance.
+use Rattle.core.specs.Numbers.Elementary as Elementary
+use reals.Rational.Rat as Q
+from Rattle.core.specs.Numbers.Elementary use Near32
+from Rattle.lemmas.specs.Floats use rat-neg, IsFinite, Rounds, real, rounding_error, mul_rounds, mul_add_rounds, lt_true, lt_false
+from Rattle.lemmas.specs.Prelude use
+    Float, binary32, abs, atom, follows, linear, multiple, of_≡, ap, subst, sym, whole, ℝ, ℝ_field,
+    ℝ_archimedean, ℝ_complete, 𝟘, 𝟙, ◌&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌≤±◌, ◌≤◌, ◌✕◌, rat, ◌//◌, ≤±-mul,
+    ≤±-abs, abs-≤, neg, ◌≡◌, ◌∙◌, refl, false, true, is_nan, ≤_of_not-≤
+from RattleIeee.Arithmetic use mul, mul_add
+from RattleIeee.Bits use of_bits
+from RattleIeee.Compare use lt
+from RattleFloats.Value use val
+from vespr.Faithful use tiny, unit
+from vespr.Ops use gelu, tanh
+from Rattle.gelu.specs use NearGeluOne
+from Rattle.gelu.crate.proofs.Tanh use abs_nonneg
+from Rattle.gelu.crate.proofs.Consts use c_bounds, c_exact
+from Rattle.gelu.crate.proofs.Arg use arg_error, bound_r, cf, k, kf, size_b, size_r, size_s
+from Rattle.gelu.crate.proofs.Combine use main_combine, moved, size_y, tail_neg, tail_pos, tanh_ε, tanh_size
+from Rattle.gelu.crate.proofs.Library use tanh32
+from RattleIeee.Float use fin, inf, nan
+
+infixl 70 ◌✕±◌
+◌✕±◌ : {x y s t : ℝ} → x ≤± s → y ≤± t → x * y ≤± s * t
+◌✕±◌ = ≤±-mul _ _ _ _
+
+abbrev pub ten32 : Float
+ten32 = of_bits binary32 1092616192
+
+abbrev pub minus_ten32 : Float
+minus_ten32 = of_bits binary32 3240099840
+
+abbrev pub zero32 : Float
+zero32 = of_bits binary32 0
+
+abbrev pub kf32 : Float
+kf32 = of_bits binary32 1027024659
+
+abbrev pub cf32 : Float
+cf32 = of_bits binary32 1061962282
+
+abbrev pub half32 : Float
+half32 = of_bits binary32 1056964608
+
+pub ten_value : real ten32 ≡ rat (10 // 1)
+unfolding val
+ten_value = refl
+
+pub minus_ten_value : real minus_ten32 ≡ rat (Q.neg (10 // 1))
+unfolding val
+minus_ten_value = refl
+
+pub zero_value : real zero32 ≡ rat (0 // 1)
+unfolding val
+zero_value = refl
+
+pub kf_value : real kf32 ≡ rat (12003091 // 268435456)
+unfolding val
+kf_value = refl
+
+pub cf_value : real cf32 ≡ rat (6693141 // 8388608)
+unfolding val
+cf_value = refl
+
+pub half_value : real half32 ≡ rat (1 // 2)
+unfolding val
+half_value = refl
+
+pub finite_not_nan : (a : Float) → IsFinite a → is_nan a ≡ false
+finite_not_nan (fin _ _ _) h = refl
+finite_not_nan (inf _) h = grind_qf
+finite_not_nan (nan _ _ _) h = grind_qf
+
+mod _ where
+  unfolding follows
+
+  pub one_big : (v r : Float) → IsFinite v → lt ten32 v ≡ true → r ≡ v → NearGeluOne v r
+  unfolding gelu
+  one_big v r fv test same =
+      let X : ℝ = real v in
+      let above : real ten32 ≤ X = ≤_of_not-≤ X (real ten32) (lt_true ten32 v tt fv test) in
+      let cb = c_bounds in
+      let tail = tail_pos X c_exact (cb.1, cb.2) (linear (above & of_≡ ten_value) (reify atom)) in
+      subst (λ w. NearGeluOne v w) (sym same) (fv, tail)
+
+  pub one_small : (v r : Float) → IsFinite v → lt v minus_ten32 ≡ true → r ≡ zero32 → NearGeluOne v r
+  unfolding gelu
+  one_small v r fv test same =
+      let X : ℝ = real v in
+      let below : X ≤ real minus_ten32 = ≤_of_not-≤ (real minus_ten32) X (lt_true v minus_ten32 fv tt test) in
+      let cb = c_bounds in
+      let mt = minus_ten_value ∙ rat-neg (10 // 1) in
+      let tail = tail_neg X c_exact (cb.1, cb.2) (linear (below & of_≡ mt) (reify atom)) in
+      subst (λ w. NearGeluOne v w) (sym same)
+        (tt, (linear (tail.0 & of_≡ zero_value) (reify atom), linear (tail.1 & of_≡ zero_value) (reify atom)))
+
+  -- Within 10: q = v v, r = kf q, s = r v + v, b = cf s, h = ½ v, t = tanh b, y = h t + h.
+  pub one_main : (v q r s b h t y : Float) → IsFinite v
+      → lt ten32 v ≡ false → lt v minus_ten32 ≡ false
+      → q ≡ mul binary32 v v
+      → r ≡ mul binary32 kf32 q
+      → (is_nan (mul_add binary32 r v v) ≡ false → s ≡ mul_add binary32 r v v)
+      → b ≡ mul binary32 cf32 s
+      → h ≡ mul binary32 half32 v
+      → Near32 (Elementary.tanh b) t
+      → (is_nan (mul_add binary32 h t h) ≡ false → y ≡ mul_add binary32 h t h)
+      → NearGeluOne v y
+  unfolding gelu
+  one_main v q r s b h t y fv gt lt eq er es eb eh et ey =
+      let X : ℝ = real v in
+      let A : ℝ = abs X in
+      let le : X ≤ real ten32 = lt_false ten32 v tt fv gt in
+      let mt = minus_ten_value ∙ rat-neg (10 // 1) in
+      let ge : real minus_ten32 ≤ X = lt_false v minus_ten32 fv tt lt in
+      let bA : A ≤ whole 10 =
+        abs-≤ X (whole 10) (linear (ge & of_≡ mt) (reify atom), linear (le & of_≡ ten_value) (reify atom)) in
+      let hX = ≤±-abs X in
+      let pA = abs_nonneg X in
+      let pA2 : 𝟘 ≤ A * A = linear (pA ✕ pA) (reify atom) in
+      let bA2 : A * A ≤ whole 100 = linear (pA ✕ bA & bA & pA) (reify atom) in
+      let pA3 : 𝟘 ≤ A * A * A = linear (pA2 ✕ pA) (reify atom) in
+      let bA3 : A * A * A ≤ whole 1000 = linear (pA2 ✕ bA & bA2 & pA2) (reify atom) in
+      let sizes = pA & bA & pA2 & bA2 & pA3 & bA3 in
+      -- q
+      let rq : Rounds binary32 q (X * X) = subst (λ w. Rounds binary32 w (X * X)) (sym eq) (mul_rounds binary32 v v fv fv) in
+      let X2 = hX ✕± hX in
+      let (fq, hq) = rounding_error rq (A * A) (X2, linear sizes (reify atom)) in
+      -- r
+      let kv = multiple (real q) (of_≡ kf_value) in
+      let rr : Rounds binary32 r (real kf32 * real q) =
+        subst (λ w. Rounds binary32 w (real kf32 * real q)) (sym er) (mul_rounds binary32 kf32 q tt fq) in
+      let sr : real kf32 * real q ≤± size_r A =
+        (linear (kv & hq.0 & hq.1 & X2.0 & X2.1) (reify atom), linear (kv & hq.0 & hq.1 & X2.0 & X2.1) (reify atom)) in
+      let (fr, hr0) = rounding_error rr (size_r A) (sr, linear sizes (reify atom)) in
+      let hr : real r - kf * real q ≤± unit * (size_r A + tiny / 8) =
+        (linear (hr0.0 & kv) (reify atom), linear (hr0.1 & kv) (reify atom)) in
+      -- s
+      let br : real r ≤± bound_r A = (linear (hr0.0 & sr.0) (reify atom), linear (hr0.1 & sr.1) (reify atom)) in
+      let rX = br ✕± hX in
+      let ss : real r * X + X ≤± size_s A = (linear (rX.0 & hX.0) (reify atom), linear (rX.1 & hX.1) (reify atom)) in
+      let (fs0, hs0) = rounding_error (mul_add_rounds binary32 r v fr fv v fv) (size_s A) (ss, linear sizes (reify atom)) in
+      let se : s ≡ mul_add binary32 r v v = es (finite_not_nan _ fs0) in
+      let fs : IsFinite s = subst IsFinite (sym se) fs0 in
+      let hs : real s - (real r * X + X) ≤± unit * (size_s A + tiny / 8) =
+        subst (λ w. real w - (real r * X + X) ≤± unit * (size_s A + tiny / 8)) (sym se) hs0 in
+      -- b
+      let cv = multiple (real s) (of_≡ cf_value) in
+      let rb : Rounds binary32 b (real cf32 * real s) =
+        subst (λ w. Rounds binary32 w (real cf32 * real s)) (sym eb) (mul_rounds binary32 cf32 s tt fs) in
+      let sb : real cf32 * real s ≤± size_b A =
+        (linear (cv & hs.0 & hs.1 & ss.0 & ss.1) (reify atom), linear (cv & hs.0 & hs.1 & ss.0 & ss.1) (reify atom)) in
+      let (fb, hb0) = rounding_error rb (size_b A) (sb, linear sizes (reify atom)) in
+      let hb : real b - cf * real s ≤± unit * (size_b A + tiny / 8) =
+        (linear (hb0.0 & cv) (reify atom), linear (hb0.1 & cv) (reify atom)) in
+      -- the argument
+      let cb = c_bounds in
+      let harg = arg_error X A (real q) (real r) (real s) (real b) c_exact (hX, pA, bA) (cb.1, cb.2) hq hr hs hb in
+      -- h
+      let hv = multiple X (of_≡ half_value) in
+      let rh : Rounds binary32 h (real half32 * X) =
+        subst (λ w. Rounds binary32 w (real half32 * X)) (sym eh) (mul_rounds binary32 half32 v tt fv) in
+      let sh : real half32 * X ≤± rat (1 // 2) * A = (linear (hv & hX.0) (reify atom), linear (hv & hX.1) (reify atom)) in
+      let (fh, hh0) = rounding_error rh (rat (1 // 2) * A) (sh, linear sizes (reify atom)) in
+      let hh : real h - rat (1 // 2) * X ≤± unit * (rat (1 // 2) * A + tiny / 8) =
+        (linear (hh0.0 & hv) (reify atom), linear (hh0.1 & hv) (reify atom)) in
+      -- t
+      let (ft, ht) = tanh32 b t fb et in
+      let tb = tanh_size (real b) in
+      let pm : 𝟘 ≤ moved = linear tt (reify atom) in
+      let t1 : 𝟙 + real t ≤± whole 2 + tanh_ε + moved =
+        (linear (ht.0 & ht.1 & tb.0 & tb.1 & pm) (reify atom), linear (ht.0 & ht.1 & tb.0 & tb.1 & pm) (reify atom)) in
+      -- y
+      let bh : real h ≤± rat (1 // 2) * A + unit * (rat (1 // 2) * A + tiny / 8) =
+        (linear (hh.0 & sh.0 & hv) (reify atom), linear (hh.1 & sh.1 & hv) (reify atom)) in
+      let ht1 = bh ✕± t1 in
+      let sy : real h * real t + real h ≤± size_y A = (linear ht1.0 (reify atom), linear ht1.1 (reify atom)) in
+      let (fy0, hy0) = rounding_error (mul_add_rounds binary32 h t fh ft h fh) (size_y A) (sy, linear sizes (reify atom)) in
+      let ye : y ≡ mul_add binary32 h t h = ey (finite_not_nan _ fy0) in
+      let fy : IsFinite y = subst IsFinite (sym ye) fy0 in
+      let hy : real y - (real h * real t + real h) ≤± unit * (size_y A + tiny / 8) =
+        subst (λ w. real w - (real h * real t + real h) ≤± unit * (size_y A + tiny / 8)) (sym ye) hy0 in
+      (fy, main_combine X (real b) (real t) (real h) (real y) c_exact bA (cb.1, cb.2) harg ht hh hy)

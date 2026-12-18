@@ -1,0 +1,160 @@
+-- The answers for `value`.
+from RattleGenerated.Prelude use ThisTarget
+mod ValueGoals ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.json.crate.needs use
+    value-returns-then-fuel-eq0-goal, value-returns-then-lit-goal, value-returns-then-lit-2-goal,
+    value-returns-then-lit-3-goal, value-returns-else-chars-goal, value-returns-then-at-goal,
+    value-returns-then-at-2-goal, value-returns-then-at-3-goal, value-returns-else-number-goal,
+    value-returns-goal
+from Rattle.json.crate.proofs.Numbers use was_none, was_some
+from Rattle.json.crate.proofs.Parsing use parsed_none, parsed_some
+from Rattle.json.crate.proofs.Values use
+    parsed_same, value_array, value_false, value_null, value_number, value_object, value_string,
+    value_true, value_zero
+from Rattle.json.specs use as_array, as_object
+from native.List use drop, length, length-drop
+from std.Bool use false, true
+from std.List use [], ◌∷◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from vespr.Json use number_at, boolean, chars, elements_open, members_open, null, number, skip_ws, string, then, value
+
+pub value-returns-then-fuel-eq0 {𝓁} : value-returns-then-fuel-eq0-goal {𝓁}
+value-returns-then-fuel-eq0 known = rw known.if-fuel-eq0.is (value_zero _)
+
+pub value-returns-then-lit {𝓁} : value-returns-then-lit-goal {𝓁}
+value-returns-then-lit known =
+    let t = known.args.text.now in
+    let fe : known.args.fuel ≡ suc known.f.result = omega only (known.if-fuel-eq0.is, known.f.is) in
+    let n1 = was_some _ _ _ known.lit.ensures.value known.if-lit.is in
+    let v = value_null known.f.result _ _ _ (sym known.skip_ws-t.ensures.skips) n1 in
+    (ap (λ φ. value φ (drop known.args.pos t)) fe ∙ v ∙ ap (λ x. some (null, x)) (sym known.skip_ws.ensures.skips),
+     known.skip_ws.ensures.value.1)
+
+pub value-returns-then-lit-2 {𝓁} : value-returns-then-lit-2-goal {𝓁}
+value-returns-then-lit-2 known =
+    let t = known.args.text.now in
+    let fe : known.args.fuel ≡ suc known.f.result = omega only (known.if-fuel-eq0.is, known.f.is) in
+    let n1 = was_none _ _ _ known.lit.ensures.value known.if-lit.is in
+    let n2 = was_some _ _ _ known.lit-2.ensures.value known.if-lit-2.is in
+    let v = value_true known.f.result _ _ _ (sym known.skip_ws-t.ensures.skips) n1 n2 in
+    (ap (λ φ. value φ (drop known.args.pos t)) fe ∙ v
+       ∙ ap (λ x. some (boolean true, x)) (sym known.skip_ws-then-lit.ensures.skips),
+     known.skip_ws-then-lit.ensures.value.1)
+
+pub value-returns-then-lit-3 {𝓁} : value-returns-then-lit-3-goal {𝓁}
+value-returns-then-lit-3 known =
+    let t = known.args.text.now in
+    let fe : known.args.fuel ≡ suc known.f.result = omega only (known.if-fuel-eq0.is, known.f.is) in
+    let n1 = was_none _ _ _ known.lit.ensures.value known.if-lit.is in
+    let n2 = was_none _ _ _ known.lit-2.ensures.value known.if-lit-2.is in
+    let n3 = was_some _ _ _ known.lit-3.ensures.value known.if-lit-3.is in
+    let v = value_false known.f.result _ _ _ (sym known.skip_ws-t.ensures.skips) n1 n2 n3 in
+    (ap (λ φ. value φ (drop known.args.pos t)) fe ∙ v
+       ∙ ap (λ x. some (boolean false, x)) (sym known.skip_ws-then-lit-2.ensures.skips),
+     known.skip_ws-then-lit-2.ensures.value.1)
+
+pub value-returns-else-chars {𝓁} : value-returns-else-chars-goal {𝓁}
+unfolding std.Option.Option-elim
+value-returns-else-chars known =
+    let t = known.args.text.now in
+    let q = known.skip_ws-t.result + 1 in
+    let fe : known.args.fuel ≡ suc known.f.result = omega only (known.if-fuel-eq0.is, known.f.is) in
+    let n1 = was_none _ _ _ known.lit.ensures.value known.if-lit.is in
+    let n2 = was_none _ _ _ known.lit-2.ensures.value known.if-lit-2.is in
+    let n3 = was_none _ _ _ known.lit-3.ensures.value known.if-lit-3.is in
+    let n4 = was_some _ _ _ known.at.ensures.value known.if-at.is in
+    let v = value_string known.f.result _ _ _ (sym known.skip_ws-t.ensures.skips) n1 n2 n3 n4 in
+    let lr : length (drop q t) ≡ known.len.result - q = length-drop q t ∙ ap (λ x. x - q) (sym known.len.ensures.value) in
+    let c = parsed_none t _ _ known.chars-s.ensures.value known.in-None.is in
+    ap (λ φ. value φ (drop known.args.pos t)) fe ∙ v ∙ rw (lr, c) refl
+
+pub value-returns-then-at {𝓁} : value-returns-then-at-goal {𝓁}
+unfolding std.Option.Option-elim
+value-returns-then-at known =
+    let t = known.args.text.now in
+    let q = known.skip_ws-t.result + 1 in
+    let fe : known.args.fuel ≡ suc known.f.result = omega only (known.if-fuel-eq0.is, known.f.is) in
+    let n1 = was_none _ _ _ known.lit.ensures.value known.if-lit.is in
+    let n2 = was_none _ _ _ known.lit-2.ensures.value known.if-lit-2.is in
+    let n3 = was_none _ _ _ known.lit-3.ensures.value known.if-lit-3.is in
+    let n4 = was_some _ _ _ known.at.ensures.value known.if-at.is in
+    let v = value_string known.f.result _ _ _ (sym known.skip_ws-t.ensures.skips) n1 n2 n3 n4 in
+    let lr : length (drop q t) ≡ known.len.result - q = length-drop q t ∙ ap (λ x. x - q) (sym known.len.ensures.value) in
+    let c = parsed_some t _ _ known.in-Some.field-0 known.chars-s.ensures.value known.in-Some.is in
+    let r = drop q t in
+    let x = known.in-Some.field-0 in
+    let step : then (chars (length r) r) (λ str. some (string str.0, skip_ws str.1))
+        ≡ some (string x.0, skip_ws (drop x.1 t)) = rw (lr, c.0) refl in
+    (ap (λ φ. value φ (drop known.args.pos t)) fe ∙ v ∙ step
+       ∙ ap (λ y. some (string x.0, y)) (sym known.skip_ws-then-at.ensures.skips),
+     known.skip_ws-then-at.ensures.value.1)
+
+pub value-returns-then-at-2 {𝓁} : value-returns-then-at-2-goal {𝓁}
+value-returns-then-at-2 known =
+    let t = known.args.text.now in
+    let fe : known.args.fuel ≡ suc known.f.result = omega only (known.if-fuel-eq0.is, known.f.is) in
+    let n1 = was_none _ _ _ known.lit.ensures.value known.if-lit.is in
+    let n2 = was_none _ _ _ known.lit-2.ensures.value known.if-lit-2.is in
+    let n3 = was_none _ _ _ known.lit-3.ensures.value known.if-lit-3.is in
+    let n4 = was_none _ _ _ known.at.ensures.value known.if-at.is in
+    let n5 = was_some _ _ _ known.at-2.ensures.value known.if-at-2.is in
+    let v = value_array known.f.result _ _ _ (sym known.skip_ws-t.ensures.skips) n1 n2 n3 n4 n5 in
+    parsed_same t _ _ _
+      (ap (λ φ. value φ (drop known.args.pos t)) fe ∙ v
+        ∙ ap (λ x. as_array (elements_open known.f.result x)) (sym known.skip_ws-then-at-2.ensures.skips))
+      known.array.ensures.value
+
+pub value-returns-then-at-3 {𝓁} : value-returns-then-at-3-goal {𝓁}
+value-returns-then-at-3 known =
+    let t = known.args.text.now in
+    let fe : known.args.fuel ≡ suc known.f.result = omega only (known.if-fuel-eq0.is, known.f.is) in
+    let n1 = was_none _ _ _ known.lit.ensures.value known.if-lit.is in
+    let n2 = was_none _ _ _ known.lit-2.ensures.value known.if-lit-2.is in
+    let n3 = was_none _ _ _ known.lit-3.ensures.value known.if-lit-3.is in
+    let n4 = was_none _ _ _ known.at.ensures.value known.if-at.is in
+    let n5 = was_none _ _ _ known.at-2.ensures.value known.if-at-2.is in
+    let n6 = was_some _ _ _ known.at-3.ensures.value known.if-at-3.is in
+    let v = value_object known.f.result _ _ _ (sym known.skip_ws-t.ensures.skips) n1 n2 n3 n4 n5 n6 in
+    parsed_same t _ _ _
+      (ap (λ φ. value φ (drop known.args.pos t)) fe ∙ v
+        ∙ ap (λ x. as_object (members_open known.f.result x)) (sym known.skip_ws-then-at-3.ensures.skips))
+      known.object.ensures.value
+
+pub value-returns-else-number {𝓁} : value-returns-else-number-goal {𝓁}
+unfolding std.Option.Option-elim
+value-returns-else-number known =
+    let t = known.args.text.now in
+    let fe : known.args.fuel ≡ suc known.f.result = omega only (known.if-fuel-eq0.is, known.f.is) in
+    let n1 = was_none _ _ _ known.lit.ensures.value known.if-lit.is in
+    let n2 = was_none _ _ _ known.lit-2.ensures.value known.if-lit-2.is in
+    let n3 = was_none _ _ _ known.lit-3.ensures.value known.if-lit-3.is in
+    let n4 = was_none _ _ _ known.at.ensures.value known.if-at.is in
+    let n5 = was_none _ _ _ known.at-2.ensures.value known.if-at-2.is in
+    let n6 = was_none _ _ _ known.at-3.ensures.value known.if-at-3.is in
+    let v = value_number known.f.result _ _ (sym known.skip_ws-t.ensures.skips) n1 n2 n3 n4 n5 n6 in
+    let c = parsed_none t _ _ known.number-n.ensures.value known.in-None-number.is in
+    ap (λ φ. value φ (drop known.args.pos t)) fe ∙ v ∙ rw c refl
+
+pub value-returns {𝓁} : value-returns-goal {𝓁}
+unfolding std.Option.Option-elim
+value-returns known =
+    let t = known.args.text.now in
+    let fe : known.args.fuel ≡ suc known.f.result = omega only (known.if-fuel-eq0.is, known.f.is) in
+    let n1 = was_none _ _ _ known.lit.ensures.value known.if-lit.is in
+    let n2 = was_none _ _ _ known.lit-2.ensures.value known.if-lit-2.is in
+    let n3 = was_none _ _ _ known.lit-3.ensures.value known.if-lit-3.is in
+    let n4 = was_none _ _ _ known.at.ensures.value known.if-at.is in
+    let n5 = was_none _ _ _ known.at-2.ensures.value known.if-at-2.is in
+    let n6 = was_none _ _ _ known.at-3.ensures.value known.if-at-3.is in
+    let v = value_number known.f.result _ _ (sym known.skip_ws-t.ensures.skips) n1 n2 n3 n4 n5 n6 in
+    let c = parsed_some t _ _ known.in-Some-number.field-0 known.number-n.ensures.value known.in-Some-number.is in
+    let x = known.in-Some-number.field-0 in
+    let T = drop known.skip_ws-t.result t in
+    let step : then (number_at T) (λ n. some (number n.0, skip_ws n.1)) ≡ some (number x.0, skip_ws (drop x.1 t)) =
+      rw c.0 refl in
+    (ap (λ φ. value φ (drop known.args.pos t)) fe ∙ v ∙ step
+       ∙ ap (λ y. some (number x.0, y)) (sym known.skip_ws-2.ensures.skips),
+     known.skip_ws-2.ensures.value.1)

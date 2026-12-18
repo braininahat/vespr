@@ -1,0 +1,128 @@
+-- The answers for `escape`.
+from RattleGenerated.Prelude use ThisTarget
+mod Escaping ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use inl, inr
+from std.Logic use ◌⊎◌
+from Rattle.json.crate.needs use
+    escape-returns-then-c-eq34-goal, escape-returns-then-c-eq92-goal, escape-returns-then-c-eq47-goal,
+    escape-returns-then-c-eq98-goal, escape-returns-then-c-eq102-goal, escape-returns-then-c-eq110-goal,
+    escape-returns-then-c-eq114-goal, escape-returns-then-c-eq116-goal, escape-returns-then-c-ne117-goal,
+    escape-returns-else-hex4-goal, escape-returns-then-hi-ge57344-goal, escape-returns-then-hi-ge56320-goal,
+    escape-returns-then-not-lit-goal, escape-returns-else-hex4-2-goal, escape-returns-goal
+from Rattle.json.crate.proofs.Escapes use
+    esc_other, esc_u_bad_low, esc_u_low_first, esc_u_no_low, esc_u_none, esc_u_pair, esc_u_single,
+    esc_u_unpaired
+from Rattle.json.crate.proofs.Parsing use parsed_none, parsed_some
+from Rattle.json.crate.proofs.Text use drop_next
+from native.List use drop, length
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub escape-returns-then-c-eq34 {𝓁} : escape-returns-then-c-eq34-goal {𝓁}
+escape-returns-then-c-eq34 known =
+    let dn = drop_next known.args.text.now known.args.pos _ _ known.element-text.is known.next.is in
+    (rw (dn, known.if-c-eq34.is) refl, omega only (known.if-pos-len.is, known.next.is, known.len.ensures.value))
+
+pub escape-returns-then-c-eq92 {𝓁} : escape-returns-then-c-eq92-goal {𝓁}
+escape-returns-then-c-eq92 known =
+    let dn = drop_next known.args.text.now known.args.pos _ _ known.element-text.is known.next.is in
+    (rw (dn, known.if-c-eq92.is) refl, omega only (known.if-pos-len.is, known.next.is, known.len.ensures.value))
+
+pub escape-returns-then-c-eq47 {𝓁} : escape-returns-then-c-eq47-goal {𝓁}
+escape-returns-then-c-eq47 known =
+    let dn = drop_next known.args.text.now known.args.pos _ _ known.element-text.is known.next.is in
+    (rw (dn, known.if-c-eq47.is) refl, omega only (known.if-pos-len.is, known.next.is, known.len.ensures.value))
+
+pub escape-returns-then-c-eq98 {𝓁} : escape-returns-then-c-eq98-goal {𝓁}
+escape-returns-then-c-eq98 known =
+    let dn = drop_next known.args.text.now known.args.pos _ _ known.element-text.is known.next.is in
+    (rw (dn, known.if-c-eq98.is) refl, omega only (known.if-pos-len.is, known.next.is, known.len.ensures.value))
+
+pub escape-returns-then-c-eq102 {𝓁} : escape-returns-then-c-eq102-goal {𝓁}
+escape-returns-then-c-eq102 known =
+    let dn = drop_next known.args.text.now known.args.pos _ _ known.element-text.is known.next.is in
+    (rw (dn, known.if-c-eq102.is) refl, omega only (known.if-pos-len.is, known.next.is, known.len.ensures.value))
+
+pub escape-returns-then-c-eq110 {𝓁} : escape-returns-then-c-eq110-goal {𝓁}
+escape-returns-then-c-eq110 known =
+    let dn = drop_next known.args.text.now known.args.pos _ _ known.element-text.is known.next.is in
+    (rw (dn, known.if-c-eq110.is) refl, omega only (known.if-pos-len.is, known.next.is, known.len.ensures.value))
+
+pub escape-returns-then-c-eq114 {𝓁} : escape-returns-then-c-eq114-goal {𝓁}
+escape-returns-then-c-eq114 known =
+    let dn = drop_next known.args.text.now known.args.pos _ _ known.element-text.is known.next.is in
+    (rw (dn, known.if-c-eq114.is) refl, omega only (known.if-pos-len.is, known.next.is, known.len.ensures.value))
+
+pub escape-returns-then-c-eq116 {𝓁} : escape-returns-then-c-eq116-goal {𝓁}
+escape-returns-then-c-eq116 known =
+    let dn = drop_next known.args.text.now known.args.pos _ _ known.element-text.is known.next.is in
+    (rw (dn, known.if-c-eq116.is) refl, omega only (known.if-pos-len.is, known.next.is, known.len.ensures.value))
+
+pub escape-returns-then-c-ne117 {𝓁} : escape-returns-then-c-ne117-goal {𝓁}
+escape-returns-then-c-ne117 known =
+    let dn = drop_next known.args.text.now known.args.pos _ _ known.element-text.is known.next.is in
+    rw dn (esc_other _ _ known.if-c-eq34.is known.if-c-eq92.is known.if-c-eq47.is known.if-c-eq98.is
+      known.if-c-eq102.is known.if-c-eq110.is known.if-c-eq114.is known.if-c-eq116.is known.if-c-ne117.is)
+
+pub escape-returns-else-hex4 {𝓁} : escape-returns-else-hex4-goal {𝓁}
+escape-returns-else-hex4 known =
+    let dn = drop_next known.args.text.now known.args.pos _ _ known.element-text.is known.next.is in
+    let h = parsed_none known.args.text.now _ _ known.hex4-hi.ensures.value known.in-None.is in
+    rw (dn, known.if-c-ne117.is) (esc_u_none _ h)
+
+pub escape-returns-then-hi-ge57344 {𝓁} : escape-returns-then-hi-ge57344-goal {𝓁}
+escape-returns-then-hi-ge57344 known =
+    let t = known.args.text.now in
+    let dn = drop_next t known.args.pos _ _ known.element-text.is known.next.is in
+    let h = parsed_some t _ _ known.in-Some.field-0 known.hex4-hi.ensures.value known.in-Some.is in
+    let w : (known.in-Some.field-0.0 < 55296) ⊎ (57344 ≤ known.in-Some.field-0.0) = elim known.after-if-hi-lt55296-2.branch [
+      | inl way ↦ inl way.if-hi-lt55296.is
+      | inr way ↦ inr way.if-hi-ge57344.is
+      ] in
+    (rw (dn, known.if-c-ne117.is) (esc_u_single _ _ _ h.0 w), h.1)
+
+pub escape-returns-then-hi-ge56320 {𝓁} : escape-returns-then-hi-ge56320-goal {𝓁}
+escape-returns-then-hi-ge56320 known =
+    let t = known.args.text.now in
+    let dn = drop_next t known.args.pos _ _ known.element-text.is known.next.is in
+    let h = parsed_some t _ _ known.in-Some.field-0 known.hex4-hi.ensures.value known.in-Some.is in
+    rw (dn, known.if-c-ne117.is)
+      (esc_u_low_first _ _ _ h.0 known.if-hi-lt55296.is known.if-hi-ge57344.is known.if-hi-ge56320.is)
+
+pub escape-returns-then-not-lit {𝓁} : escape-returns-then-not-lit-goal {𝓁}
+escape-returns-then-not-lit known =
+    let t = known.args.text.now in
+    let dn = drop_next t known.args.pos _ _ known.element-text.is known.next.is in
+    let h = parsed_some t _ _ known.in-Some.field-0 known.hex4-hi.ensures.value known.in-Some.is in
+    let u = rw known.if-not-lit.is at known.lit.ensures.value in
+    rw (dn, known.if-c-ne117.is)
+      (esc_u_unpaired _ _ _ h.0 known.if-hi-lt55296.is known.if-hi-ge56320.is u)
+
+pub escape-returns-else-hex4-2 {𝓁} : escape-returns-else-hex4-2-goal {𝓁}
+escape-returns-else-hex4-2 known =
+    let t = known.args.text.now in
+    let dn = drop_next t known.args.pos _ _ known.element-text.is known.next.is in
+    let h = parsed_some t _ _ known.in-Some.field-0 known.hex4-hi.ensures.value known.in-Some.is in
+    let u = rw known.if-not-lit.is at known.lit.ensures.value in
+    let l = parsed_none t _ _ known.hex4-lo.ensures.value known.in-None-hex4.is in
+    rw (dn, known.if-c-ne117.is)
+      (esc_u_no_low _ _ _ _ h.0 known.if-hi-lt55296.is known.if-hi-ge56320.is u l)
+
+pub escape-returns {𝓁} : escape-returns-goal {𝓁}
+escape-returns known =
+    let t = known.args.text.now in
+    let dn = drop_next t known.args.pos _ _ known.element-text.is known.next.is in
+    let h = parsed_some t _ _ known.in-Some.field-0 known.hex4-hi.ensures.value known.in-Some.is in
+    let u = rw known.if-not-lit.is at known.lit.ensures.value in
+    let l = parsed_some t _ _ known.in-Some-hex4.field-0 known.hex4-lo.ensures.value known.in-Some-hex4.is in
+    elim known.after-if-lo.branch [
+    | inl way ↦ rw way.value-is
+        (rw (dn, known.if-c-ne117.is)
+          (esc_u_pair _ _ _ _ _ _ h.0 known.if-hi-lt55296.is known.if-hi-ge56320.is u l.0
+            way.if-lo.is way.if-lo-lt57344.is), l.1)
+    | inr way ↦ rw way.value-is
+        (rw (dn, known.if-c-ne117.is)
+          (esc_u_bad_low _ _ _ _ _ _ h.0 known.if-hi-lt55296.is known.if-hi-ge56320.is u l.0
+            (elim way.not-then-lo.branch [ inl w ↦ inl w.if-lo.is | inr w ↦ inr w.if-lo-lt57344.is ])))
+    ]

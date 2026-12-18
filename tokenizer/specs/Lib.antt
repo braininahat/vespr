@@ -1,0 +1,60 @@
+-- What the tokenizer's values stand for in the Spec, and the words that its contracts use.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌<◌
+from native.Bool use eqb
+from native.List use get_or, length
+from std.Bool use Bool, cond
+from std.List use List, [], map, ◌∷◌, ◌++◌
+from std.Option use Option, Option-elim, none, some
+from std.Path use ◌≡◌
+from vespr.Tokenizer use Bytes, Merges, Ranked, Vocab, all_some, best_from, concat, is_letter, is_number, is_other, is_space
+from vespr.Tokenizer use Tables as SpecTables
+from Rattle.tokenizer.types use Tables
+
+-- The Spec's tables, from a vocabulary and merges with ids and bytes read as numbers.
+abbrev pub tables_of : Vocab → Merges → SpecTables
+tables_of v m = record { vocab = v; merges = m }
+
+-- What a `Tables` stands for.
+abbrev pub tables : Tables → SpecTables
+tables t = tables_of t.vocab t.merges
+
+-- A character class, by its number: 0 letters, 1 numbers, 2 other, and whitespace above.
+abbrev pub test : ℕ → ℕ → Bool
+test k c = cond (eqb k 0) (is_letter c) (cond (eqb k 1) (is_number c) (cond (eqb k 2) (is_other c) (is_space c)))
+
+-- The pair of lowest rank in a whole word.
+unfoldable pub best : Merges → List Bytes → Option Ranked
+best M [] = none
+best M (a ∷ w) = best_from M a w
+
+-- A pair found in a word, by its rank and the place of its first symbol, as the Spec's ranked pair.
+abbrev pub ranked : List Bytes → Option (ℕ × ℕ) → Option Ranked
+ranked w o = Option-elim o none λ p. some (p.0, get_or w p.1 [], get_or w (suc p.1) [])
+
+-- Such a pair's second symbol is in the word.
+abbrev pub Fits : ℕ → Option (ℕ × ℕ) → Type 0
+Fits n o = (p : ℕ × ℕ) → o ≡ some p → suc p.1 < n
+
+-- An entry of the vocabulary by its place, as its bytes.
+abbrev pub spelled : Vocab → Option ℕ → Option Bytes
+spelled V o = Option-elim o none λ k. some (get_or V k ([], 0)).0
+
+-- Such a place is in the vocabulary.
+abbrev pub Fits1 : ℕ → Option ℕ → Type 0
+Fits1 n o = (k : ℕ) → o ≡ some k → k < n
+
+-- The ids or bytes `xs`, then those of `o`, if it has them.
+abbrev pub after {ℓ} : {A : Type ℓ} → List A → Option (List A) → Option (List A)
+after xs o = Option-elim o none λ ys. some (xs ++ ys)
+
+-- A place `r` among the entries from `j` on, as a place among all.
+abbrev pub shift : ℕ → Option ℕ → Option ℕ
+shift j o = Option-elim o none λ r. some (j + r)
+
+-- What each part stands for, joined, if every part stands for something.
+abbrev pub gather {ℓ κ} : {A : Type ℓ} {B : Type κ} → (A → Option (List B)) → List A → Option (List B)
+gather f ps = Option-elim (all_some (map f ps)) none λ parts. some (concat parts)
+
+-- A byte as a word of one symbol.
+abbrev pub single : ℕ → Bytes
+single b = [ b ]

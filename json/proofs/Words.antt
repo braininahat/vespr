@@ -1,0 +1,161 @@
+-- Single code points, words and hexadecimal digits at a position.
+from RattleGenerated.Prelude use ThisTarget
+mod Words ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.List use drop, get_or, length
+from Rattle.json.crate.needs use
+    at-returns-goal, lit-loop-i-init-goal, lit-returns-then-text-word-goal, lit-loop-i-preserved-goal,
+    lit-returns-goal, lit-returns-clause-inside-goal, hex4-returns-then-len-lt4-goal,
+    hex4-returns-else-hex_digit-goal, hex4-returns-else-hex_digit-2-goal,
+    hex4-returns-else-hex_digit-3-goal, hex4-returns-else-hex_digit-4-goal, hex4-returns-goal
+from Rattle.json.crate.proofs.Text use
+    after_differs, after_done, after_ends, after_step, at_index, drop_end, four_ahead, got, hex4_short
+from RattleGenerated.Prelude use inl, inr
+from native.List use length-drop
+from std.Bool use false, true
+from std.List use [], ◌∷◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from vespr.Json use after, hex4, hex_digit, then
+
+pub at-returns {𝓁} : at-returns-goal {𝓁}
+unfolding after
+at-returns known =
+    let t = known.args.text.now in
+    let p = known.args.pos in
+    let k = known.args.k in
+    elim known.after-if-pos-len.branch [
+    | inl way ↦ rw way.value-is (after_step [ k ] t 0 p k refl (rw way.if-text-k.is at way.element-text.is))
+    | inr way ↦ rw way.value-is (elim way.not-then-pos-len.branch [
+      | inl w ↦ after_ends [ k ] t 0 p omega (omega only (w.if-pos-len.is, known.len.ensures.value))
+      | inr w ↦ after_differs [ k ] t 0 p k w.element-text.value refl w.element-text.is w.if-text-k.is
+      ])
+    ]
+
+pub lit-loop-i-init {𝓁} : lit-loop-i-init-goal {𝓁}
+lit-loop-i-init known =
+    let t = known.args.text.now in
+    let p = known.args.pos in
+    let e : p + 0 ≡ p = omega in
+    (omega, omega, rw e refl)
+
+pub lit-returns-then-text-word {𝓁} : lit-returns-then-text-word-goal {𝓁}
+lit-returns-then-text-word known =
+    let t = known.args.text.now in
+    let w = known.args.word.now in
+    let p = known.args.pos in
+    let i = known.loop-i.i in
+    let inv = known.loop-i.invariant in
+    let inside : i < length w = omega only (known.loop-i-test.is, known.len.ensures.value) in
+    inv.2 ∙ elim known.after-if-pos-len-2.branch [
+    | inl way ↦ after_ends w t i (p + i) inside (omega only (way.if-pos-len.is, known.len-2.ensures.value))
+    | inr way ↦ after_differs w t i (p + i) way.element-word.value way.element-text.value
+        way.element-word.is way.element-text.is way.if-text-word.is
+    ]
+
+pub lit-loop-i-preserved {𝓁} : lit-loop-i-preserved-goal {𝓁}
+lit-loop-i-preserved known =
+    let t = known.args.text.now in
+    let w = known.args.word.now in
+    let p = known.args.pos in
+    let i = known.loop-i.i in
+    let inv = known.loop-i.invariant in
+    let same : known.element-text.value ≡ known.element-word.value = known.if-text-word.is in
+    let step = after_step w t i (p + i) known.element-word.value known.element-word.is
+      (rw same at known.element-text.is) in
+    let e1 : i + 1 ≡ known.i.result = sym known.i.is in
+    let e2 : p + i + 1 ≡ p + known.i.result = omega only known.i.is in
+    (omega only (known.i.is, known.loop-i-test.is, known.len.ensures.value),
+     omega only (known.i.is, known.if-pos-len.is, known.len-2.ensures.value),
+     inv.2 ∙ rw (e1, e2) at step)
+
+pub lit-returns {𝓁} : lit-returns-goal {𝓁}
+lit-returns known =
+    let t = known.args.text.now in
+    let w = known.args.word.now in
+    let p = known.args.pos in
+    let i = known.loop-i.i in
+    let inv = known.loop-i.invariant in
+    let all : i ≡ length w = omega only (inv.0, known.loop-i-test.is, known.len.ensures.value) in
+    inv.2 ∙ after_done w (drop (p + i) t) i (omega only all) ∙ ap (λ j. some (drop (p + j) t)) all
+
+pub lit-returns-clause-inside {𝓁} : lit-returns-clause-inside-goal {𝓁}
+lit-returns-clause-inside known =
+    let inv = known.loop-i.invariant in
+    λ _. omega only (inv.0, inv.1, known.loop-i-test.is, known.len.ensures.value)
+
+pub hex4-returns-then-len-lt4 {𝓁} : hex4-returns-then-len-lt4-goal {𝓁}
+hex4-returns-then-len-lt4 known =
+    let t = known.args.text.now in
+    let p = known.args.pos in
+    hex4_short (drop p t) (omega only (length-drop p t, known.if-len-lt4.is, known.len.ensures.value))
+
+pub hex4-returns-else-hex_digit {𝓁} : hex4-returns-else-hex_digit-goal {𝓁}
+unfolding hex4 std.Option.Option-elim
+hex4-returns-else-hex_digit known =
+    let t = known.args.text.now in
+    let p = known.args.pos in
+    let four = four_ahead t p (omega only (known.if-len-lt4.is, known.len.ensures.value)) in
+    let a = got t p _ known.element-text.is in
+    let da = sym known.hex_digit-a.ensures.value ∙ known.in-None.is in
+    rw (four, a, da) refl
+
+pub hex4-returns-else-hex_digit-2 {𝓁} : hex4-returns-else-hex_digit-2-goal {𝓁}
+unfolding hex4 std.Option.Option-elim
+hex4-returns-else-hex_digit-2 known =
+    let t = known.args.text.now in
+    let p = known.args.pos in
+    let four = four_ahead t p (omega only (known.if-len-lt4.is, known.len.ensures.value)) in
+    let a = got t p _ known.element-text.is in
+    let da = sym known.hex_digit-a.ensures.value ∙ known.in-Some.is in
+    let b = got t (p + 1) _ known.element-text-2.is in
+    let db = sym known.hex_digit-b.ensures.value ∙ known.in-None-hex_digit.is in
+    rw (four, a, da, b, db) refl
+
+pub hex4-returns-else-hex_digit-3 {𝓁} : hex4-returns-else-hex_digit-3-goal {𝓁}
+unfolding hex4 std.Option.Option-elim
+hex4-returns-else-hex_digit-3 known =
+    let t = known.args.text.now in
+    let p = known.args.pos in
+    let four = four_ahead t p (omega only (known.if-len-lt4.is, known.len.ensures.value)) in
+    let a = got t p _ known.element-text.is in
+    let da = sym known.hex_digit-a.ensures.value ∙ known.in-Some.is in
+    let b = got t (p + 1) _ known.element-text-2.is in
+    let db = sym known.hex_digit-b.ensures.value ∙ known.in-Some-hex_digit.is in
+    let c = got t (p + 2) _ known.element-text-3.is in
+    let dc = sym known.hex_digit-c.ensures.value ∙ known.in-None-hex_digit-2.is in
+    rw (four, a, da, b, db, c, dc) refl
+
+pub hex4-returns-else-hex_digit-4 {𝓁} : hex4-returns-else-hex_digit-4-goal {𝓁}
+unfolding hex4 std.Option.Option-elim
+hex4-returns-else-hex_digit-4 known =
+    let t = known.args.text.now in
+    let p = known.args.pos in
+    let four = four_ahead t p (omega only (known.if-len-lt4.is, known.len.ensures.value)) in
+    let a = got t p _ known.element-text.is in
+    let da = sym known.hex_digit-a.ensures.value ∙ known.in-Some.is in
+    let b = got t (p + 1) _ known.element-text-2.is in
+    let db = sym known.hex_digit-b.ensures.value ∙ known.in-Some-hex_digit.is in
+    let c = got t (p + 2) _ known.element-text-3.is in
+    let dc = sym known.hex_digit-c.ensures.value ∙ known.in-Some-hex_digit-2.is in
+    let d = got t (p + 3) _ known.element-text-4.is in
+    let dd = sym known.hex_digit-d.ensures.value ∙ known.in-None-hex_digit-3.is in
+    rw (four, a, da, b, db, c, dc, d, dd) refl
+
+pub hex4-returns {𝓁} : hex4-returns-goal {𝓁}
+unfolding hex4 std.Option.Option-elim
+hex4-returns known =
+    let t = known.args.text.now in
+    let p = known.args.pos in
+    let four = four_ahead t p (omega only (known.if-len-lt4.is, known.len.ensures.value)) in
+    let a = got t p _ known.element-text.is in
+    let da = sym known.hex_digit-a.ensures.value ∙ known.in-Some.is in
+    let b = got t (p + 1) _ known.element-text-2.is in
+    let db = sym known.hex_digit-b.ensures.value ∙ known.in-Some-hex_digit.is in
+    let c = got t (p + 2) _ known.element-text-3.is in
+    let dc = sym known.hex_digit-c.ensures.value ∙ known.in-Some-hex_digit-2.is in
+    let d = got t (p + 3) _ known.element-text-4.is in
+    let dd = sym known.hex_digit-d.ensures.value ∙ known.in-Some-hex_digit-3.is in
+    (rw (four, a, da, b, db, c, dc, d, dd) refl,
+     omega only (known.if-len-lt4.is, known.len.ensures.value))

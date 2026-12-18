@@ -1,0 +1,70 @@
+from RattleGenerated.Prelude use ThisTarget, inl, inr
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub mod Loop
+pub mod Tanh
+pub mod Consts
+pub mod Arg
+pub mod Combine
+pub mod Library
+pub mod One
+
+from Rattle.gelu.crate.needs use
+    gelu-loop-j-init-goal, gelu-gelu_one-y-requires-goal, gelu-loop-j-preserved-goal,
+    gelu-returns-clause-near-goal, gelu_one-returns-goal
+from Rattle.gelu.crate.proofs.Loop use entry_finite, upto_all, upto_next
+from Rattle.gelu.specs use NearGeluAll, NearGeluOne, NearGeluUpto
+from Rattle.gelu.crate.proofs.One use one_big, one_main, one_small
+from native.List use length
+from std.Path use subst, sym, ◌∙◌, ◌≡◌
+from Prim.Native.Nat use ◌<◌, ◌≤◌
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub gelu-loop-j-init {𝓁} : gelu-loop-j-init-goal {𝓁}
+gelu-loop-j-init known =
+    let lx = known.len-n.ensures.value in
+    (omega, lx ∙ sym known.requires.unnamed-1, lx, λ k h. absurd omega)
+
+pub gelu-gelu_one-y-requires {𝓁} : gelu-gelu_one-y-requires-goal {𝓁}
+gelu-gelu_one-y-requires known =
+    let inv = known.loop-j.invariant in
+    let lt = subst (λ L. known.loop-j.j < L) inv.2 known.loop-j-test.is in
+    entry_finite known.args.x.now known.loop-j.j known.element-x.value known.requires.fits.0 lt known.element-x.is
+
+pub gelu-loop-j-preserved {𝓁} : gelu-loop-j-preserved-goal {𝓁}
+gelu-loop-j-preserved known =
+    let inv = known.loop-j.invariant in
+    let test = known.loop-j-test.is in
+    let jj = known.j.is in
+    let ltx = subst (λ L. known.loop-j.j < L) inv.2 test in
+    let lty = subst (λ L. known.loop-j.j < L) (inv.1 ∙ sym known.loop-j.y-keeps_length) test in
+    let step : known.j.result ≤ known.len-n.result = omega in
+    (step, inv.1, inv.2,
+      upto_next known.args.x.now known.loop-j.j known.element-x.value known.loop-j.y known.gelu_one-y.result
+        known.j.result jj ltx known.element-x.is lty inv.3 known.gelu_one-y.ensures.value)
+
+pub gelu-returns-clause-near {𝓁} : gelu-returns-clause-near-goal {𝓁}
+gelu-returns-clause-near known =
+    let inv = known.loop-j.invariant in
+    let low = inv.0 in
+    let high = known.loop-j-test.is in
+    let all : known.loop-j.j ≡ known.len-n.result = omega in
+    let ny = inv.1 ∙ sym known.loop-j.y-keeps_length in
+    let done = subst (λ q. NearGeluUpto known.args.x.now q known.loop-j.y) all inv.3 in
+    subst (λ q. NearGeluAll known.args.x.now q) (sym known.end-y)
+      (upto_all known.args.x.now known.loop-j.y known.len-n.result inv.2 ny done)
+
+pub gelu_one-returns {𝓁} : gelu_one-returns-goal {𝓁}
+gelu_one-returns known =
+    let fv = known.requires in
+    let v = known.args.v in
+    elim known.if-v-gt.branch
+      [ inl way ↦ one_big v known.if-v-gt.value fv way.if-v-gt.is way.value-is
+      | inr way ↦
+          elim way.if-v-lt.branch
+            [ inl low ↦ one_small v known.if-v-gt.value fv low.if-v-lt.is (way.value-is ∙ low.value-is)
+            | inr mid ↦
+                subst (λ w. NearGeluOne v w) (sym (way.value-is ∙ mid.value-is))
+                  (one_main v mid.q.result mid.r.result mid.mul_add-s.result mid.a.result mid.h.result
+                    mid.tanh.result mid.mul_add.result fv way.if-v-gt.is mid.if-v-lt.is mid.q.is mid.r.is
+                    mid.mul_add-s.ensures.number mid.a.is mid.h.is mid.tanh.ensures.near
+                    mid.mul_add.ensures.number) ] ]

@@ -1,0 +1,606 @@
+//! JSON text (RFC 8259) and UTF-8, read as the Spec's vespr.Json and vespr.Tokenizer say.
+
+#![targets("x86_64-linux")]
+
+use core::marker::Model;
+
+ghost { use vespr.Json as spec };
+ghost { use vespr.Tokenizer as tokenizer };
+
+/// A JSON value. Numbers keep the text they were written with; strings and keys are code points.
+#[derive(Drop)]
+#[total]
+pub enum Json {
+    Null,
+    Boolean(bool),
+    Number(Vec<u32>),
+    String(Vec<u32>),
+    Array(Vec<Json>),
+    Object(Vec<(Vec<u32>, Json)>),
+}
+
+impl Model for Json {
+    ghost Value = { spec.Json };
+    ghost Null = { spec.null };
+    ghost Boolean = { λ b. spec.boolean b };
+    ghost Number = { λ t. spec.number t };
+    ghost String = { λ t. spec.string t };
+    ghost Array = { λ vs. spec.array (specs.values vs) };
+    ghost Object = { λ ms. spec.object (specs.members ms) };
+}
+
+/// Space, tab, line feed or carriage return.
+#[total]
+pub fn is_ws(c: u32) -> bool
+    ensures { result ≡ spec.is_ws c }
+{
+    c == 32 || c == 9 || c == 10 || c == 13
+}
+
+/// Skips whitespace.
+#[total]
+pub fn skip_ws(text: &[u32], pos: usize) -> usize
+    requires { pos ≤ length text.now }
+    ensures { pos ≤ result × result ≤ length text.now }
+    ensures skips { drop result text.now ≡ spec.skip_ws (drop pos text.now) }
+{
+    let mut p = pos;
+    while p < text.len() {
+        if is_ws(text[p]) {
+            p += 1;
+        } else {
+            return p;
+        }
+    }
+    p
+}
+
+/// Whether the code point at pos is k.
+#[total]
+pub fn at(text: &[u32], pos: usize, k: u32) -> bool
+    requires { pos ≤ length text.now }
+    ensures { spec.after [ k ] (drop pos text.now) ≡ cond result (Some (drop (pos + 1) text.now)) None }
+    ensures inside { result ≡ true → pos < length text.now }
+{
+    pos < text.len() && text[pos] == k
+}
+
+/// Whether the text at pos starts with word.
+#[total]
+pub fn lit(text: &[u32], pos: usize, word: &[u32]) -> bool
+    requires { pos ≤ length text.now }
+    ensures {
+        spec.after word.now (drop pos text.now)
+          ≡ cond result (Some (drop (pos + length word.now) text.now)) None
+    }
+    ensures inside { result ≡ true → pos + length word.now ≤ length text.now }
+{
+    let mut i = 0;
+    while i < word.len() {
+        if pos + i >= text.len() || text[pos + i] != word[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// The value of a hexadecimal digit.
+#[total]
+pub fn hex_digit(c: u32) -> Option<u32>
+    ensures { result ≡ spec.hex_digit c }
+{
+    if 48 <= c && c <= 57 {
+        Some(c - 48)
+    } else if 97 <= c && c <= 102 {
+        Some(c - 87)
+    } else if 65 <= c && c <= 70 {
+        Some(c - 55)
+    } else {
+        None
+    }
+}
+
+/// Four hexadecimal digits at pos, as one number.
+#[total]
+pub fn hex4(text: &[u32], pos: usize) -> Option<(u32, usize)>
+    requires { pos ≤ length text.now }
+    ensures { specs.Parsed text.now (spec.hex4 (drop pos text.now)) result }
+{
+    if text.len() - pos < 4 {
+        return None;
+    }
+    let Some(a) = hex_digit(text[pos]) else { return None };
+    let Some(b) = hex_digit(text[pos + 1]) else { return None };
+    let Some(c) = hex_digit(text[pos + 2]) else { return None };
+    let Some(d) = hex_digit(text[pos + 3]) else { return None };
+    Some((((a * 16 + b) * 16 + c) * 16 + d, pos + 4))
+}
+
+/// The code point of an escape, the backslash already read: pos is just after it.
+#[total]
+pub fn escape(text: &[u32], pos: usize) -> Option<(u32, usize)>
+    requires { pos ≤ length text.now }
+    ensures { specs.Parsed text.now (spec.escape (drop pos text.now)) result }
+{
+    if pos >= text.len() {
+        return None;
+    }
+    let c = text[pos];
+    let next = pos + 1;
+    if c == 34 {
+        return Some((34, next));
+    }
+    if c == 92 {
+        return Some((92, next));
+    }
+    if c == 47 {
+        return Some((47, next));
+    }
+    if c == 98 {
+        return Some((8, next));
+    }
+    if c == 102 {
+        return Some((12, next));
+    }
+    if c == 110 {
+        return Some((10, next));
+    }
+    if c == 114 {
+        return Some((13, next));
+    }
+    if c == 116 {
+        return Some((9, next));
+    }
+    if c != 117 {
+        return None;
+    }
+    let Some((hi, q)) = hex4(text, next) else { return None };
+    if hi < 55296 || hi >= 57344 {
+        return Some((hi, q));
+    }
+    if hi >= 56320 {
+        return None;
+    }
+    if !lit(text, q, &[92, 117]) {
+        return None;
+    }
+    let Some((lo, r)) = hex4(text, q + 2) else { return None };
+    if 56320 <= lo && lo < 57344 {
+        Some((65536 + (hi - 55296) * 1024 + (lo - 56320), r))
+    } else {
+        None
+    }
+}
+
+/// The code points of a string up to its closing quote, and the position after that quote;
+/// pos is just after the opening quote. As the Spec, it reads at most fuel code points.
+#[total]
+pub fn chars(text: &[u32], pos: usize, fuel: usize) -> Option<(Vec<u32>, usize)>
+    requires { pos ≤ length text.now }
+    ensures { specs.Parsed text.now (spec.chars fuel (drop pos text.now)) result }
+{
+    let mut out: Vec<u32> = Vec::new();
+    let mut p = pos;
+    let mut g = fuel;
+    while g > 0 && p < text.len() {
+        let c = text[p];
+        if c == 34 {
+            return Some((out, p + 1));
+        }
+        if c == 92 {
+            let Some((e, q)) = escape(text, p + 1) else { return None };
+            out.push(e);
+            p = q;
+        } else if c < 32 {
+            return None;
+        } else {
+            out.push(c);
+            p += 1;
+        }
+        g -= 1;
+    }
+    None
+}
+
+/// How many digits 0-9 start the text at pos.
+#[total]
+pub fn digits(text: &[u32], pos: usize) -> usize
+    requires { pos ≤ length text.now }
+    ensures { result ≡ tokenizer.run (λ c. spec.is_digit c) (drop pos text.now) }
+    ensures fits { pos + result ≤ length text.now }
+{
+    let mut p = pos;
+    while p < text.len() && 48 <= text[p] && text[p] <= 57 {
+        p += 1;
+    }
+    p - pos
+}
+
+/// The code points from start up to end.
+#[total]
+pub fn copy(text: &[u32], start: usize, end: usize) -> Vec<u32>
+    requires { start ≤ end × end ≤ length text.now }
+    ensures { result ≡ take (end - start) (drop start text.now) }
+{
+    let mut out: Vec<u32> = Vec::new();
+    let mut i = start;
+    while i < end {
+        out.push(text[i]);
+        i += 1;
+    }
+    out
+}
+
+/// The length of a number's integer part at pos: 0, or digits; 0 if there is none.
+#[total]
+pub fn int_length(text: &[u32], pos: usize) -> usize
+    requires { pos ≤ length text.now }
+    ensures { result ≡ spec.int_length (drop pos text.now) }
+    ensures fits { pos + result ≤ length text.now }
+{
+    if at(text, pos, 48) { 1 } else { digits(text, pos) }
+}
+
+/// The length of a fraction at pos: a point and digits, or nothing.
+#[total]
+pub fn frac_length(text: &[u32], pos: usize) -> usize
+    requires { pos ≤ length text.now }
+    ensures { result ≡ spec.frac_length (drop pos text.now) }
+    ensures fits { pos + result ≤ length text.now }
+{
+    if at(text, pos, 46) {
+        let k = digits(text, pos + 1);
+        if k == 0 { 0 } else { k + 1 }
+    } else {
+        0
+    }
+}
+
+/// The length of a sign at pos: 1 for + or -, else 0.
+#[total]
+pub fn sign_length(text: &[u32], pos: usize) -> usize
+    requires { pos ≤ length text.now }
+    ensures { result ≡ spec.sign_length (drop pos text.now) }
+    ensures fits { pos + result ≤ length text.now }
+{
+    if at(text, pos, 43) || at(text, pos, 45) { 1 } else { 0 }
+}
+
+/// The length of an exponent at pos: e or E, a sign and digits, or nothing.
+#[total]
+pub fn exp_length(text: &[u32], pos: usize) -> usize
+    requires { pos ≤ length text.now }
+    ensures { result ≡ spec.exp_length (drop pos text.now) }
+    ensures fits { pos + result ≤ length text.now }
+{
+    if at(text, pos, 101) || at(text, pos, 69) {
+        let rest = pos + 1;
+        let s = sign_length(text, rest);
+        let d = digits(text, rest + s);
+        if d == 0 { 0 } else { 1 + s + d }
+    } else {
+        0
+    }
+}
+
+/// The number at pos, as the text it is written with, and the position after it.
+#[total]
+pub fn number(text: &[u32], pos: usize) -> Option<(Vec<u32>, usize)>
+    requires { pos ≤ length text.now }
+    ensures { specs.Parsed text.now (spec.number_at (drop pos text.now)) result }
+{
+    let minus = if at(text, pos, 45) { 1 } else { 0 };
+    let p1 = pos + minus;
+    let i = int_length(text, p1);
+    if i == 0 {
+        return None;
+    }
+    let p2 = p1 + i;
+    let f = frac_length(text, p2);
+    let p3 = p2 + f;
+    let e = exp_length(text, p3);
+    let end = p3 + e;
+    Some((copy(text, pos, end), end))
+}
+
+/// A JSON value at pos, with the space around it, and the position after that space.
+/// As the Spec's `value`, it makes at most fuel nested calls.
+#[total]
+pub fn value(text: &[u32], pos: usize, fuel: u128) -> Option<(Json, usize)>
+    requires { pos ≤ length text.now }
+    ensures { specs.Parsed text.now (spec.value fuel (drop pos text.now)) result }
+{
+    if fuel == 0 {
+        return None;
+    }
+    let f = fuel - 1;
+    let t = skip_ws(text, pos);
+    if lit(text, t, &[110, 117, 108, 108]) {
+        return Some((Json::Null, skip_ws(text, t + 4)));
+    }
+    if lit(text, t, &[116, 114, 117, 101]) {
+        return Some((Json::Boolean(true), skip_ws(text, t + 4)));
+    }
+    if lit(text, t, &[102, 97, 108, 115, 101]) {
+        return Some((Json::Boolean(false), skip_ws(text, t + 5)));
+    }
+    if at(text, t, 34) {
+        let Some((s, q)) = chars(text, t + 1, text.len() - (t + 1)) else { return None };
+        return Some((Json::String(s), skip_ws(text, q)));
+    }
+    if at(text, t, 91) {
+        return array(text, skip_ws(text, t + 1), f);
+    }
+    if at(text, t, 123) {
+        return object(text, skip_ws(text, t + 1), f);
+    }
+    let Some((n, q)) = number(text, t) else { return None };
+    Some((Json::Number(n), skip_ws(text, q)))
+}
+
+/// An array after its `[` and the space after it: its values, its `]`, the space after that.
+#[total]
+pub fn array(text: &[u32], pos: usize, fuel: u128) -> Option<(Json, usize)>
+    requires { pos ≤ length text.now }
+    ensures { specs.Parsed text.now (specs.as_array (spec.elements_open fuel (drop pos text.now))) result }
+{
+    if fuel == 0 {
+        return None;
+    }
+    if at(text, pos, 93) {
+        return Some((Json::Array(Vec::new()), skip_ws(text, pos + 1)));
+    }
+    let mut items: Vec<Json> = Vec::new();
+    let mut p = pos;
+    let mut g = fuel - 1;
+    while g > 0 {
+        let Some((v, q)) = value(text, p, g - 1) else { return None };
+        items.push(v);
+        if at(text, q, 93) {
+            return Some((Json::Array(items), skip_ws(text, q + 1)));
+        }
+        if !at(text, q, 44) {
+            return None;
+        }
+        p = q + 1;
+        g -= 1;
+    }
+    None
+}
+
+/// An object after its `{` and the space after it: its members, its `}`, the space after that.
+#[total]
+pub fn object(text: &[u32], pos: usize, fuel: u128) -> Option<(Json, usize)>
+    requires { pos ≤ length text.now }
+    ensures { specs.Parsed text.now (specs.as_object (spec.members_open fuel (drop pos text.now))) result }
+{
+    if fuel == 0 {
+        return None;
+    }
+    if at(text, pos, 125) {
+        return Some((Json::Object(Vec::new()), skip_ws(text, pos + 1)));
+    }
+    let mut items: Vec<(Vec<u32>, Json)> = Vec::new();
+    let mut p = pos;
+    let mut g = fuel - 1;
+    while g > 0 {
+        if !at(text, p, 34) {
+            return None;
+        }
+        let Some((key, k)) = chars(text, p + 1, text.len() - (p + 1)) else { return None };
+        let c = skip_ws(text, k);
+        if !at(text, c, 58) {
+            return None;
+        }
+        let Some((v, q)) = value(text, c + 1, g - 1) else { return None };
+        items.push((key, v));
+        if at(text, q, 125) {
+            return Some((Json::Object(items), skip_ws(text, q + 1)));
+        }
+        if !at(text, q, 44) {
+            return None;
+        }
+        p = skip_ws(text, q + 1);
+        g -= 1;
+    }
+    None
+}
+
+/// A whole JSON text: one value, with only space around it.
+#[total]
+pub fn parse(text: &[u32]) -> Option<Json>
+    ensures { result ≡ spec.parse text.now }
+{
+    let n = text.len();
+    let fuel: u128 = 3 * (n as u128 + 1);
+    let Some((v, q)) = value(text, 0, fuel) else { return None };
+    if q == n { Some(v) } else { None }
+}
+
+/// Whether two keys are the same code points.
+#[total]
+pub fn same(a: &[u32], b: &[u32]) -> bool
+    ensures { result ≡ specs.same_key a.now b.now }
+{
+    let mut i = 0;
+    while i < a.len() && i < b.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    a.len() == b.len()
+}
+
+/// The value of an object's first member with this key, as the Spec's field finds it.
+#[total]
+pub fn field<'a>(members: &'a [(Vec<u32>, Json)], key: &[u32]) -> Option<&'a Json>
+    ensures { specs.seen (λ r. r.now) result ≡ spec.field (specs.members members.now) key.now }
+{
+    let mut i = 0;
+    while i < members.len() {
+        if same(&members[i].0, key) {
+            return Some(&members[i].1);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// An object's members, in order; none if the value is no object.
+#[total]
+pub fn as_object(j: &Json) -> Option<&[(Vec<u32>, Json)]>
+    ensures { specs.seen (λ r. specs.members r.now) result ≡ specs.object_of j.now }
+{
+    match j {
+        Json::Object(ms) => Some(ms.as_slice()),
+        _ => None,
+    }
+}
+
+/// An array's values, in order; none if the value is no array.
+#[total]
+pub fn as_array(j: &Json) -> Option<&[Json]>
+    ensures { specs.seen (λ r. specs.values r.now) result ≡ specs.array_of j.now }
+{
+    match j {
+        Json::Array(vs) => Some(vs.as_slice()),
+        _ => None,
+    }
+}
+
+/// The natural number that j writes, if j is a number written with digits only and it is below bound.
+#[total]
+pub fn as_nat_below(j: &Json, bound: u64) -> Option<u64>
+    ensures { result ≡ specs.below bound (spec.as_nat j.now) }
+{
+    let Json::Number(t) = j else { return None };
+    let n = t.len();
+    if n == 0 || bound == 0 {
+        return None;
+    }
+    if t[0] == 48 {
+        if n == 1 { return Some(0); } else { return None; }
+    }
+    let b = bound as u128;
+    let mut acc: u128 = 0;
+    let mut i = 0;
+    while i < n {
+        let c = t[i];
+        if c < 48 || c > 57 {
+            return None;
+        }
+        let next = acc * 10 + (c - 48) as u128;
+        if next >= b {
+            return None;
+        }
+        acc = next;
+        i += 1;
+    }
+    Some(acc as u64)
+}
+
+/// A byte that continues a character: 128 to 191.
+#[total]
+pub fn cont(b: u32) -> bool
+    ensures { result ≡ specs.cont b }
+{
+    128 <= b && b <= 191
+}
+
+/// Whether b1 may follow the first byte b0 of a character of three or four bytes.
+#[total]
+pub fn second(b0: u32, b1: u32) -> bool
+    ensures { result ≡ specs.second b0 b1 }
+{
+    let lo: u32 = if b0 == 224 { 160 } else if b0 == 240 { 144 } else { 128 };
+    let hi: u32 = if b0 == 237 { 159 } else if b0 == 244 { 143 } else { 191 };
+    lo <= b1 && b1 <= hi
+}
+
+/// Whether b1 b2 may follow b0 in a character of three bytes.
+#[total]
+pub fn three_ok(b0: u32, b1: u32, b2: u32) -> bool
+    ensures { result ≡ (specs.second b0 b1 && specs.cont b2) }
+{
+    if second(b0, b1) { cont(b2) } else { false }
+}
+
+/// Whether b1 b2 b3 may follow b0 in a character of four bytes.
+#[total]
+pub fn four_ok(b0: u32, b1: u32, b2: u32, b3: u32) -> bool
+    ensures { result ≡ (specs.second b0 b1 && specs.cont b2 && specs.cont b3) }
+{
+    if second(b0, b1) {
+        if cont(b2) { cont(b3) } else { false }
+    } else {
+        false
+    }
+}
+
+/// One character's UTF-8 bytes at p: the character and where its bytes end.
+#[total]
+pub fn decode_at(bytes: &[u8], p: usize) -> Option<(u32, usize)>
+    requires { p < length bytes.now }
+    ensures { specs.Decodes bytes.now p result }
+{
+    let n = bytes.len();
+    let b0 = bytes[p] as u32;
+    if b0 < 128 {
+        return Some((b0, p + 1));
+    }
+    if b0 < 194 {
+        return None;
+    }
+    if b0 > 244 {
+        return None;
+    }
+    if b0 < 224 {
+        if n - p < 2 {
+            return None;
+        }
+        let b1 = bytes[p + 1] as u32;
+        if !cont(b1) {
+            return None;
+        }
+        return Some(((b0 - 192) * 64 + (b1 - 128), p + 2));
+    }
+    if b0 < 240 {
+        if n - p < 3 {
+            return None;
+        }
+        let b1 = bytes[p + 1] as u32;
+        let b2 = bytes[p + 2] as u32;
+        if !three_ok(b0, b1, b2) {
+            return None;
+        }
+        return Some(((b0 - 224) * 4096 + (b1 - 128) * 64 + (b2 - 128), p + 3));
+    }
+    if n - p < 4 {
+        return None;
+    }
+    let b1 = bytes[p + 1] as u32;
+    let b2 = bytes[p + 2] as u32;
+    let b3 = bytes[p + 3] as u32;
+    if !four_ok(b0, b1, b2, b3) {
+        return None;
+    }
+    Some(((b0 - 240) * 262144 + (b1 - 128) * 4096 + (b2 - 128) * 64 + (b3 - 128), p + 4))
+}
+
+/// Decodes UTF-8 bytes to code points: none if the bytes are not the UTF-8 text of any.
+#[total]
+pub fn utf8(bytes: &[u8]) -> Option<Vec<u32>>
+    ensures { specs.Decoded bytes.now result }
+{
+    let n = bytes.len();
+    let mut out: Vec<u32> = Vec::new();
+    let mut p = 0;
+    while p < n {
+        let Some((c, q)) = decode_at(bytes, p) else { return None };
+        out.push(c);
+        p = q;
+    }
+    Some(out)
+}

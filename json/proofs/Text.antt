@@ -1,0 +1,94 @@
+-- Facts about reading a text from a position: what `drop` leaves, and the Spec's first steps.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.List use drop, get_elem?, get_or, length, drop-eq-get_or-cons, drop_of_length-le, get_elem?-eq-get_or
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from vespr.Json use after, hex4, hex_digit, is_ws, skip_ws, then
+
+-- What is left after p, when the code point at p is c.
+pub drop_at : (t : List ℕ) (p c : ℕ) → get_elem? t p ≡ some c → drop p t ≡ c ∷ drop (p + 1) t
+drop_at [] p c e = absurd (cc only e)
+drop_at (x ∷ xs) zero c e = let s : x ≡ c = cc only e in λ k. s k ∷ xs
+drop_at (x ∷ xs) (suc p) c e =
+    let next : suc p + 1 ≡ suc (p + 1) = omega in
+    rw next (drop_at xs p c e)
+
+pub drop_in : (t : List ℕ) (p : ℕ) → p < length t → drop p t ≡ get_or t p 0 ∷ drop (p + 1) t
+drop_in t p h = drop_at t p (get_or t p 0) (get_elem?-eq-get_or t 0 h)
+
+pub drop_end : (t : List ℕ) (p : ℕ) → length t ≤ p → drop p t ≡ []
+drop_end t p h = drop_of_length-le t h
+
+pub in_range : (t : List ℕ) (p c : ℕ) → get_elem? t p ≡ some c → p < length t
+in_range [] p c e = absurd (cc only e)
+in_range (x ∷ xs) zero c e = omega
+in_range (x ∷ xs) (suc p) c e = let h = in_range xs p c e in omega
+
+pub got : (t : List ℕ) (p c : ℕ) → get_elem? t p ≡ some c → get_or t p 0 ≡ c
+got t p c e =
+    let h : p < length t = in_range t p c e in
+    let both : some (get_or t p 0) ≡ some c = sym (get_elem?-eq-get_or t 0 h) ∙ e in
+    cc only both
+
+-- The same, with the next position named.
+pub drop_next : (t : List ℕ) (p c n : ℕ) → get_elem? t p ≡ some c → n ≡ p + 1 → drop p t ≡ c ∷ drop n t
+drop_next t p c n e h = rw h (drop_at t p c e)
+
+pub at_index : (t : List ℕ) (p q : ℕ) → p ≡ q → drop p t ≡ drop q t
+at_index t p q e = ap (λ r. drop r t) e
+
+-- Whitespace
+
+pub skip_ws_more : (t : List ℕ) (p c : ℕ) → get_elem? t p ≡ some c → is_ws c ≡ true
+    → skip_ws (drop p t) ≡ skip_ws (drop (p + 1) t)
+unfolding skip_ws
+skip_ws_more t p c e w = rw (drop_at t p c e) (rw w refl)
+
+pub skip_ws_stop : (t : List ℕ) (p c : ℕ) → get_elem? t p ≡ some c → is_ws c ≡ false
+    → skip_ws (drop p t) ≡ drop p t
+unfolding skip_ws
+skip_ws_stop t p c e w = rw (drop_at t p c e) (rw w refl)
+
+-- A word at the start of the text: one code point at a time.
+
+pub after_step : (w t : List ℕ) (i q c : ℕ) → get_elem? w i ≡ some c → get_elem? t q ≡ some c
+    → after (drop i w) (drop q t) ≡ after (drop (i + 1) w) (drop (q + 1) t)
+unfolding after
+after_step w t i q c ew et = rw (drop_at w i c ew, drop_at t q c et) grind_qf
+
+pub after_differs : (w t : List ℕ) (i q x c : ℕ) → get_elem? w i ≡ some x → get_elem? t q ≡ some c
+    → ¬ (c ≡ x) → after (drop i w) (drop q t) ≡ none
+unfolding after
+after_differs w t i q x c ew et ne = rw (drop_at w i x ew, drop_at t q c et) grind_qf
+
+pub after_ends : (w t : List ℕ) (i q : ℕ) → i < length w → length t ≤ q → after (drop i w) (drop q t) ≡ none
+unfolding after
+after_ends w t i q hw ht = rw (drop_in w i hw, drop_end t q ht) refl
+
+pub after_done : (w s : List ℕ) (i : ℕ) → length w ≤ i → after (drop i w) s ≡ some s
+unfolding after
+after_done w s i h = rw (drop_end w i h) refl
+
+-- Four hexadecimal digits
+
+pub four_ahead : (t : List ℕ) (p : ℕ) → 4 ≤ length t - p
+    → drop p t ≡ get_or t p 0 ∷ get_or t (p + 1) 0 ∷ get_or t (p + 2) 0 ∷ get_or t (p + 3) 0 ∷ drop (p + 4) t
+four_ahead t p h =
+    let e0 = drop_in t p omega in
+    let e1 = drop_in t (p + 1) omega in
+    let e2 = drop_in t (p + 2) omega in
+    let e3 = drop_in t (p + 3) omega in
+    let s1 : p + 1 + 1 ≡ p + 2 = omega in
+    let s2 : p + 2 + 1 ≡ p + 3 = omega in
+    let s3 : p + 3 + 1 ≡ p + 4 = omega in
+    rw (e0, e1, s1, e2, s2, e3, s3) refl
+
+pub hex4_short : (s : List ℕ) → length s < 4 → hex4 s ≡ none
+unfolding hex4
+hex4_short [] h = refl
+hex4_short (a ∷ []) h = refl
+hex4_short (a ∷ b ∷ []) h = refl
+hex4_short (a ∷ b ∷ c ∷ []) h = refl
+hex4_short (a ∷ b ∷ c ∷ d ∷ r) h = absurd omega

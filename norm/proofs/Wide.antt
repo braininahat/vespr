@@ -1,0 +1,39 @@
+-- Rounding in f32 up to 2¹²⁷: a sum of squares of entries up to 2⁵³ is that large.
+
+from Rattle.lemmas.specs.Prelude use
+    Float, abs-≤, atom, binary32, follows, linear, of_≡, prec, rat, whole, ℝ, ℝ_field, 𝟘, ◌&◌,
+    ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌≤±◌, ◌≤◌, ◌✕◌, canonicalize, fin, nan, refl, subst, sym, ◌≡◌
+from Prim.Native.Nat use ◌^◌ as ◌^ℕ◌
+from Rattle.lemmas.specs.Floats use Rounds, rat-neg, rat_inward, tiny
+from Rattle.lemmas.specs.Reals use bit
+from Rattle.kernels.specs use IsFinite, real
+from RattleIeee.Float use inf
+from RattleFloats.Proofs.Real use rat_mono, rat_reflects
+from RattleFloats.Proofs.Rounding use fl_error
+from RattleFloats.Value use largest, underflow_error
+
+wide : (whole {R = ℝ} (2 ^ℕ 127) ≤ rat (largest binary32))
+    × (rat (underflow_error binary32) ≤ bit (prec binary32) * tiny / 8)
+    × (𝟘 ≤ bit (prec binary32))
+unfolding follows
+wide = linear tt (reify atom)
+
+-- Like rounding_error, for sizes up to 2¹²⁷.
+pub rounding_wide : {a : Float} {x : ℝ}
+    → Rounds binary32 a x
+    → (size : ℝ) → (x ≤± size) × (size ≤ whole {R = ℝ} (2 ^ℕ 127))
+    → IsFinite a × (real a - x ≤± bit (prec binary32) * (size + tiny / 8))
+rounding_wide {a} step size small =
+    let fits : rat {R = ℝ} step.0 ≤± rat (largest binary32) =
+      unfold follows in linear (small & of_≡ step.2 & wide) (reify atom) in
+    let (finite, value) = step.1 (rat_reflects _ _ (rw rat-neg fits.0), rat_reflects _ _ fits.1) in
+    let (above, below) = fl_error binary32 step.0 in
+    let error = simp (rat_inward, ← value, step.2) at (rat_mono _ _ above & rat_mono _ _ below) in
+    (finite,
+      unfold follows in linear (error & wide & wide.2 ✕ abs-≤ _ _ small.0) (reify atom))
+
+-- A float that canonicalizes to a finite one is that one.
+pub canon_finite : (r v : Float) → canonicalize r ≡ v → IsFinite v → r ≡ v
+canon_finite (fin s m e) v h f = h
+canon_finite (inf s) v h f = absurd (subst IsFinite (sym h) f)
+canon_finite (nan s m p) v h f = absurd (subst IsFinite (sym h) f)

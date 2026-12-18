@@ -1,0 +1,80 @@
+-- An array's values, or an object's members, read so far, then the Spec's rest.
+from Prim.Native.Nat use ℕ
+from Rattle.json.specs use members, values
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from vespr.Json use Json, Members, Values, member_then, no_members, no_values, then, value_then
+
+abbrev pub prepend : List Json → Values → Values
+prepend [] vs = vs
+prepend (x ∷ xs) vs = value_then x (prepend xs vs)
+
+abbrev pub values_after : List Json → Option (Values × List ℕ) → Option (Values × List ℕ)
+values_after items o = then o (λ r. some (prepend items r.0, r.1))
+
+pub prepend_snoc : (xs : List Json) (v : Json) (vs : Values) → prepend (xs ++ [ v ]) vs ≡ prepend xs (value_then v vs)
+prepend_snoc [] v vs = refl
+prepend_snoc (x ∷ xs) v vs = ap (value_then x) (prepend_snoc xs v vs)
+
+pub values_prepend : (xs : List Json) → values xs ≡ prepend xs no_values
+values_prepend [] = refl
+values_prepend (x ∷ xs) = ap (value_then x) (values_prepend xs)
+
+pub values_after_nil : (o : Option (Values × List ℕ)) → values_after [] o ≡ o
+unfolding std.Option.Option-elim
+values_after_nil none = refl
+values_after_nil (some r) = refl
+
+pub values_after_none : (items : List Json) → values_after items none ≡ none
+unfolding std.Option.Option-elim
+values_after_none items = refl
+
+pub values_after_more : (items : List Json) (v : Json) (o : Option (Values × List ℕ))
+    → values_after items (then o (λ r. some (value_then v r.0, r.1))) ≡ values_after (items ++ [ v ]) o
+unfolding std.Option.Option-elim
+values_after_more items v none = refl
+values_after_more items v (some r) = ap (λ x. some (x, r.1)) (sym (prepend_snoc items v r.0))
+
+pub values_after_last : (items : List Json) (v : Json) (r : List ℕ)
+    → values_after items (some (value_then v no_values, r)) ≡ some (values (items ++ [ v ]), r)
+unfolding std.Option.Option-elim
+values_after_last items v r =
+    ap (λ x. some (x, r)) (sym (prepend_snoc items v no_values) ∙ sym (values_prepend (items ++ [ v ])))
+
+abbrev pub prepend_members : List (List ℕ × Json) → Members → Members
+prepend_members [] ms = ms
+prepend_members (x ∷ xs) ms = member_then x.0 x.1 (prepend_members xs ms)
+
+abbrev pub members_after : List (List ℕ × Json) → Option (Members × List ℕ) → Option (Members × List ℕ)
+members_after items o = then o (λ r. some (prepend_members items r.0, r.1))
+
+pub prepend_members_snoc : (xs : List (List ℕ × Json)) (k : List ℕ) (v : Json) (ms : Members)
+    → prepend_members (xs ++ [ (k, v) ]) ms ≡ prepend_members xs (member_then k v ms)
+prepend_members_snoc [] k v ms = refl
+prepend_members_snoc (x ∷ xs) k v ms = ap (member_then x.0 x.1) (prepend_members_snoc xs k v ms)
+
+pub members_prepend : (xs : List (List ℕ × Json)) → members xs ≡ prepend_members xs no_members
+members_prepend [] = refl
+members_prepend (x ∷ xs) = ap (member_then x.0 x.1) (members_prepend xs)
+
+pub members_after_nil : (o : Option (Members × List ℕ)) → members_after [] o ≡ o
+unfolding std.Option.Option-elim
+members_after_nil none = refl
+members_after_nil (some r) = refl
+
+pub members_after_none : (items : List (List ℕ × Json)) → members_after items none ≡ none
+unfolding std.Option.Option-elim
+members_after_none items = refl
+
+pub members_after_more : (items : List (List ℕ × Json)) (k : List ℕ) (v : Json) (o : Option (Members × List ℕ))
+    → members_after items (then o (λ r. some (member_then k v r.0, r.1))) ≡ members_after (items ++ [ (k, v) ]) o
+unfolding std.Option.Option-elim
+members_after_more items k v none = refl
+members_after_more items k v (some r) = ap (λ x. some (x, r.1)) (sym (prepend_members_snoc items k v r.0))
+
+pub members_after_last : (items : List (List ℕ × Json)) (k : List ℕ) (v : Json) (r : List ℕ)
+    → members_after items (some (member_then k v no_members, r)) ≡ some (members (items ++ [ (k, v) ]), r)
+unfolding std.Option.Option-elim
+members_after_last items k v r =
+    ap (λ x. some (x, r)) (sym (prepend_members_snoc items k v no_members) ∙ sym (members_prepend (items ++ [ (k, v) ])))

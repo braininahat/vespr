@@ -1,0 +1,106 @@
+-- What the JSON crate's values stand for in the Spec.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, ltb
+from std.Bool use Bool, So, cond, false, true, ◌&&◌, ◌||◌
+from native.Bool use leb
+from std.List use ◌++◌
+from vespr.Tokenizer use IsText, is_scalar, utf8_char
+from native.List use drop, length
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+from std.List use List, [], ◌∷◌
+from vespr.Json use
+    Json, Members, Values, array, member_then, no_members, no_values, object, then, value_then
+
+-- An array's values, and an object's members, as the Spec lists them.
+abbrev pub values : List Json → Values
+values [] = no_values
+values (j ∷ js) = value_then j (values js)
+
+abbrev pub members : List (List ℕ × Json) → Members
+members [] = no_members
+members (m ∷ ms) = member_then m.0 m.1 (members ms)
+
+-- The Spec reads a text from some position on, and gives what it read and the rest of the text.
+-- The code gives the position where that rest begins: r is s, read so.
+abbrev pub Parsed : {A : Type 0} → List ℕ → Option (A × List ℕ) → Option (A × ℕ) → Type 0
+Parsed text s none = s ≡ none
+Parsed text s (some r) = (s ≡ some (r.0, drop r.1 text)) × (r.1 ≤ length text)
+
+-- An array's values, or an object's members, read by the Spec, as one JSON value.
+abbrev pub as_array : Option (Values × List ℕ) → Option (Json × List ℕ)
+as_array o = then o (λ v. some (array v.0, v.1))
+
+abbrev pub as_object : Option (Members × List ℕ) → Option (Json × List ℕ)
+as_object o = then o (λ m. some (object m.0, m.1))
+
+-- What a lookup that answers with a reference finds: f reads the reference.
+abbrev pub seen {ℓ} : {R : Type ℓ} {A : Type 0} → (R → A) → Option R → Option A
+seen f none = none
+seen f (some r) = some (f r)
+
+-- Whether two keys are the same: the comparison that the Spec's field makes.
+abbrev pub same_key : List ℕ → List ℕ → Bool
+same_key [] [] = true
+same_key [] (y ∷ ys) = false
+same_key (x ∷ xs) [] = false
+same_key (x ∷ xs) (y ∷ ys) = eqb x y && same_key xs ys
+
+-- An object's members, or an array's values; none for any other value.
+abbrev pub object_of : Json → Option Members
+object_of j = elim j [ object m ↦ some m | _ ↦ none ]
+
+abbrev pub array_of : Json → Option Values
+array_of j = elim j [ array v ↦ some v | _ ↦ none ]
+
+-- A number below the bound b.
+abbrev pub below : ℕ → Option ℕ → Option ℕ
+below b o = then o (λ n. cond (ltb n b) (some n) none)
+
+-- UTF-8
+
+-- The bytes are the UTF-8 text cs; or they are the UTF-8 text of nothing.
+abbrev pub Decoded : List ℕ → Option (List ℕ) → Type 0
+Decoded bytes (some cs) = IsText bytes cs
+Decoded bytes none = (t : List ℕ) → IsText bytes t → ⊥
+
+-- One character, decoded as RFC 3629's table allows: a byte after the first is 128 to 191, and
+-- the second byte's range after E0, ED, F0 and F4 leaves out overlong forms, surrogates and
+-- code points past U+10FFFF.
+abbrev pub cont : ℕ → Bool
+cont b = leb 128 b && leb b 191
+
+abbrev pub second : ℕ → ℕ → Bool
+second b0 b1 = leb (cond (eqb b0 224) 160 (cond (eqb b0 240) 144 128)) b1
+    && leb b1 (cond (eqb b0 237) 159 (cond (eqb b0 244) 143 191))
+
+unfoldable pub decode2 : ℕ → List ℕ → Option (ℕ × List ℕ)
+decode2 b0 [] = none
+decode2 b0 (b1 ∷ s) = cond (cont b1) (some ((b0 - 192) * 64 + (b1 - 128), s)) none
+
+unfoldable pub decode3 : ℕ → List ℕ → Option (ℕ × List ℕ)
+decode3 b0 [] = none
+decode3 b0 (b1 ∷ []) = none
+decode3 b0 (b1 ∷ b2 ∷ s) =
+    cond (second b0 b1 && cont b2) (some ((b0 - 224) * 4096 + (b1 - 128) * 64 + (b2 - 128), s)) none
+
+unfoldable pub decode4 : ℕ → List ℕ → Option (ℕ × List ℕ)
+decode4 b0 [] = none
+decode4 b0 (b1 ∷ []) = none
+decode4 b0 (b1 ∷ b2 ∷ []) = none
+decode4 b0 (b1 ∷ b2 ∷ b3 ∷ s) =
+    cond (second b0 b1 && cont b2 && cont b3)
+      (some ((b0 - 240) * 262144 + (b1 - 128) * 4096 + (b2 - 128) * 64 + (b3 - 128), s)) none
+
+unfoldable pub decode1 : List ℕ → Option (ℕ × List ℕ)
+decode1 [] = none
+decode1 (b0 ∷ s) =
+    cond (ltb b0 128) (some (b0, s))
+      (cond (ltb b0 194 || ltb 244 b0) none
+        (cond (ltb b0 224) (decode2 b0 s) (cond (ltb b0 240) (decode3 b0 s) (decode4 b0 s))))
+
+-- What the code decodes at p: a character c, whose bytes run up to q; or decode1 finds none.
+abbrev pub Decodes : List ℕ → ℕ → Option (ℕ × ℕ) → Type 0
+Decodes bytes p none = decode1 (drop p bytes) ≡ none
+Decodes bytes p (some r) = (drop p bytes ≡ utf8_char r.0 ++ drop r.1 bytes) × So (is_scalar r.0)
+    × (p < r.1) × (r.1 ≤ length bytes)

@@ -1,0 +1,44 @@
+-- The loop over the entries: each output is written once, by gelu_one.
+from Prim.Native.Nat use ℕ, ◌+◌ as ◌+ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, get_or-set-ne, get_or-set_same, length, set
+from std.List use List
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some, some-injective
+from std.Path use subst, sym, ◌∙◌, ◌≡◌
+from Rattle.lemmas.specs.Prelude use Float
+from Rattle.kernels.specs use AllFinite, IsFinite, zero as float_zero
+from Rattle.gelu.specs use NearGeluAll, NearGeluOne, NearGeluUpto
+
+pub entry : (xs : List Float) (j : ℕ) (v : Float)
+    → j <ℕ length xs → get_elem? xs j ≡ some v → get_or xs j float_zero ≡ v
+entry xs j v lt is = some-injective _ _ (sym (get_elem?-eq-get_or xs float_zero lt) ∙ is)
+
+pub entry_finite : (xs : List Float) (j : ℕ) (v : Float)
+    → AllFinite xs → j <ℕ length xs → get_elem? xs j ≡ some v → IsFinite v
+entry_finite xs j v all lt is = subst IsFinite (entry xs j v lt is) (all j lt)
+
+-- Writing output j after the first j keeps them, and adds it.
+pub upto_next : (xs : List Float) (j : ℕ) (v : Float) (ys : List Float) (r : Float) (j' : ℕ)
+    → j' ≡ j +ℕ 1
+    → j <ℕ length xs
+    → get_elem? xs j ≡ some v
+    → j <ℕ length ys
+    → NearGeluUpto xs j ys
+    → NearGeluOne v r
+    → NearGeluUpto xs j' (set ys j r)
+upto_next xs j v ys r j' jj ltx is lt before now k h =
+    let cases : (k ≡ j) ⊎ (k <ℕ j) = omega in
+    elim cases
+      [ inl same ↦ subst (λ q. NearGeluOne (get_or xs q float_zero) (get_or (set ys j r) q float_zero)) (sym same)
+          (subst (λ w. NearGeluOne (get_or xs j float_zero) w) (sym (get_or-set_same ys j r float_zero lt))
+            (subst (λ w. NearGeluOne w r) (sym (entry xs j v ltx is)) now))
+      | inr less ↦ subst (λ w. NearGeluOne (get_or xs k float_zero) w)
+          (sym (get_or-set-ne ys j k r float_zero (λ e. absurd omega)))
+          (before k less) ]
+
+-- All of them done.
+pub upto_all : (xs ys : List Float) (n : ℕ)
+    → n ≡ length xs → n ≡ length ys → NearGeluUpto xs n ys → NearGeluAll xs ys
+upto_all xs ys n nx ny done =
+    (λ k h. let lt : k <ℕ n = omega in (done k lt).0,
+      λ k h. let lt : k <ℕ n = omega in (done k lt).1)

@@ -1,0 +1,156 @@
+-- GELU's value, near and far.
+from Rattle.lemmas.specs.Prelude use
+    abs, atom, follows, linear, multiple, of_≡, ap, subst, sym, whole, ℝ, ℝ_field, ℝ_archimedean,
+    ℝ_complete, 𝟘, 𝟙, ◌&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌≤±◌, ◌≤◌, ◌✕◌, rat, ◌//◌, ≤±-mul, ≤±-abs, abs-≤,
+    ≤_antisymm, ≤_stable, ≤_cases, ≤±_stable, neg, ◌≡◌
+from reals.Analysis.Exp use exp, exp-neg, exp_lower, exp_nonneg, exp_mono, two^-≤-exp, exp-neg-≤
+from vespr.Faithful use tiny, unit
+from vespr.Ops use tanh
+from Rattle.gelu.crate.proofs.Tanh use tanh-times, tanh_moves, abs_of, abs_nonneg
+from Rattle.gelu.crate.proofs.Arg use arg_ε, arg_η, k
+
+infixl 70 ◌✕±◌
+◌✕±◌ : {x y s t : ℝ} → x ≤± s → y ≤± t → x * y ≤± s * t
+◌✕±◌ = ≤±-mul _ _ _ _
+
+-- The error that the library's tanh may add, and what the argument's error moves tanh by.
+abbrev pub tanh_ε : ℝ
+tanh_ε = rat (9 // 4) * unit
+
+abbrev pub moved : ℝ
+moved = rat (5 // 2) * arg_ε + whole 2 * arg_η
+
+-- The size of h (1 + t), for h = ½ x rounded.
+abbrev pub size_y : ℝ → ℝ
+size_y A = (rat (1 // 2) * A + unit * (rat (1 // 2) * A + tiny / 8)) * (whole 2 + tanh_ε + moved)
+
+mod _ where
+  unfolding follows
+
+  pub abs_of_nonpos : (x : ℝ) → x ≤ 𝟘 → abs x ≡ neg x
+  abs_of_nonpos x p =
+      let b = ≤±-abs x in
+      ≤_antisymm _ _ (abs-≤ x (neg x) (linear p (reify atom), linear p (reify atom))) (linear (b.0 & b.1) (reify atom))
+
+  pub tanh_size : (y : ℝ) → tanh y ≤± 𝟙
+  tanh_size y =
+      let e = tanh-times y in
+      let two : whole 2 ≤ exp y + exp (neg y) = linear (exp_lower y & exp_lower (neg y)) (reify atom) in
+      let facts = of_≡ e & two & exp_nonneg y & exp_nonneg (neg y) in
+      (≤_stable _ _ λ k. linear (facts & k ✕ two & k) (reify atom),
+        ≤_stable _ _ λ k. linear (facts & k ✕ two & k) (reify atom))
+
+  -- 2 |a| is at most |a + b| + |b − a|, with |a| in the form of the argument's size.
+  pub two_z : (c X b : ℝ) → 𝟘 ≤ c
+      → whole 2 * (c * (abs X + k * (abs X * abs X * abs X)))
+        ≤ abs (c * (X + k * (X * X * X)) + b) + abs (b - c * (X + k * (X * X * X)))
+  two_z c X b pc =
+      let a : ℝ = c * (X + k * (X * X * X)) in
+      let m = ≤±-abs (a + b) in
+      let d = ≤±-abs (b - a) in
+      ≤_cases 𝟘 X (≤_stable _ _)
+        (λ p. subst (λ A. whole 2 * (c * (A + k * (A * A * A))) ≤ abs (a + b) + abs (b - a))
+            (sym (abs_of X p)) (linear (m.0 & m.1 & d.0 & d.1) (reify atom)))
+        (λ p. subst (λ A. whole 2 * (c * (A + k * (A * A * A))) ≤ abs (a + b) + abs (b - a))
+            (sym (abs_of_nonpos X p)) (linear (m.0 & m.1 & d.0 & d.1) (reify atom)))
+
+  -- Within 10, the computed GELU: h = ½ x rounded, t = tanh b rounded, y = h t + h rounded.
+  pub main_combine : (X b t hh y c : ℝ)
+      → abs X ≤ whole 10
+      → (rat (79788455 // 100000000) ≤ c) × (c ≤ rat (79788457 // 100000000))
+      → b - c * (X + k * (X * X * X)) ≤± arg_ε * (c * (abs X + k * (abs X * abs X * abs X))) + arg_η
+      → t - tanh b ≤± tanh_ε
+      → hh - rat (1 // 2) * X ≤± unit * (rat (1 // 2) * abs X + tiny / 8)
+      → y - (hh * t + hh) ≤± unit * (size_y (abs X) + tiny / 8)
+      → y - rat (1 // 2) * X * (𝟙 + tanh (c * (X + k * (X * X * X)))) ≤± whole 32 * unit * abs X + tiny
+  main_combine X b t hh y c bA (clo, chi) harg ht hh' hy =
+      let A : ℝ = abs X in
+      let a : ℝ = c * (X + k * (X * X * X)) in
+      let hX = ≤±-abs X in
+      let pA = abs_nonneg X in
+      let pc : 𝟘 ≤ c = linear clo (reify atom) in
+      let pA2 : 𝟘 ≤ A * A = linear (pA ✕ pA) (reify atom) in
+      let pA3 : 𝟘 ≤ A * A * A = linear (pA2 ✕ pA) (reify atom) in
+      let bA2 : A * A ≤ whole 100 = linear (pA ✕ bA & bA & pA) (reify atom) in
+      let bA3 : A * A * A ≤ whole 1000 = linear (pA2 ✕ bA & bA2 & pA2) (reify atom) in
+      let pZ : 𝟘 ≤ c * (A + k * (A * A * A)) = linear (pc ✕ pA & pc ✕ pA3) (reify atom) in
+      let bZ : c * (A + k * (A * A * A)) ≤ whole 50 =
+        linear (chi ✕ pA & chi ✕ pA3 & bA & bA3 & pA & pA3) (reify atom) in
+      let pe : 𝟘 ≤ arg_ε = linear tt (reify atom) in
+      let pn : 𝟘 ≤ arg_η = linear tt (reify atom) in
+      let close = abs-≤ (b - a) _ harg in
+      let small : arg_ε * (c * (A + k * (A * A * A))) + arg_η ≤ rat (1 // 4) = linear (bZ & pZ) (reify atom) in
+      let moves = tanh_moves a b (c * (A + k * (A * A * A))) arg_ε arg_η (pe, pn, pZ) close small (two_z c X b pc) in
+      let tt' : t - tanh a ≤± tanh_ε + moved = (linear (ht.0 & moves.0) (reify atom), linear (ht.1 & moves.1) (reify atom)) in
+      let ta = tanh_size a in
+      let t1 : 𝟙 + t ≤± whole 2 + tanh_ε + moved =
+        (linear (tt'.0 & tt'.1 & ta.0 & ta.1) (reify atom), linear (tt'.0 & tt'.1 & ta.0 & ta.1) (reify atom)) in
+      let P1 = hh' ✕± t1 in
+      let P2 = hX ✕± tt' in
+      let facts = hy.0 & hy.1 & P1.0 & P1.1 & P2.0 & P2.1 & pA & bA in
+      (linear facts (reify atom), linear facts (reify atom))
+
+  -- Beyond 10, GELU is x to well within the tolerance.
+  pub tail_pos : (X c : ℝ)
+      → (rat (79788455 // 100000000) ≤ c) × (c ≤ rat (79788457 // 100000000))
+      → whole 10 ≤ X
+      → X - rat (1 // 2) * X * (𝟙 + tanh (c * (X + k * (X * X * X)))) ≤± whole 32 * unit * abs X + tiny
+  tail_pos X c (clo, chi) big =
+      let a : ℝ = c * (X + k * (X * X * X)) in
+      let pX : 𝟘 ≤ X = linear big (reify atom) in
+      let ten : 𝟘 ≤ X - whole 10 = linear big (reify atom) in
+      let X2 : whole 100 ≤ X * X = linear (ten ✕ ten & big) (reify atom) in
+      let X3 : whole 100 * X ≤ X * X * X = linear (X2 ✕ pX) (reify atom) in
+      let Y : whole 54 ≤ X + k * (X * X * X) = linear (X3 & big) (reify atom) in
+      let pc : 𝟘 ≤ c - rat (79788455 // 100000000) = linear clo (reify atom) in
+      let Y' : 𝟘 ≤ X + k * (X * X * X) - whole 54 = linear Y (reify atom) in
+      let big_a : whole 20 ≤ a = linear (pc ✕ Y' & Y & clo) (reify atom) in
+      let E : whole 1048576 ≤ exp a = linear (exp_mono (whole 20) a big_a & two^-≤-exp ℝ 20) (reify atom) in
+      let inverse = exp-neg a in
+      let pEi = exp_nonneg (neg a) in
+      let e = tanh-times a in
+      let ta = tanh_size a in
+      let w : 𝟘 ≤ 𝟙 - tanh a = linear ta.1 (reify atom) in
+      let E1 : 𝟘 ≤ exp a - 𝟙 = linear E (reify atom) in
+      let Ei : exp (neg a) ≤ 𝟙 = linear (of_≡ inverse & E1 ✕ pEi) (reify atom) in
+      let E' : 𝟘 ≤ exp a - whole 1048576 = linear E (reify atom) in
+      let wsmall : 𝟙 - tanh a ≤ rat (1 // 524288) =
+        linear (of_≡ e & w ✕ E' & w ✕ pEi & Ei & w) (reify atom) in
+      let ws : 𝟘 ≤ rat (1 // 524288) - (𝟙 - tanh a) = linear wsmall (reify atom) in
+      subst (λ A. X - rat (1 // 2) * X * (𝟙 + tanh a) ≤± whole 32 * unit * A + tiny) (sym (abs_of X pX))
+        (linear (pX ✕ w & pX ✕ ws & pX) (reify atom), linear (pX ✕ w & pX ✕ ws & pX) (reify atom))
+
+  -- Below −10, GELU is 0 to well within the tolerance.
+  pub tail_neg : (X c : ℝ)
+      → (rat (79788455 // 100000000) ≤ c) × (c ≤ rat (79788457 // 100000000))
+      → X ≤ neg (whole 10)
+      → 𝟘 - rat (1 // 2) * X * (𝟙 + tanh (c * (X + k * (X * X * X)))) ≤± whole 32 * unit * abs X + tiny
+  tail_neg X c (clo, chi) big =
+      let a : ℝ = c * (X + k * (X * X * X)) in
+      let nX : 𝟘 ≤ neg X = linear big (reify atom) in
+      let ten : 𝟘 ≤ neg X - whole 10 = linear big (reify atom) in
+      let X2 : whole 100 ≤ X * X = linear (ten ✕ ten & big) (reify atom) in
+      let X2' : 𝟘 ≤ X * X - whole 100 = linear X2 (reify atom) in
+      let X3 : X * X * X ≤ whole 100 * X = linear (X2' ✕ nX) (reify atom) in
+      let Y : X + k * (X * X * X) ≤ neg (whole 54) = linear (X3 & big) (reify atom) in
+      let pc : 𝟘 ≤ c - rat (79788455 // 100000000) = linear clo (reify atom) in
+      let Y' : 𝟘 ≤ neg (whole 54) - (X + k * (X * X * X)) = linear Y (reify atom) in
+      let low_a : a ≤ neg (whole 20) = linear (pc ✕ Y' & Y & clo) (reify atom) in
+      let E : exp a * whole 1048576 ≤ 𝟙 =
+        let m = exp_mono a (neg (whole 20)) low_a in
+        let n = exp-neg-≤ ℝ 20 in
+        linear (m & n) (reify atom) in
+      let inverse = exp-neg a in
+      let pE = exp_nonneg a in
+      let pEi = exp_nonneg (neg a) in
+      let e = tanh-times a in
+      let ta = tanh_size a in
+      let w : 𝟘 ≤ 𝟙 + tanh a = linear ta.0 (reify atom) in
+      let E1 : 𝟘 ≤ 𝟙 - exp a * whole 1048576 = linear E (reify atom) in
+      let Ei : whole 1048576 ≤ exp (neg a) = linear (of_≡ inverse & E1 ✕ pEi) (reify atom) in
+      let Ei' : 𝟘 ≤ exp (neg a) - whole 1048576 = linear Ei (reify atom) in
+      let wsmall : 𝟙 + tanh a ≤ rat (1 // 524288) =
+        linear (of_≡ e & w ✕ Ei' & w ✕ pE & E & w & pE) (reify atom) in
+      let ws : 𝟘 ≤ rat (1 // 524288) - (𝟙 + tanh a) = linear wsmall (reify atom) in
+      subst (λ A. 𝟘 - rat (1 // 2) * X * (𝟙 + tanh a) ≤± whole 32 * unit * A + tiny) (sym (abs_of_nonpos X (linear big (reify atom))))
+        (linear (nX ✕ w & nX ✕ ws & nX) (reify atom), linear (nX ✕ w & nX ✕ ws & nX) (reify atom))

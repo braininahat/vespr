@@ -1,0 +1,225 @@
+-- The answers for `same`, `field` and `as_nat_below`.
+from RattleGenerated.Prelude use ThisTarget
+mod Lookup ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, suc, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use inl, inr
+from Rattle.json.crate.needs use
+    same-returns-then-a-b-goal, same-loop-i-preserved-goal, same-returns-goal,
+    field-returns-then-same-goal, field-loop-i-preserved-goal, field-returns-goal,
+    as_nat_below-returns-else-j-goal, as_nat_below-returns-then-bound-eq0-goal,
+    as_nat_below-returns-then-n-eq1-goal, as_nat_below-returns-else-n-eq1-goal,
+    as_nat_below-returns-then-c-gt57-goal, as_nat_below-returns-then-next-b-goal,
+    as_nat_below-loop-i-preserved-goal, as_nat_below-returns-goal
+from Rattle.json.crate.proofs.Fields use
+    below_cond, below_some, below_zero, digit_yes, digits_end, digits_more, digits_past, digits_stop, drop_at_any,
+    drop_end_any, field_step, length_zero, not_digit_high, not_digit_low, same_nil_left, same_nil_right, same_step,
+    zero_alone, zero_more
+from Rattle.json.crate.proofs.Text use drop_at, drop_end
+from Rattle.json.specs use below, members, same_key
+from native.Bool use eqb, leb, ltb
+from native.List use drop, length, length-drop
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from vespr.Json use as_nat, digits_value, field, number
+
+pub same-returns-then-a-b {𝓁} : same-returns-then-a-b-goal {𝓁}
+same-returns-then-a-b known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let i = known.loop-i.i in
+    let x = known.element-a.value in
+    let y = known.element-b.value in
+    let inv = known.loop-i.invariant in
+    let step : same_key (drop i a) (drop i b) ≡ (eqb x y && same_key (drop (i + 1) a) (drop (i + 1) b)) =
+      rw (drop_at a i x known.element-a.is, drop_at b i y known.element-b.is) refl in
+    let ne : eqb x y ≡ false = grind_qf in
+    sym (inv.2 ∙ step ∙ ap (λ z. z && same_key (drop (i + 1) a) (drop (i + 1) b)) ne)
+
+pub same-loop-i-preserved {𝓁} : same-loop-i-preserved-goal {𝓁}
+same-loop-i-preserved known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let i = known.loop-i.i in
+    let x = known.element-a.value in
+    let y = known.element-b.value in
+    let inv = known.loop-i.invariant in
+    let step : same_key (drop i a) (drop i b) ≡ (eqb x y && same_key (drop (i + 1) a) (drop (i + 1) b)) =
+      rw (drop_at a i x known.element-a.is, drop_at b i y known.element-b.is) refl in
+    let eq : eqb x y ≡ true = grind_qf in
+    (omega only (known.i.is, known.if-i-len.is, known.len.ensures.value),
+     omega only (known.i.is, known.if-i-len-then-i-len.is, known.len-then-i-len.ensures.value),
+     inv.2 ∙ step ∙ ap (λ z. z && same_key (drop (i + 1) a) (drop (i + 1) b)) eq
+       ∙ ap (λ q. same_key (drop q a) (drop q b)) (sym known.i.is))
+
+pub same-returns {𝓁} : same-returns-goal {𝓁}
+same-returns known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let i = known.loop-i.i in
+    let inv = known.loop-i.invariant in
+    let la = known.len-2.ensures.value in
+    let lb = known.len-3.ensures.value in
+    elim known.not-then-i-len.branch [
+    | inl way ↦
+        let ea : length a ≤ i = omega only (way.if-i-len.is, known.len.ensures.value) in
+        let e : same_key (drop i a) (drop i b) ≡ eqb known.len-2.result known.len-3.result =
+          rw (drop_end a i ea) (same_nil_left (drop i b) ∙ rw (length-drop i b) (grind_qf)) in
+        sym (inv.2 ∙ e)
+    | inr way ↦
+        let eb : length b ≤ i = omega only (way.if-i-len-then-i-len.is, way.len-then-i-len.ensures.value) in
+        let e : same_key (drop i a) (drop i b) ≡ eqb known.len-2.result known.len-3.result =
+          rw (drop_end b i eb) (same_nil_right (drop i a) ∙ rw (length-drop i a) (grind_qf)) in
+        sym (inv.2 ∙ e)
+    ]
+
+pub field-returns-then-same {𝓁} : field-returns-then-same-goal {𝓁}
+field-returns-then-same known =
+    let ms = known.args.members.now in
+    let k = known.args.key.now in
+    let i = known.loop-i.i in
+    let m = known.element-members.value in
+    let inv = known.loop-i.invariant in
+    let d = drop_at_any ms i m known.element-members.is in
+    let key : same_key m.0 k ≡ true =
+      ap (λ z. same_key z k) (sym known.deref.ensures.value) ∙ sym known.same.ensures.value ∙ known.if-same.is in
+    let here : field (members (drop i ms)) k ≡ some m.1 =
+      ap (λ r. field (members r) k) d ∙ field_step m.0 k m.1 _ ∙ ap (λ z. cond z (some m.1) (field (members (drop (i + 1) ms)) k)) key in
+    sym (inv.1 ∙ here)
+
+pub field-loop-i-preserved {𝓁} : field-loop-i-preserved-goal {𝓁}
+field-loop-i-preserved known =
+    let ms = known.args.members.now in
+    let k = known.args.key.now in
+    let i = known.loop-i.i in
+    let m = known.element-members.value in
+    let inv = known.loop-i.invariant in
+    let d = drop_at_any ms i m known.element-members.is in
+    let key : same_key m.0 k ≡ false =
+      ap (λ z. same_key z k) (sym known.deref.ensures.value) ∙ sym known.same.ensures.value ∙ known.if-same.is in
+    let next : field (members (drop i ms)) k ≡ field (members (drop (i + 1) ms)) k =
+      ap (λ r. field (members r) k) d ∙ field_step m.0 k m.1 _ ∙ ap (λ z. cond z (some m.1) (field (members (drop (i + 1) ms)) k)) key in
+    (omega only (known.i.is, known.loop-i-test.is, known.len.ensures.value),
+     inv.1 ∙ next ∙ ap (λ q. field (members (drop q ms)) k) (sym known.i.is))
+
+pub field-returns {𝓁} : field-returns-goal {𝓁}
+unfolding field
+field-returns known =
+    let ms = known.args.members.now in
+    let inv = known.loop-i.invariant in
+    let e = drop_end_any ms known.loop-i.i (omega only (known.loop-i-test.is, known.len.ensures.value)) in
+    sym (inv.1 ∙ ap (λ r. field (members r) known.args.key.now) e)
+
+pub as_nat_below-returns-else-j {𝓁} : as_nat_below-returns-else-j-goal {𝓁}
+unfolding std.Option.Option-elim
+as_nat_below-returns-else-j known =
+    elim known.in_default.is [
+    | inl w ↦ rw w.is refl
+    | inr w ↦ elim w [
+      | inl w ↦ rw w.is refl
+      | inr w ↦ elim w [
+        | inl w ↦ rw w.is refl
+        | inr w ↦ elim w [
+          | inl w ↦ rw w.is refl
+          | inr w ↦ rw w.is refl
+          ]
+        ]
+      ]
+    ]
+
+pub as_nat_below-returns-then-bound-eq0 {𝓁} : as_nat_below-returns-then-bound-eq0-goal {𝓁}
+unfolding std.Option.Option-elim
+as_nat_below-returns-then-bound-eq0 known =
+    let t = known.in-Number.field-0 in
+    elim known.after-if-n-eq0-2.branch [
+    | inl way ↦
+        let tz : t ≡ [] = length_zero t (omega only (way.if-n-eq0.is, known.len-n.ensures.value)) in
+        sym (ap (λ x. below known.args.bound (as_nat x)) known.in-Number.is
+          ∙ ap (λ s. below known.args.bound (as_nat (number s))) tz)
+    | inr way ↦ sym (rw way.if-bound-eq0.is (below_zero (as_nat known.args.j.now)))
+    ]
+
+pub as_nat_below-returns-then-n-eq1 {𝓁} : as_nat_below-returns-then-n-eq1-goal {𝓁}
+as_nat_below-returns-then-n-eq1 known =
+    let t = known.in-Number.field-0 in
+    let e0 = rw known.deref.ensures.value at known.element-value.is in
+    let d = drop_at t 0 known.element-value.value e0 in
+    let rest : drop 1 t ≡ [] = drop_end t 1 (omega only (known.if-n-eq1.is, known.len-n.ensures.value)) in
+    let te : t ≡ 48 ∷ [] = d ∙ rw (rest, known.if-deref-eq48.is) refl in
+    sym (ap (λ x. below known.args.bound (as_nat x)) known.in-Number.is
+      ∙ ap (λ s. below known.args.bound (as_nat (number s))) te
+      ∙ ap (below known.args.bound) zero_alone
+      ∙ below_some known.args.bound 0 (omega only known.if-bound-eq0.is))
+
+pub as_nat_below-returns-else-n-eq1 {𝓁} : as_nat_below-returns-else-n-eq1-goal {𝓁}
+unfolding std.Option.Option-elim
+as_nat_below-returns-else-n-eq1 known =
+    let t = known.in-Number.field-0 in
+    let e0 = rw known.deref.ensures.value at known.element-value.is in
+    let d = drop_at t 0 known.element-value.value e0 in
+    let te : t ≡ 48 ∷ drop 1 t = d ∙ rw known.if-deref-eq48.is refl in
+    let more : ¬ (length (drop 1 t) ≡ 0) =
+      omega only (known.if-n-eq1.is, known.if-n-eq0.is, known.len-n.ensures.value, length-drop 1 t) in
+    sym (ap (λ x. below known.args.bound (as_nat x)) known.in-Number.is
+      ∙ ap (λ s. below known.args.bound (as_nat (number s))) te
+      ∙ ap (below known.args.bound) (zero_more (drop 1 t) more))
+
+pub as_nat_below-returns-then-c-gt57 {𝓁} : as_nat_below-returns-then-c-gt57-goal {𝓁}
+unfolding std.Option.Option-elim
+as_nat_below-returns-then-c-gt57 known =
+    let t = known.in-Number.field-0 in
+    let i = known.loop-i.i in
+    let c = known.element-value-2.value in
+    let inv = known.loop-i.invariant in
+    let e = rw known.deref-c.ensures.value at known.element-value-2.is in
+    let d = drop_at t i c e in
+    let nd : (leb 48 c && leb c 57) ≡ false = elim known.after-if-c-lt48-2.branch [
+      | inl way ↦ not_digit_low c way.if-c-lt48.is
+      | inr way ↦ not_digit_high c way.if-c-gt57.is
+      ] in
+    sym (inv.4 ∙ ap (λ s. below known.args.bound (digits_value known.loop-i.acc s)) d
+      ∙ ap (below known.args.bound) (digits_stop known.loop-i.acc c _ nd))
+
+pub as_nat_below-returns-then-next-b {𝓁} : as_nat_below-returns-then-next-b-goal {𝓁}
+as_nat_below-returns-then-next-b known =
+    let t = known.in-Number.field-0 in
+    let i = known.loop-i.i in
+    let c = known.element-value-2.value in
+    let inv = known.loop-i.invariant in
+    let e = rw known.deref-c.ensures.value at known.element-value-2.is in
+    let d = drop_at t i c e in
+    let yes = digit_yes c known.if-c-lt48.is known.if-c-gt57.is in
+    let rest = drop (i + 1) t in
+    sym (inv.4 ∙ ap (λ s. below known.args.bound (digits_value known.loop-i.acc s)) d
+      ∙ ap (below known.args.bound) (digits_more known.loop-i.acc c rest yes)
+      ∙ ap (λ x. below known.args.bound (digits_value x rest)) (sym known.next.is)
+      ∙ digits_past known.args.bound known.next.result rest (omega only (known.if-next-b.is, inv.2)))
+
+pub as_nat_below-loop-i-preserved {𝓁} : as_nat_below-loop-i-preserved-goal {𝓁}
+as_nat_below-loop-i-preserved known =
+    let t = known.in-Number.field-0 in
+    let i = known.loop-i.i in
+    let c = known.element-value-2.value in
+    let inv = known.loop-i.invariant in
+    let e = rw known.deref-c.ensures.value at known.element-value-2.is in
+    let d = drop_at t i c e in
+    let yes = digit_yes c known.if-c-lt48.is known.if-c-gt57.is in
+    let rest = drop (i + 1) t in
+    (omega only (known.i.is, known.loop-i-test.is),
+     inv.1, inv.2, known.if-next-b.is,
+     inv.4 ∙ ap (λ s. below known.args.bound (digits_value known.loop-i.acc s)) d
+       ∙ ap (below known.args.bound) (digits_more known.loop-i.acc c rest yes)
+       ∙ ap (λ x. below known.args.bound (digits_value x rest)) (sym known.next.is)
+       ∙ ap (λ q. below known.args.bound (digits_value known.next.result (drop q t))) (sym known.i.is))
+
+pub as_nat_below-returns {𝓁} : as_nat_below-returns-goal {𝓁}
+as_nat_below-returns known =
+    let t = known.in-Number.field-0 in
+    let i = known.loop-i.i in
+    let inv = known.loop-i.invariant in
+    let gone = drop_end t i (omega only (known.loop-i-test.is, inv.1)) in
+    sym (inv.4 ∙ ap (λ s. below known.args.bound (digits_value known.loop-i.acc s)) gone
+      ∙ ap (below known.args.bound) (digits_end known.loop-i.acc)
+      ∙ below_some known.args.bound known.loop-i.acc (omega only (inv.3, inv.2)))

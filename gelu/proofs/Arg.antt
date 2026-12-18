@@ -1,0 +1,66 @@
+-- The argument of tanh: √(2/π) (x + 0.044715 x³), as the code computes it, has a relative error
+-- of at most 8 units, and an absolute error far below the least normal float.
+from Rattle.lemmas.specs.Prelude use
+    abs, atom, follows, linear, multiple, of_≡, whole, ℝ, ℝ_field, 𝟘, 𝟙, ◌&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌,
+    ◌≤±◌, ◌≤◌, ◌✕◌, rat, ◌//◌, ≤±-mul
+from vespr.Faithful use tiny, unit
+
+infixl 70 ◌✕±◌
+◌✕±◌ : {x y s t : ℝ} → x ≤± s → y ≤± t → x * y ≤± s * t
+◌✕±◌ = ≤±-mul _ _ _ _
+
+abbrev pub cf : ℝ
+cf = rat (6693141 // 8388608)
+
+abbrev pub kf : ℝ
+kf = rat (12003091 // 268435456)
+
+abbrev pub k : ℝ
+k = rat (44715 // 1000000)
+
+-- The sizes that each rounding is measured against.
+abbrev pub size_r : ℝ → ℝ
+size_r A = kf * (A * A + unit * (A * A + tiny / 8))
+
+abbrev pub bound_r : ℝ → ℝ
+bound_r A = size_r A + unit * (size_r A + tiny / 8)
+
+abbrev pub size_s : ℝ → ℝ
+size_s A = (bound_r A + 𝟙) * A
+
+abbrev pub size_b : ℝ → ℝ
+size_b A = cf * (size_s A + unit * (size_s A + tiny / 8))
+
+abbrev pub arg_ε : ℝ
+arg_ε = whole 8 * unit
+
+abbrev pub arg_η : ℝ
+arg_η = whole 4 * unit * tiny
+
+mod _ where
+  unfolding follows
+
+  pub arg_error : (X A q r s b c : ℝ)
+      → (X ≤± A) × (𝟘 ≤ A) × (A ≤ whole 10)
+      → (rat (79788455 // 100000000) ≤ c) × (c ≤ rat (79788457 // 100000000))
+      → q - X * X ≤± unit * (A * A + tiny / 8)
+      → r - kf * q ≤± unit * (size_r A + tiny / 8)
+      → s - (r * X + X) ≤± unit * (size_s A + tiny / 8)
+      → b - cf * s ≤± unit * (size_b A + tiny / 8)
+      → b - c * (X + k * (X * X * X)) ≤± arg_ε * (c * (A + k * (A * A * A))) + arg_η
+  arg_error X A q r s b c (hX, pA, bA) (clo, chi) hq hr hs hb =
+      let hcf : cf - c ≤± unit * c = (linear chi (reify atom), linear clo (reify atom)) in
+      let X3 = (hX ✕± hX) ✕± hX in
+      let pA2 : 𝟘 ≤ A * A = linear (pA ✕ pA) (reify atom) in
+      let pA3 : 𝟘 ≤ A * A * A = linear (pA2 ✕ pA) (reify atom) in
+      let er : r - kf * (X * X) ≤± unit * (size_r A + tiny / 8) + kf * (unit * (A * A + tiny / 8)) =
+        (linear (hr.0 & hq.0 & hq.1) (reify atom), linear (hr.1 & hq.0 & hq.1) (reify atom)) in
+      let erX = er ✕± hX in
+      let ec1 = hcf ✕± hX in
+      let ec3 = hcf ✕± X3 in
+      let cA : cf * A ≤ (𝟙 + unit) * (c * A) = linear (clo ✕ pA & pA) (reify atom) in
+      let cA3 : cf * (A * A * A) ≤ (𝟙 + unit) * (c * (A * A * A)) = linear (clo ✕ pA3 & pA3) (reify atom) in
+      let facts =
+        hb.0 & hb.1 & hs.0 & hs.1 & erX.0 & erX.1 & ec1.0 & ec1.1 & ec3.0 & ec3.1 & X3.0 & X3.1
+          & cA & cA3 & pA & pA2 & pA3 & bA & clo & chi in
+      (linear facts (reify atom), linear facts (reify atom))

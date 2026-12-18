@@ -1,0 +1,14 @@
+load("@rattle//bazel:proofs.bzl", "rattle_logic")
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_logic(
+    name = "logic",
+    libraries = {"//spec": "vespr"},
+)
+
+rattle_library(
+    name = "json",
+    logic = ":logic",
+    visibility = ["//visibility:public"],
+    deps = ["@rattle//library/std"],
+)

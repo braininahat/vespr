@@ -1,0 +1,91 @@
+-- The Spec's field lookup, key comparison and natural numbers.
+from Prim.Native.Nat use ℕ, suc, zero, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, leb, ltb
+from native.List use drop, drop_of_length-le, get_elem?, length
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from Rattle.json.specs use below, same_key
+from vespr.Json use Json, Members, as_nat, number, digits_value, field, member_then, no_members
+
+-- What is left after p, when the item at p is c.
+pub drop_at_any : {A : Type 0} (t : List A) (p : ℕ) (c : A) → get_elem? t p ≡ some c → drop p t ≡ c ∷ drop (p + 1) t
+drop_at_any [] p c e = absurd (cc only e)
+drop_at_any (x ∷ xs) zero c e = let s : x ≡ c = cc only e in λ k. s k ∷ xs
+drop_at_any (x ∷ xs) (suc p) c e =
+    let next : suc p + 1 ≡ suc (p + 1) = omega in
+    rw next (drop_at_any xs p c e)
+
+pub field_step : (a k : List ℕ) (v : Json) (ms : Members)
+    → field (member_then a v ms) k ≡ cond (same_key a k) (some v) (field ms k)
+unfolding field
+field_step a k v ms = refl
+
+pub same_step : (x y : ℕ) (xs ys : List ℕ) → same_key (x ∷ xs) (y ∷ ys) ≡ (eqb x y && same_key xs ys)
+same_step x y xs ys = refl
+
+pub same_nil_left : (s : List ℕ) → same_key [] s ≡ eqb (length s) 0
+same_nil_left [] = refl
+same_nil_left (y ∷ ys) = let e : eqb (length (y ∷ ys)) 0 ≡ false = grind_qf in sym e
+
+pub same_nil_right : (s : List ℕ) → same_key s [] ≡ eqb (length s) 0
+same_nil_right [] = refl
+same_nil_right (y ∷ ys) = let e : eqb (length (y ∷ ys)) 0 ≡ false = grind_qf in sym e
+
+pub length_zero : {A : Type 0} (t : List A) → length t ≡ 0 → t ≡ []
+length_zero [] h = refl
+length_zero (x ∷ xs) h = absurd (omega only h)
+
+pub below_zero : (o : Option ℕ) → below 0 o ≡ none
+unfolding std.Option.Option-elim
+below_zero none = refl
+below_zero (some n) = grind_qf
+
+pub below_cond : (b : ℕ) (x : Bool) (o : Option ℕ) → below b o ≡ none → below b (cond x o none) ≡ none
+unfolding std.Option.Option-elim
+below_cond b true o h = h
+below_cond b false o h = refl
+
+-- Digits only make a number larger: from b on, it is never below b.
+pub digits_past : (b a : ℕ) (s : List ℕ) → b ≤ a → below b (digits_value a s) ≡ none
+unfolding digits_value std.Option.Option-elim
+digits_past b a [] h = grind_qf
+digits_past b a (c ∷ cs) h =
+    below_cond b (leb 48 c && leb c 57) _ (digits_past b (a * 10 + (c - 48)) cs (omega only h))
+
+pub drop_end_any : {A : Type 0} (t : List A) (p : ℕ) → length t ≤ p → drop p t ≡ []
+drop_end_any t p h = drop_of_length-le t h
+
+pub below_some : (b n : ℕ) → n < b → below b (some n) ≡ some n
+unfolding std.Option.Option-elim
+below_some b n h = grind_qf
+
+pub not_digit_low : (c : ℕ) → c < 48 → (leb 48 c && leb c 57) ≡ false
+not_digit_low c h = grind_qf
+
+pub not_digit_high : (c : ℕ) → 57 < c → (leb 48 c && leb c 57) ≡ false
+not_digit_high c h = grind_qf
+
+pub digit_yes : (c : ℕ) → 48 ≤ c → c ≤ 57 → (leb 48 c && leb c 57) ≡ true
+digit_yes c h1 h2 = grind_qf
+
+pub digits_stop : (a c : ℕ) (rest : List ℕ) → (leb 48 c && leb c 57) ≡ false → digits_value a (c ∷ rest) ≡ none
+unfolding digits_value
+digits_stop a c rest h = rw h refl
+
+pub digits_more : (a c : ℕ) (rest : List ℕ) → (leb 48 c && leb c 57) ≡ true
+    → digits_value a (c ∷ rest) ≡ digits_value (a * 10 + (c - 48)) rest
+unfolding digits_value
+digits_more a c rest h = rw h refl
+
+pub digits_end : (a : ℕ) → digits_value a [] ≡ some a
+unfolding digits_value
+digits_end a = refl
+
+-- A number that starts with 0 is 0 itself, or no number.
+pub zero_alone : as_nat (number (48 ∷ [])) ≡ some 0
+zero_alone = refl
+
+pub zero_more : (rest : List ℕ) → ¬ (length rest ≡ 0) → as_nat (number (48 ∷ rest)) ≡ none
+zero_more rest h = let e : eqb (length rest) 0 ≡ false = grind_qf in rw e refl

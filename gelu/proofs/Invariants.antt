@@ -1,0 +1,17 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
+from native.List use length
+from Rattle.gelu.crate.given use gelu-given
+from Rattle.gelu.specs use NearGeluUpto
+from std.Path use ◌≡◌
+
+-- After j trips, the first j outputs are done.
+abbrev pub gelu {𝓁} : gelu-given {𝓁, _}
+gelu = record {
+  loop-j = λ now.
+    (now.j ≤ now.n) × (now.n ≡ length now.args.y.old) × (now.n ≡ length now.x.now)
+      × NearGeluUpto now.x.now now.j now.y.old;
+  loop-j-measure = λ now. now.n - now.j;
+}

@@ -1,0 +1,126 @@
+-- The answers for `array`.
+from RattleGenerated.Prelude use ThisTarget
+mod ArrayGoals ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.json.crate.needs use
+    array-returns-then-fuel-eq0-goal, array-returns-then-at-goal, array-loop-g-init-goal,
+    array-returns-else-value-goal, array-returns-then-at-2-goal, array-returns-then-not-at-goal,
+    array-loop-g-preserved-goal, array-returns-goal
+from Rattle.json.crate.proofs.Collections use
+    values_after, values_after_last, values_after_more, values_after_nil, values_after_none
+from Rattle.json.crate.proofs.Numbers use was_none, was_some
+from Rattle.json.crate.proofs.Parsing use parsed_none, parsed_some
+from Rattle.json.crate.proofs.Values use
+    elements_bad, elements_last, elements_more, elements_no_value, elements_open_empty, elements_open_some,
+    elements_open_zero, elements_zero
+from Rattle.json.specs use as_array, values
+from native.List use drop, length
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from vespr.Json use Json, array, elements, elements_open, no_values, skip_ws, then, value_then
+
+pub array-returns-then-fuel-eq0 {𝓁} : array-returns-then-fuel-eq0-goal {𝓁}
+unfolding std.Option.Option-elim
+array-returns-then-fuel-eq0 known = rw (known.if-fuel-eq0.is, elements_open_zero) refl
+
+pub array-returns-then-at {𝓁} : array-returns-then-at-goal {𝓁}
+unfolding std.Option.Option-elim
+array-returns-then-at known =
+    let t = known.args.text.now in
+    let fuel = known.args.fuel in
+    let fe : fuel ≡ suc (fuel - 1) = omega only known.if-fuel-eq0.is in
+    let n = was_some _ _ _ known.at.ensures.value known.if-at.is in
+    let e = ap (λ φ. elements_open φ (drop known.args.pos t)) fe ∙ elements_open_empty (fuel - 1) _ _ n in
+    (rw (e, known.new.ensures.value, ← known.skip_ws.ensures.skips) refl, known.skip_ws.ensures.value.1)
+
+pub array-loop-g-init {𝓁} : array-loop-g-init-goal {𝓁}
+array-loop-g-init known =
+    let t = known.args.text.now in
+    let fuel = known.args.fuel in
+    let fe : fuel ≡ suc known.g.result = omega only (known.if-fuel-eq0.is, known.g.is) in
+    let n = was_none _ _ _ known.at.ensures.value known.if-at.is in
+    let e = ap (λ φ. elements_open φ (drop known.args.pos t)) fe ∙ elements_open_some known.g.result _ n in
+    (known.requires, omega only (known.if-fuel-eq0.is, known.g.is),
+     e ∙ sym (values_after_nil _) ∙ ap (λ xs. values_after xs (elements known.g.result (drop known.args.pos t)))
+       (sym known.new-items.ensures.value))
+
+pub array-returns-else-value {𝓁} : array-returns-else-value-goal {𝓁}
+unfolding std.Option.Option-elim
+array-returns-else-value known =
+    let t = known.args.text.now in
+    let inv = known.loop-g.invariant in
+    let g = known.loop-g.g in
+    let s = drop known.loop-g.p t in
+    let ge : g ≡ suc (g - 1) = omega only known.loop-g-test.is in
+    let vn = parsed_none t _ _ known.value-v.ensures.value known.in-None.is in
+    let e : elements g s ≡ none = ap (λ φ. elements φ s) ge ∙ elements_no_value (g - 1) s vn in
+    rw (inv.2, e) refl
+
+pub array-returns-then-at-2 {𝓁} : array-returns-then-at-2-goal {𝓁}
+unfolding std.Option.Option-elim
+array-returns-then-at-2 known =
+    let t = known.args.text.now in
+    let inv = known.loop-g.invariant in
+    let g = known.loop-g.g in
+    let s = drop known.loop-g.p t in
+    let items = known.loop-g.items in
+    let x = known.in-Some.field-0 in
+    let ge : g ≡ suc (g - 1) = omega only known.loop-g-test.is in
+    let vs = parsed_some t _ _ x known.value-v.ensures.value known.in-Some.is in
+    let c = was_some _ _ _ known.at-2.ensures.value known.if-at-2.is in
+    let e : elements g s ≡ some (value_then x.0 no_values, skip_ws (drop (x.1 + 1) t)) =
+      ap (λ φ. elements φ s) ge ∙ elements_last (g - 1) s _ _ x.0 vs.0 c in
+    let whole : elements_open known.args.fuel (drop known.args.pos t)
+        ≡ some (values (items ++ [ x.0 ]), skip_ws (drop (x.1 + 1) t)) =
+      inv.2 ∙ ap (values_after items) e ∙ values_after_last items x.0 _ in
+    let tail : some (array (values (items ++ [ x.0 ])), skip_ws (drop (x.1 + 1) t))
+        ≡ some (array (values known.borrow-push.new), drop known.skip_ws-then-at.result t) =
+      λ i. some (array (values (sym known.push.ensures.value i)), sym known.skip_ws-then-at.ensures.skips i) in
+    (ap as_array whole ∙ tail, known.skip_ws-then-at.ensures.value.1)
+
+pub array-returns-then-not-at {𝓁} : array-returns-then-not-at-goal {𝓁}
+unfolding std.Option.Option-elim
+array-returns-then-not-at known =
+    let t = known.args.text.now in
+    let inv = known.loop-g.invariant in
+    let g = known.loop-g.g in
+    let s = drop known.loop-g.p t in
+    let x = known.in-Some.field-0 in
+    let ge : g ≡ suc (g - 1) = omega only known.loop-g-test.is in
+    let vs = parsed_some t _ _ x known.value-v.ensures.value known.in-Some.is in
+    let c = was_none _ _ _ known.at-2.ensures.value known.if-at-2.is in
+    let m = was_none _ _ _ known.at-3.ensures.value known.if-not-at.is in
+    let e : elements g s ≡ none = ap (λ φ. elements φ s) ge ∙ elements_bad (g - 1) s _ x.0 vs.0 c m in
+    rw (inv.2, e) refl
+
+pub array-loop-g-preserved {𝓁} : array-loop-g-preserved-goal {𝓁}
+array-loop-g-preserved known =
+    let t = known.args.text.now in
+    let inv = known.loop-g.invariant in
+    let g = known.loop-g.g in
+    let s = drop known.loop-g.p t in
+    let items = known.loop-g.items in
+    let x = known.in-Some.field-0 in
+    let ge : g ≡ suc known.g-2.result = omega only (known.loop-g-test.is, known.g-2.is) in
+    let vs = parsed_some t _ _ x known.value-v.ensures.value known.in-Some.is in
+    let c = was_none _ _ _ known.at-2.ensures.value known.if-at-2.is in
+    let m = was_some _ _ _ known.at-3.ensures.value known.if-not-at.is in
+    let inside = known.at-3.ensures.inside known.if-not-at.is in
+    let r : drop (x.1 + 1) t ≡ drop known.p.result t = ap (λ q. drop q t) (sym known.p.is) in
+    let v2 = rw (← known.g-2.is) at vs.0 in
+    let e = ap (λ φ. elements φ s) ge ∙ elements_more known.g-2.result s _ _ x.0 v2 c m in
+    (omega only (inside, known.p.is),
+     omega only (inv.1, known.loop-g-test.is, known.g-2.is),
+     inv.2 ∙ ap (values_after items) e ∙ values_after_more items x.0 _
+       ∙ ap (λ xs. values_after xs (elements known.g-2.result (drop (x.1 + 1) t))) (sym known.push.ensures.value)
+       ∙ ap (λ y. values_after known.borrow-push.new (elements known.g-2.result y)) r)
+
+pub array-returns {𝓁} : array-returns-goal {𝓁}
+unfolding std.Option.Option-elim
+array-returns known =
+    let t = known.args.text.now in
+    let inv = known.loop-g.invariant in
+    let z : known.loop-g.g ≡ 0 = omega only known.loop-g-test.is in
+    rw (inv.2, z, elements_zero) refl

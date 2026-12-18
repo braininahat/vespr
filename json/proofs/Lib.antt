@@ -1,0 +1,76 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub mod Sizes
+pub mod Text
+pub mod Parsing
+pub mod Escapes
+pub mod Strings
+pub mod Digits
+pub mod Numbers
+pub mod Collections
+pub mod Values
+pub mod Fields
+pub mod Utf8
+pub mod Drops
+pub mod Skips
+pub mod Words
+pub mod Escaping
+pub mod Reading
+pub mod Counting
+pub mod Numbering
+pub mod ValueGoals
+pub mod ArrayGoals
+pub mod ObjectGoals
+pub mod ParseGoals
+pub mod Lookup
+pub mod Decoding
+pub from Rattle.json.crate.proofs.Drops use
+    Json-impl-Drop-drop-drop-value-field-0-ends, Json-impl-Drop-drop-drop-value-field-0-ends-2
+pub from Rattle.json.crate.proofs.Skips use
+    skip_ws-returns-else-is_ws-clause-skips, skip_ws-loop-p-preserved, skip_ws-returns-clause-skips
+pub from Rattle.json.crate.proofs.Words use
+    at-returns, lit-loop-i-init, lit-returns-then-text-word, lit-loop-i-preserved, lit-returns,
+    lit-returns-clause-inside, hex4-returns-then-len-lt4, hex4-returns-else-hex_digit,
+    hex4-returns-else-hex_digit-2, hex4-returns-else-hex_digit-3, hex4-returns-else-hex_digit-4,
+    hex4-returns
+pub from Rattle.json.crate.proofs.Escaping use
+    escape-returns-then-c-eq34, escape-returns-then-c-eq92, escape-returns-then-c-eq47,
+    escape-returns-then-c-eq98, escape-returns-then-c-eq102, escape-returns-then-c-eq110,
+    escape-returns-then-c-eq114, escape-returns-then-c-eq116, escape-returns-then-c-ne117,
+    escape-returns-else-hex4, escape-returns-then-hi-ge57344, escape-returns-then-hi-ge56320,
+    escape-returns-then-not-lit, escape-returns-else-hex4-2, escape-returns
+pub from Rattle.json.crate.proofs.Reading use
+    chars-loop-g-init, chars-returns-then-c-eq34, chars-returns-else-escape, chars-returns-then-c-lt32,
+    chars-loop-g-preserved, chars-returns
+pub from Rattle.json.crate.proofs.Counting use
+    digits-loop-p-preserved, digits-returns, copy-loop-i-preserved
+pub from Rattle.json.crate.proofs.Numbering use
+    int_length-returns, frac_length-returns, sign_length-returns, exp_length-returns,
+    number-returns-then-i-eq0, number-returns
+pub from Rattle.json.crate.proofs.ValueGoals use
+    value-returns-then-fuel-eq0, value-returns-then-lit, value-returns-then-lit-2,
+    value-returns-then-lit-3, value-returns-else-chars, value-returns-then-at,
+    value-returns-then-at-2, value-returns-then-at-3, value-returns-else-number,
+    value-returns
+pub from Rattle.json.crate.proofs.ArrayGoals use
+    array-returns-then-fuel-eq0, array-returns-then-at, array-loop-g-init, array-returns-else-value,
+    array-returns-then-at-2, array-returns-then-not-at, array-loop-g-preserved, array-returns
+pub from Rattle.json.crate.proofs.ObjectGoals use
+    object-returns-then-fuel-eq0, object-returns-then-at, object-loop-g-init, object-returns-then-not-at,
+    object-returns-else-chars, object-returns-then-not-at-2, object-returns-else-value,
+    object-returns-then-at-2, object-returns-then-not-at-3, object-loop-g-preserved, object-returns
+pub from Rattle.json.crate.proofs.ParseGoals use parse-returns-else-value, parse-returns
+pub from Rattle.json.crate.proofs.Lookup use
+    same-returns-then-a-b, same-loop-i-preserved, same-returns,
+    field-returns-then-same, field-loop-i-preserved, field-returns,
+    as_nat_below-returns-else-j, as_nat_below-returns-then-bound-eq0,
+    as_nat_below-returns-then-n-eq1, as_nat_below-returns-else-n-eq1,
+    as_nat_below-returns-then-c-gt57, as_nat_below-returns-then-next-b,
+    as_nat_below-loop-i-preserved, as_nat_below-returns
+pub from Rattle.json.crate.proofs.Decoding use
+    decode_at-returns-then-b0-lt128, decode_at-returns-then-b0-lt194, decode_at-returns-then-b0-gt244,
+    decode_at-returns-then-n-lt2, decode_at-returns-then-not-cont, decode_at-returns-then-b0-lt224,
+    decode_at-returns-then-n-lt3, decode_at-returns-then-not-three_ok, decode_at-returns-then-b0-lt240,
+    decode_at-returns-then-n-lt4, decode_at-returns-then-not-four_ok, decode_at-returns,
+    utf8-loop-p-init, utf8-returns-else-decode_at, utf8-loop-p-preserved, utf8-returns
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic

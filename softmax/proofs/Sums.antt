@@ -1,0 +1,96 @@
+-- Facts about finite sums of reals that the softmax proof needs.
+
+from Prim.Native.Nat use ◌+◌ as ◌+ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
+from Rattle.lemmas.specs.Prelude use
+    Float, abs, atom, follows, inl, inr, linear, ap, ap₂, refl, subst, sym, whole, whole-suc,
+    whole_nonneg, ℕ, ℝ, ℝ_field, ≤±-abs, 𝟘, 𝟙, ◌&◌, ◌*◌, ◌+◌, ◌-◌, ◌∙◌, ◌≡◌, ◌≤±◌, ◌≤◌, ◌⊎◌,
+    ◌✕◌, multiple, of_≡, suc, zero
+from reals.Field.Sum use sum
+from native.List use get_or, get_or-set-ne, get_or-set_same, length, set
+from std.List use List
+
+-- Sums that agree term by term agree.
+pub sum_ext : (f g : ℕ → ℝ) (k : ℕ) → ((j : ℕ) → j <ℕ k → f j ≡ g j) → sum f k ≡ sum g k
+unfolding sum
+sum_ext f g zero h = refl
+sum_ext f g (suc k) h = ap₂ (λ a b. a + b) (sum_ext f g k (λ j l. h j omega)) (h k omega)
+
+-- Writing entry k of a list changes nothing before it.
+pub sum_set : (g : Float → ℝ) (ps : List Float) (k : ℕ) (e z : Float)
+    → k <ℕ length ps
+    → sum (λ j. g (get_or (set ps k e) j z)) (suc k) ≡ sum (λ j. g (get_or ps j z)) k + g e
+unfolding sum
+sum_set g ps k e z lt =
+    ap₂ (λ a b. a + b)
+      (sum_ext _ _ k (λ j l. ap g (get_or-set-ne ps k j e z (λ q. absurd omega))))
+      (ap g (get_or-set_same ps k e z lt))
+
+mod _ where
+  unfolding follows
+
+  -- A term of a sum of terms that are not negative is at most the sum.
+  pub term_le_sum : (f : ℕ → ℝ) → ((i : ℕ) → 𝟘 ≤ f i) → (a n : ℕ) → a <ℕ n → f a ≤ sum f n
+  unfolding sum
+  term_le_sum f pos a zero h = absurd omega
+  term_le_sum f pos a (suc n) h =
+      let cases : (a <ℕ n) ⊎ (a ≡ n) = omega in
+      let rest = sum_nonneg_of f pos n in
+      elim cases
+        [ inl lt ↦ let before = term_le_sum f pos a n lt in linear (before & pos n) (reify atom)
+        | inr same ↦ subst (λ c. f c ≤ sum f n + f n) (sym same) (linear rest (reify atom)) ]
+    where
+      sum_nonneg_of : (f : ℕ → ℝ) → ((i : ℕ) → 𝟘 ≤ f i) → (n : ℕ) → 𝟘 ≤ sum f n
+      sum_nonneg_of f pos zero = linear tt (reify atom)
+      sum_nonneg_of f pos (suc n) = linear (sum_nonneg_of f pos n & pos n) (reify atom)
+
+  pub sum_nonneg' : (f : ℕ → ℝ) → ((i : ℕ) → 𝟘 ≤ f i) → (n : ℕ) → 𝟘 ≤ sum f n
+  unfolding sum
+  sum_nonneg' f pos zero = linear tt (reify atom)
+  sum_nonneg' f pos (suc n) = linear (sum_nonneg' f pos n & pos n) (reify atom)
+
+  -- Two different terms of such a sum are at most the sum.
+  pub pair_le_sum : (f : ℕ → ℝ) → ((i : ℕ) → 𝟘 ≤ f i) → (a b n : ℕ) → a <ℕ b → b <ℕ n
+      → f a + f b ≤ sum f n
+  unfolding sum
+  pair_le_sum f pos a b zero ab h = absurd omega
+  pair_le_sum f pos a b (suc n) ab h =
+      let cases : (b <ℕ n) ⊎ (b ≡ n) = omega in
+      elim cases
+        [ inl lt ↦ let before = pair_le_sum f pos a b n ab lt in linear (before & pos n) (reify atom)
+        | inr same ↦
+            let one = term_le_sum f pos a n (subst (λ c. a <ℕ c) same ab) in
+            subst (λ c. f a + f c ≤ sum f n + f n) (sym same) (linear one (reify atom)) ]
+
+  -- Terms within c times one sum plus b each: the sums are within c times the sum plus k b.
+  pub sum_close : (f g : ℕ → ℝ) (c b : ℝ) (k : ℕ)
+      → ((j : ℕ) → j <ℕ k → f j - g j ≤± c * g j + b)
+      → sum f k - sum g k ≤± c * sum g k + whole k * b
+  unfolding sum
+  sum_close f g c b zero h = (linear tt (reify atom), linear tt (reify atom))
+  sum_close f g c b (suc k) h =
+      let before = sum_close f g c b k (λ j l. h j omega) in
+      let now = h k omega in
+      let next = multiple b (of_≡ (whole-suc {R = ℝ} k)) in
+      let facts = before.0 & before.1 & now.0 & now.1 & next in
+      (linear facts (reify atom), linear facts (reify atom))
+
+  -- Terms at most c times one sum plus b each: the sum is at most c times the sum plus k b.
+  pub sum_le_affine : (f g : ℕ → ℝ) (c b : ℝ) (k : ℕ)
+      → ((j : ℕ) → j <ℕ k → f j ≤ c * g j + b)
+      → sum f k ≤ c * sum g k + whole k * b
+  unfolding sum
+  sum_le_affine f g c b zero h = linear tt (reify atom)
+  sum_le_affine f g c b (suc k) h =
+      let before = sum_le_affine f g c b k (λ j l. h j omega) in
+      let next = multiple b (of_≡ (whole-suc {R = ℝ} k)) in
+      linear (before & h k omega & next) (reify atom)
+
+  -- The size of a sum is at most the sum of the sizes.
+  pub sum_within : (f : ℕ → ℝ) (k : ℕ) → sum f k ≤± sum (λ j. abs (f j)) k
+  unfolding sum
+  sum_within f zero = (linear tt (reify atom), linear tt (reify atom))
+  sum_within f (suc k) =
+      let before = sum_within f k in
+      let now = ≤±-abs (f k) in
+      let facts = before.0 & before.1 & now.0 & now.1 in
+      (linear facts (reify atom), linear facts (reify atom))

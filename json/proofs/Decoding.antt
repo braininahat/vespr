@@ -1,0 +1,225 @@
+-- The answers for `decode_at` and `utf8`.
+from RattleGenerated.Prelude use ThisTarget
+mod Decoding ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, suc, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.json.crate.needs use
+    decode_at-returns-then-b0-lt128-goal, decode_at-returns-then-b0-lt194-goal,
+    decode_at-returns-then-b0-gt244-goal, decode_at-returns-then-n-lt2-goal,
+    decode_at-returns-then-not-cont-goal, decode_at-returns-then-b0-lt224-goal,
+    decode_at-returns-then-n-lt3-goal, decode_at-returns-then-not-three_ok-goal,
+    decode_at-returns-then-b0-lt240-goal, decode_at-returns-then-n-lt4-goal,
+    decode_at-returns-then-not-four_ok-goal, decode_at-returns-goal,
+    utf8-loop-p-init-goal, utf8-returns-else-decode_at-goal, utf8-loop-p-preserved-goal, utf8-returns-goal
+from Rattle.json.crate.proofs.Text use drop_at, drop_end, drop_next
+from Rattle.json.crate.proofs.Utf8 use
+    all_snoc, bytes_one, char_four, char_three, char_two, four_bad, four_short, lead_high, lead_low,
+    no_text, scalar_small, step_text, three_bad, three_short, two_bad, two_short, utf8_snoc
+from Rattle.json.specs use decode1
+from native.List use drop, get_elem?, length, length-drop
+from std.Bool use So
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from vespr.Tokenizer use utf8, utf8_char
+
+pub decode_at-returns-then-b0-lt128 {𝓁} : decode_at-returns-then-b0-lt128-goal {𝓁}
+decode_at-returns-then-b0-lt128 known =
+    let B = known.args.bytes.now in
+    let p = known.args.p in
+    let x = known.b0.result in
+    let e0 : get_elem? B p ≡ some x = known.element-bytes.is ∙ ap some (sym known.b0.is) in
+    let d0 = drop_at B p x e0 in
+    (d0 ∙ sym (ap (λ l. l ++ drop (p + 1) B) (bytes_one x known.if-b0-lt128.is)),
+     scalar_small x (omega only known.if-b0-lt128.is),
+     omega,
+     omega only (known.requires))
+
+pub decode_at-returns-then-b0-lt194 {𝓁} : decode_at-returns-then-b0-lt194-goal {𝓁}
+decode_at-returns-then-b0-lt194 known =
+    let B = known.args.bytes.now in
+    let p = known.args.p in
+    let x = known.b0.result in
+    let e0 : get_elem? B p ≡ some x = known.element-bytes.is ∙ ap some (sym known.b0.is) in
+    ap decode1 (drop_at B p x e0) ∙ lead_low x _ known.if-b0-lt128.is known.if-b0-lt194.is
+
+pub decode_at-returns-then-b0-gt244 {𝓁} : decode_at-returns-then-b0-gt244-goal {𝓁}
+decode_at-returns-then-b0-gt244 known =
+    let B = known.args.bytes.now in
+    let p = known.args.p in
+    let x = known.b0.result in
+    let e0 : get_elem? B p ≡ some x = known.element-bytes.is ∙ ap some (sym known.b0.is) in
+    ap decode1 (drop_at B p x e0) ∙ lead_high x _ known.if-b0-gt244.is
+
+pub decode_at-returns-then-n-lt2 {𝓁} : decode_at-returns-then-n-lt2-goal {𝓁}
+decode_at-returns-then-n-lt2 known =
+    let B = known.args.bytes.now in
+    let p = known.args.p in
+    let x = known.b0.result in
+    let e0 : get_elem? B p ≡ some x = known.element-bytes.is ∙ ap some (sym known.b0.is) in
+    let short : length (drop (p + 1) B) < 1 =
+      omega only (length-drop (p + 1) B, known.len-n.ensures.value, known.if-n-lt2.is, known.requires) in
+    ap decode1 (drop_at B p x e0) ∙ two_short x _ known.if-b0-lt194.is known.if-b0-lt224.is short
+
+pub decode_at-returns-then-not-cont {𝓁} : decode_at-returns-then-not-cont-goal {𝓁}
+decode_at-returns-then-not-cont known =
+    let B = known.args.bytes.now in
+    let p = known.args.p in
+    let x = known.b0.result in
+    let y = known.b1.result in
+    let e0 : get_elem? B p ≡ some x = known.element-bytes.is ∙ ap some (sym known.b0.is) in
+    let e1 : get_elem? B (p + 1) ≡ some y = known.element-bytes-2.is ∙ ap some (sym known.b1.is) in
+    let d = drop_at B p x e0 ∙ ap (λ l. x ∷ l) (drop_next B (p + 1) y (p + 2) e1 (omega)) in
+    ap decode1 d ∙ two_bad x y _ known.if-b0-lt194.is known.if-b0-lt224.is
+      (sym known.cont.ensures.value ∙ known.if-not-cont.is)
+
+pub decode_at-returns-then-b0-lt224 {𝓁} : decode_at-returns-then-b0-lt224-goal {𝓁}
+decode_at-returns-then-b0-lt224 known =
+    let B = known.args.bytes.now in
+    let p = known.args.p in
+    let x = known.b0.result in
+    let y = known.b1.result in
+    let e0 : get_elem? B p ≡ some x = known.element-bytes.is ∙ ap some (sym known.b0.is) in
+    let e1 : get_elem? B (p + 1) ≡ some y = known.element-bytes-2.is ∙ ap some (sym known.b1.is) in
+    let d = drop_at B p x e0 ∙ ap (λ l. x ∷ l) (drop_next B (p + 1) y (p + 2) e1 (omega)) in
+    let ch = char_two x y known.if-b0-lt194.is known.if-b0-lt224.is
+      (sym known.cont.ensures.value ∙ known.if-not-cont.is) in
+    (d ∙ sym (ap (λ l. l ++ drop (p + 2) B) ch.0),
+     ch.1,
+     omega,
+     omega only (known.len-n.ensures.value, known.if-n-lt2.is, known.requires))
+
+pub decode_at-returns-then-n-lt3 {𝓁} : decode_at-returns-then-n-lt3-goal {𝓁}
+decode_at-returns-then-n-lt3 known =
+    let B = known.args.bytes.now in
+    let p = known.args.p in
+    let x = known.b0.result in
+    let e0 : get_elem? B p ≡ some x = known.element-bytes.is ∙ ap some (sym known.b0.is) in
+    let short : length (drop (p + 1) B) < 2 =
+      omega only (length-drop (p + 1) B, known.len-n.ensures.value, known.if-n-lt3.is, known.requires) in
+    ap decode1 (drop_at B p x e0) ∙ three_short x _ known.if-b0-lt224.is known.if-b0-lt240.is short
+
+pub decode_at-returns-then-not-three_ok {𝓁} : decode_at-returns-then-not-three_ok-goal {𝓁}
+decode_at-returns-then-not-three_ok known =
+    let B = known.args.bytes.now in
+    let p = known.args.p in
+    let x = known.b0.result in
+    let y = known.b1.result in
+    let z = known.b2.result in
+    let e0 : get_elem? B p ≡ some x = known.element-bytes.is ∙ ap some (sym known.b0.is) in
+    let e1 : get_elem? B (p + 1) ≡ some y = known.element-bytes-2.is ∙ ap some (sym known.b1.is) in
+    let e2 : get_elem? B (p + 2) ≡ some z = known.element-bytes-3.is ∙ ap some (sym known.b2.is) in
+    let d = drop_at B p x e0 ∙ ap (λ l. x ∷ l) (drop_next B (p + 1) y (p + 2) e1 (omega)
+      ∙ ap (λ l. y ∷ l) (drop_next B (p + 2) z (p + 3) e2 (omega))) in
+    ap decode1 d ∙ three_bad x y z _ known.if-b0-lt224.is known.if-b0-lt240.is
+      (sym known.three_ok.ensures.value ∙ known.if-not-three_ok.is)
+
+pub decode_at-returns-then-b0-lt240 {𝓁} : decode_at-returns-then-b0-lt240-goal {𝓁}
+decode_at-returns-then-b0-lt240 known =
+    let B = known.args.bytes.now in
+    let p = known.args.p in
+    let x = known.b0.result in
+    let y = known.b1.result in
+    let z = known.b2.result in
+    let e0 : get_elem? B p ≡ some x = known.element-bytes.is ∙ ap some (sym known.b0.is) in
+    let e1 : get_elem? B (p + 1) ≡ some y = known.element-bytes-2.is ∙ ap some (sym known.b1.is) in
+    let e2 : get_elem? B (p + 2) ≡ some z = known.element-bytes-3.is ∙ ap some (sym known.b2.is) in
+    let d = drop_at B p x e0 ∙ ap (λ l. x ∷ l) (drop_next B (p + 1) y (p + 2) e1 (omega)
+      ∙ ap (λ l. y ∷ l) (drop_next B (p + 2) z (p + 3) e2 (omega))) in
+    let ch = char_three x y z known.if-b0-lt224.is known.if-b0-lt240.is
+      (sym known.three_ok.ensures.value ∙ known.if-not-three_ok.is) in
+    (d ∙ sym (ap (λ l. l ++ drop (p + 3) B) ch.0),
+     ch.1,
+     omega,
+     omega only (known.len-n.ensures.value, known.if-n-lt3.is, known.requires))
+
+pub decode_at-returns-then-n-lt4 {𝓁} : decode_at-returns-then-n-lt4-goal {𝓁}
+decode_at-returns-then-n-lt4 known =
+    let B = known.args.bytes.now in
+    let p = known.args.p in
+    let x = known.b0.result in
+    let e0 : get_elem? B p ≡ some x = known.element-bytes.is ∙ ap some (sym known.b0.is) in
+    let short : length (drop (p + 1) B) < 3 =
+      omega only (length-drop (p + 1) B, known.len-n.ensures.value, known.if-n-lt4.is, known.requires) in
+    ap decode1 (drop_at B p x e0) ∙ four_short x _ known.if-b0-lt240.is known.if-b0-gt244.is short
+
+pub decode_at-returns-then-not-four_ok {𝓁} : decode_at-returns-then-not-four_ok-goal {𝓁}
+decode_at-returns-then-not-four_ok known =
+    let B = known.args.bytes.now in
+    let p = known.args.p in
+    let x = known.b0.result in
+    let y = known.b1.result in
+    let z = known.b2.result in
+    let w = known.b3.result in
+    let e0 : get_elem? B p ≡ some x = known.element-bytes.is ∙ ap some (sym known.b0.is) in
+    let e1 : get_elem? B (p + 1) ≡ some y = known.element-bytes-2.is ∙ ap some (sym known.b1.is) in
+    let e2 : get_elem? B (p + 2) ≡ some z = known.element-bytes-3.is ∙ ap some (sym known.b2.is) in
+    let e3 : get_elem? B (p + 3) ≡ some w = known.element-bytes-4.is ∙ ap some (sym known.b3.is) in
+    let d = drop_at B p x e0 ∙ ap (λ l. x ∷ l) (drop_next B (p + 1) y (p + 2) e1 (omega)
+      ∙ ap (λ l. y ∷ l) (drop_next B (p + 2) z (p + 3) e2 (omega)
+      ∙ ap (λ l. z ∷ l) (drop_next B (p + 3) w (p + 4) e3 (omega)))) in
+    ap decode1 d ∙ four_bad x y z w _ known.if-b0-lt240.is known.if-b0-gt244.is
+      (sym known.four_ok.ensures.value ∙ known.if-not-four_ok.is)
+
+pub decode_at-returns {𝓁} : decode_at-returns-goal {𝓁}
+decode_at-returns known =
+    let B = known.args.bytes.now in
+    let p = known.args.p in
+    let x = known.b0.result in
+    let y = known.b1.result in
+    let z = known.b2.result in
+    let w = known.b3.result in
+    let e0 : get_elem? B p ≡ some x = known.element-bytes.is ∙ ap some (sym known.b0.is) in
+    let e1 : get_elem? B (p + 1) ≡ some y = known.element-bytes-2.is ∙ ap some (sym known.b1.is) in
+    let e2 : get_elem? B (p + 2) ≡ some z = known.element-bytes-3.is ∙ ap some (sym known.b2.is) in
+    let e3 : get_elem? B (p + 3) ≡ some w = known.element-bytes-4.is ∙ ap some (sym known.b3.is) in
+    let d = drop_at B p x e0 ∙ ap (λ l. x ∷ l) (drop_next B (p + 1) y (p + 2) e1 (omega)
+      ∙ ap (λ l. y ∷ l) (drop_next B (p + 2) z (p + 3) e2 (omega)
+      ∙ ap (λ l. z ∷ l) (drop_next B (p + 3) w (p + 4) e3 (omega)))) in
+    let ch = char_four x y z w known.if-b0-lt240.is known.if-b0-gt244.is
+      (sym known.four_ok.ensures.value ∙ known.if-not-four_ok.is) in
+    (d ∙ sym (ap (λ l. l ++ drop (p + 4) B) ch.0),
+     ch.1,
+     omega,
+     omega only (known.len-n.ensures.value, known.if-n-lt4.is, known.requires))
+
+pub utf8-loop-p-init {𝓁} : utf8-loop-p-init-goal {𝓁}
+unfolding utf8 vespr.Tokenizer.all_scalar
+utf8-loop-p-init known =
+    let o = known.new-out.ensures.value in
+    (omega, known.len-n.ensures.value, rw o refl, rw o refl, λ h. h)
+
+pub utf8-returns-else-decode_at {𝓁} : utf8-returns-else-decode_at-goal {𝓁}
+utf8-returns-else-decode_at known =
+    let B = known.args.bytes.now in
+    let p = known.loop-p.p in
+    let inv = known.loop-p.invariant in
+    let d : decode1 (drop p B) ≡ none = rw known.in-None.is at known.decode_at-c.ensures.value in
+    let some_left : 0 < length (drop p B) = omega only (length-drop p B, inv.1, known.loop-p-test.is) in
+    inv.4 (no_text (drop p B) some_left d)
+
+pub utf8-loop-p-preserved {𝓁} : utf8-loop-p-preserved-goal {𝓁}
+utf8-loop-p-preserved known =
+    let B = known.args.bytes.now in
+    let p = known.loop-p.p in
+    let out = known.loop-p.out in
+    let c = known.in-Some.field-0.0 in
+    let q = known.in-Some.field-0.1 in
+    let inv = known.loop-p.invariant in
+    let ds = rw known.in-Some.is at known.decode_at-c.ensures.value in
+    let push = known.push.ensures.value in
+    (omega only (ds.3, inv.1),
+     inv.1,
+     ap (λ l. utf8 l ++ drop q B) push ∙ ap (λ l. l ++ drop q B) (utf8_snoc out c)
+       ∙ append_assoc (utf8 out) (utf8_char c) (drop q B) ∙ ap (λ l. utf8 out ++ l) (sym ds.0) ∙ inv.2,
+     subst (λ l. So (vespr.Tokenizer.all_scalar l)) (sym push) (all_snoc out c inv.3 ds.1),
+     λ h. inv.4 (step_text (drop p B) (drop q B) c ds.0 ds.1 h))
+
+pub utf8-returns {𝓁} : utf8-returns-goal {𝓁}
+utf8-returns known =
+    let B = known.args.bytes.now in
+    let p = known.loop-p.p in
+    let out = known.loop-p.out in
+    let inv = known.loop-p.invariant in
+    let gone = drop_end B p (omega only (known.loop-p-test.is, inv.0, inv.1)) in
+    (sym (append-nil (utf8 out)) ∙ ap (λ l. utf8 out ++ l) (sym gone) ∙ inv.2, inv.3)

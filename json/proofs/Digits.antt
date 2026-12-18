@@ -1,0 +1,36 @@
+-- Runs of digits, and copies of a text's code points.
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.json.crate.proofs.Text use drop_at, drop_end, got, in_range
+from native.List use drop, get_elem?, get_or, length, take, get_or-drop, length-drop, take-suc
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from vespr.Json use is_digit
+from vespr.Tokenizer use run
+
+pub run_more : (t : List ℕ) (p c : ℕ) → get_elem? t p ≡ some c → 48 ≤ c → c ≤ 57
+    → run is_digit (drop p t) ≡ suc (run is_digit (drop (p + 1) t))
+unfolding run
+run_more t p c e a b = rw (drop_at t p c e) grind_qf
+
+pub run_stop : (t : List ℕ) (p c : ℕ) → get_elem? t p ≡ some c → (c < 48) ⊎ (57 < c)
+    → run is_digit (drop p t) ≡ 0
+unfolding run
+run_stop t p c e w = rw (drop_at t p c e) grind_qf
+
+pub run_end : (t : List ℕ) (p : ℕ) → length t ≤ p → run is_digit (drop p t) ≡ 0
+unfolding run
+run_end t p h = rw (drop_end t p h) refl
+
+pub take_more : (t : List ℕ) (s i c : ℕ) → get_elem? t i ≡ some c → s ≤ i
+    → take (i - s) (drop s t) ++ [ c ] ≡ take (i + 1 - s) (drop s t)
+take_more t s i c e h =
+    let n = length-drop s t in
+    let r = in_range t i c e in
+    let lt : i - s < length (drop s t) = omega only (n, r, h) in
+    let step = take-suc (drop s t) (i - s) 0 lt in
+    let g1 = get_or-drop s t (i - s) 0 in
+    let e1 : s + (i - s) ≡ i = omega only h in
+    let e2 : suc (i - s) ≡ i + 1 - s = omega only h in
+    rw (g1, e1, got t i c e, e2) at (sym step)

@@ -1,0 +1,167 @@
+-- The mean: a sum rounded term by term, then divided by n.
+
+from Prim.Native.Nat use ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌, ◌^◌ as ◌^ℕ◌
+from Rattle.lemmas.specs.Prelude use
+    Float, abs, atom, binary32, follows, inl, inr, linear, ap, refl, subst, sym, whole, whole-add,
+    whole-mul, whole-suc, whole_mono, whole_nonneg, ℕ, ℝ, ℝ_field, ≤±-abs, ≤±-mul, 𝟘, 𝟙, ◌&◌,
+    ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌∙◌, ◌≡◌, ◌≤±◌, ◌≤◌, ◌✕◌, ≤_refl, ≤_trans, of_≡, to_≡, multiple, suc,
+    zero, false, rat, of_int, pos, ≤_antisymm
+from Rattle.lemmas.specs.Floats use Rounds, add_rounds, div_rounds, huge, rounding_error
+from Rattle.kernels.specs use IsFinite, real, vec, zero as float_zero
+from Rattle.norm.specs use InputFits, MeanNear, acc_tol, avg, size_avg
+from Rattle.norm.crate.proofs.Basics use count_float, recip_mul
+from Rattle.norm.crate.proofs.Sums use abs_nonneg, acc_step, sum_within
+from RattleIeee.Arithmetic use add, div
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, length
+from native.Rat use ◌//◌
+from reals.Field.Sum use sum, sum-const, sum_mono, sum_nonneg
+from std.List use List
+from std.Option use some, some-injective
+from vespr.Faithful use tiny, unit
+from vespr.Ops use mean
+from vespr.Real use reciprocal, reciprocal_nonneg
+from RattleIeee.Bits use of_bits
+from RattleFloats.Value use val
+
+mod _ where
+  unfolding follows
+
+  -- The sizes of the first i entries add up to at most i 2⁵².
+  pub sizes_below : (xs : List Float) (i : ℕ) → InputFits xs → i ≤ℕ length xs
+      → sum (λ k. abs (vec xs k)) i ≤ whole i * whole (2 ^ℕ 52)
+  sizes_below xs i (fx, npos, few, big) h =
+      ≤_trans _ _ _ (sum_mono (λ k. abs (vec xs k)) (λ k. whole (2 ^ℕ 52)) i (λ k l. big k omega))
+        (linear (of_≡ (sum-const (whole (2 ^ℕ 52)) i)) (reify atom))
+
+  -- One trip of the loop that sums the entries.
+  pub mean_step : (xs : List Float) (i : ℕ) (acc v : Float)
+      → InputFits xs
+      → i <ℕ length xs
+      → get_elem? xs i ≡ some v
+      → IsFinite acc
+      → real acc - sum (vec xs) i ≤± acc_tol (whole i) (sum (λ k. abs (vec xs k)) i)
+      → IsFinite (add binary32 acc v)
+        × (real (add binary32 acc v) - sum (vec xs) (suc i)
+            ≤± acc_tol (whole (suc i)) (sum (λ k. abs (vec xs k)) (suc i)))
+  unfolding sum
+  mean_step xs i acc v fits lt gx facc close =
+      let (fx, npos, few, big) = fits in
+      let ex : get_or xs i float_zero ≡ v =
+        some-injective _ _ (sym (get_elem?-eq-get_or xs float_zero lt) ∙ gx) in
+      let fv : IsFinite v = subst IsFinite ex (fx i lt) in
+      let rounds = add_rounds binary32 acc v facc fv in
+      let z : ℝ = vec xs i in
+      let w : ℝ = abs z in
+      let s : ℝ = sum (λ k. abs (vec xs k)) i in
+      let p : ℝ = sum (vec xs) i in
+      let K : ℝ = whole i in
+      let within = sum_within (vec xs) i in
+      let zabs = ≤±-abs z in
+      let zb = big i lt in
+      let sb = sizes_below xs i fits omega in
+      let pK = whole_nonneg ℝ i in
+      let bK = whole_mono ℝ i 1048576 omega in
+      let ps : 𝟘 ≤ s = linear (within.0 & within.1) (reify atom) in
+      let size : ℝ = s + w + acc_tol K s in
+      let facts =
+        close.0 & close.1 & within.0 & within.1 & zabs.0 & zabs.1 & zb & sb & pK & bK & ps
+          & bK ✕ ps in
+      let fits' : (real acc + real (get_or xs i float_zero) ≤± size) × (size ≤ whole 2 * huge) =
+        ((linear facts (reify atom), linear facts (reify atom)), linear facts (reify atom)) in
+      let (finite, err) =
+        rounding_error (subst (λ q. Rounds binary32 (add binary32 acc v) (real acc + real q)) (sym ex) rounds)
+          size fits' in
+      let next = acc_step K s w z (real acc) p (real (add binary32 acc v)) (pK, bK, ps, within, zabs) close err in
+      (finite, subst (λ c. real (add binary32 acc v) - (p + z) ≤± acc_tol c (s + w)) (sym (whole-suc i)) next)
+
+  -- n is a float, and dividing by it costs one more rounding.
+  mean_end' : (xs : List Float) (i : ℕ) (acc : Float)
+      → InputFits xs
+      → i ≡ length xs
+      → IsFinite acc
+      → real acc - sum (vec xs) i ≤± acc_tol (whole i) (sum (λ k. abs (vec xs k)) i)
+      → MeanNear xs (div binary32 acc (of_int binary32 (pos (length xs))))
+  unfolding mean
+  mean_end' xs i acc fits all facc close0 =
+      let (fx, npos, few, big) = fits in
+      let n : ℕ = length xs in
+      let close = subst (λ c. real acc - sum (vec xs) c ≤± acc_tol (whole c) (sum (λ k. abs (vec xs k)) c)) all close0 in
+      let nf : Float = of_int binary32 (pos n) in
+      let (fnf, vnf) = count_float n omega in
+      let N : ℝ = whole n in
+      let r : ℝ = reciprocal n in
+      let nr : N * r ≡ 𝟙 = recip_mul n npos in
+      let pr : 𝟘 ≤ r = reciprocal_nonneg n in
+      let one : whole 1 ≤ N = whole_mono ℝ 1 n omega in
+      let nonzero : ¬ (real nf ≡ 𝟘) = λ e. linear (of_≡ (sym vnf ∙ e) & one) (reify atom) in
+      let (k, nk, rounds) = div_rounds binary32 acc nf facc fnf nonzero in
+      let nk' : N * k ≡ 𝟙 = subst (λ q. q * k ≡ 𝟙) vnf nk in
+      let kr : k ≡ r = to_≡ (linear (multiple k (of_≡ nr) & multiple r (of_≡ nk')) (reify atom)) in
+      let S : ℝ = sum (vec xs) n in
+      let P : ℝ = sum (λ k. abs (vec xs k)) n in
+      let a : ℝ = real acc in
+      let within = sum_within (vec xs) n in
+      let sb = sizes_below xs n fits omega in
+      let bN = whole_mono ℝ n 1048576 omega in
+      let pP : 𝟘 ≤ P = linear (within.0 & within.1) (reify atom) in
+      let T : ℝ = acc_tol N P in
+      let ak : a * k ≤± (P + T) * r =
+        ≤±-mul _ _ _ _ (linear (close.0 & close.1 & within.0 & within.1) (reify atom), linear (close.0 & close.1 & within.0 & within.1) (reify atom))
+          (linear (of_≡ kr & pr) (reify atom), linear (of_≡ kr & pr) (reify atom)) in
+      let size : ℝ = (P + T) * r in
+      let base =
+        of_≡ nr & multiple P (of_≡ nr) & pr & pP & sb & bN & pP ✕ pr & of_≡ kr in
+      let small : size ≤ whole 2 * huge = linear (base & sb ✕ pr) (reify atom) in
+      let (finite, err) = rounding_error rounds size (ak, small) in
+      let w2 : whole (2 *ℕ n +ℕ 2) ≡ whole 2 * N + whole 2 = whole-add (2 *ℕ n) 2 ∙ ap (λ c. c + whole 2) (whole-mul 2 n) in
+      let facts =
+        base & err.0 & err.1 & close.0 & close.1 & pr ✕ close.0 & pr ✕ close.1
+          & multiple k (of_≡ kr) & multiple a (of_≡ kr) & multiple (unit * (P * r)) (of_≡ w2) in
+      (finite, (linear facts (reify atom), linear facts (reify atom)))
+
+  pub mean_end : (xs : List Float) (i n' : ℕ) (acc : Float)
+      → InputFits xs
+      → i ≡ length xs
+      → n' ≡ length xs
+      → IsFinite acc
+      → real acc - sum (vec xs) i ≤± acc_tol (whole i) (sum (λ k. abs (vec xs k)) i)
+      → MeanNear xs (div binary32 acc (of_int binary32 (pos n')))
+  mean_end xs i n' acc fits all hn facc close0 =
+      subst (λ q. MeanNear xs (div binary32 acc (of_int binary32 (pos q)))) (sym hn)
+        (mean_end' xs i acc fits all facc close0)
+
+pub sum_start : (f g : ℕ → ℝ) → real (of_bits binary32 0) - sum f 0 ≤± acc_tol (whole 0) (sum g 0)
+unfolding sum val follows
+sum_start f g = (linear tt (reify atom), linear tt (reify atom))
+
+-- What the Spec's means are made of: the sum times 1/n, with n at most 2²⁰.
+pub avg_facts : (xs : List Float) → InputFits xs
+    → (whole (length xs) * reciprocal (length xs) ≡ 𝟙) × (𝟘 ≤ reciprocal (length xs))
+      × (whole {R = ℝ} 1 ≤ whole (length xs)) × (whole {R = ℝ} (length xs) ≤ whole 1048576)
+      × (avg xs ≤± size_avg xs) × (𝟘 ≤ size_avg xs) × (size_avg xs ≤ whole (2 ^ℕ 52))
+unfolding mean follows
+avg_facts xs fits =
+    let (fx, npos, few, big) = fits in
+    let n : ℕ = length xs in
+    let nr = recip_mul n npos in
+    let pr = reciprocal_nonneg n in
+    let within = sum_within (vec xs) n in
+    let sb = sizes_below xs n fits omega in
+    let P : ℝ = sum (λ k. abs (vec xs k)) n in
+    let pP : 𝟘 ≤ P = linear (within.0 & within.1) (reify atom) in
+    let facts = of_≡ nr & multiple P (of_≡ nr) & pr & pP & sb & pr ✕ within.0 & pr ✕ within.1 & pr ✕ sb & pP ✕ pr in
+    (nr, pr, whole_mono ℝ 1 n omega, whole_mono ℝ n 1048576 omega,
+      (linear facts (reify atom), linear facts (reify atom)), linear facts (reify atom), linear facts (reify atom))
+
+-- The computed mean is at most 5/4 · 2⁵² in size.
+pub mean_small : (xs : List Float) (m : Float) → InputFits xs → MeanNear xs m
+    → real m ≤± whole (2 ^ℕ 52) * rat (5 // 4)
+unfolding follows
+mean_small xs m fits (fm, close) =
+    let (nr, pr, one, bN, within, pA, bA) = avg_facts xs fits in
+    let n : ℕ = length xs in
+    let A : ℝ = size_avg xs in
+    let w2 : whole (2 *ℕ n +ℕ 2) ≡ whole 2 * whole n + whole 2 = whole-add (2 *ℕ n) 2 ∙ ap (λ c. c + whole 2) (whole-mul 2 n) in
+    let facts =
+      close.0 & close.1 & within.0 & within.1 & pA & bA & bN & one & multiple (unit * A) (of_≡ w2) & bN ✕ pA in
+    (linear facts (reify atom), linear facts (reify atom))

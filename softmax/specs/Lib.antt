@@ -1,12 +1,16 @@
 -- What the softmax kernel promises, in the Spec's terms.
-from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌
-from native.List use length
-from reals.Field.CompleteField use abs
+from Prim.Native.Nat use ℕ, ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌<◌, ◌^◌
+from native.List use get_or, length
+from native.Rat use ◌//◌
+from reals.Field.CompleteField use abs, min, ◌≤±◌
+from reals.Field.Sum use sum
 from std.List use List
-from Rattle.kernels.specs use AllFinite, vec
+from std.Path use ◌≡◌
+from Rattle.kernels.specs use AllFinite, IsFinite, real, vec, zero
 from Rattle.lemmas.specs.Prelude use Float
-from vespr.Faithful use NearSoftmax
-from vespr.Real use whole, ℝ, ℝ_field, ◌≤◌
+from vespr.Faithful use Near, NearSoftmax, tiny, unit
+from vespr.Ops use softmax
+from vespr.Real use exp, rat, whole, ℝ, ℝ_archimedean, ℝ_complete, ℝ_field, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
 
 -- The scores: finite and at most 2⁶⁴ in size, 1 to 2²⁰ of them.
 abbrev pub SoftmaxFits : List Float → Type 0
@@ -17,3 +21,53 @@ SoftmaxFits ss =
 -- The weights are finite and each within its Stage tolerance of the exact softmax.
 abbrev pub NearSoftmaxAll : (ss ps : List Float) → Type 0
 NearSoftmaxAll ss ps = AllFinite ps × NearSoftmax (length ss) (vec ss) (vec ps)
+
+-- ---- What the proof tracks between the loops
+
+-- The sum of the scores' sizes.
+abbrev pub size : List Float → ℝ
+size ss = sum (λ k. abs (vec ss k)) (length ss)
+
+-- top is finite, it is one of the first k scores, and none of them is larger.
+abbrev pub TopUpto : (ss : List Float) (k : ℕ) (top : Float) → Type 0
+TopUpto ss k top =
+    IsFinite top × ((m : ℕ) × (m < k) × (get_or ss m zero ≡ top))
+      × ((j : ℕ) → j < k → vec ss j ≤ real top)
+
+-- The exact weight of score j once the top is taken off: e^(s j − top).
+abbrev pub weight : List Float → Float → ℕ → ℝ
+weight ss top j = exp (vec ss j - real top)
+
+-- The relative error of a computed weight: rounding s j − top costs about the size of the
+-- difference, which is at most the scores' size, and below e^-202 a weight hardly counts.
+abbrev pub spread : List Float → ℝ
+spread ss = unit * (min (size ss) (whole 202) + whole 2)
+
+-- The absolute error of a computed weight: 2^-140.
+abbrev pub stray : ℝ
+stray = rat (1 // (2 ^ 140))
+
+-- e stands for the weight of score j.
+abbrev pub ExpNear : (ss : List Float) (top : Float) (j : ℕ) (e : Float) → Type 0
+ExpNear ss top j e = IsFinite e × (real e - weight ss top j ≤± spread ss * weight ss top j + stray)
+
+abbrev pub ExpsUpto : (ss : List Float) (top : Float) (k : ℕ) (es : List Float) → Type 0
+ExpsUpto ss top k es = (j : ℕ) → j < k → ExpNear ss top j (get_or es j zero)
+
+-- total stands for the sum of the first k computed weights, within 9/8 k units of their size.
+abbrev pub TotalNear : (k : ℕ) (es : List Float) (total : Float) → Type 0
+TotalNear k es total =
+    IsFinite total
+      × (real total - sum (vec es) k
+          ≤± rat (9 // 8) * unit * whole k * sum (λ j. abs (vec es j)) k + whole k * unit * tiny)
+      × (sum (λ j. abs (vec es j)) k ≤ whole 2 * whole k)
+
+-- r is finite and stands for weight j of the softmax of ss.
+abbrev pub NearOne : (ss : List Float) (j : ℕ) (r : Float) → Type 0
+NearOne ss j r =
+    IsFinite r
+      × Near
+          (unit * (whole (2 *ℕ (length ss +ℕ 34)) + whole 2 * sum (λ k. abs (vec ss k)) (length ss))
+              * softmax (length ss) (vec ss) j
+            + tiny)
+          (real r) (softmax (length ss) (vec ss) j)
