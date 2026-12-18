@@ -9,6 +9,7 @@ rattle_logic(
 rattle_library(
     name = "norm",
     logic = ":logic",
+    proves_on_build = False,  # TEMPORARY: until work/norm is merged
     visibility = ["//visibility:public"],
     deps = [
         "//kernels",

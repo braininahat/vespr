@@ -1,1 +1,10 @@
-{"name": "compose","mounts": {"std": "../antt/lib","native": "../antt/lib/native","reals": "../antt/lib/reals","vespr": "../spec","RattleFloats": "../../rattle/rattle/logic/floats","RattleIeee": "../../rattle/rattle/logic/semantics/ieee","RattleIntegers": "../../rattle/rattle/logic/semantics/integers","RattleSep": "../../rattle/rattle/logic/sep","RattleTriples": "../../rattle/rattle/logic/triples"},"native-extensions": ["nat"]}
+{
+  "name": "compose",
+  "mounts": {
+    "std": "../antt/lib",
+    "native": "../antt/lib/native",
+    "reals": "../antt/lib/reals",
+    "vespr": "../spec"
+  },
+  "native-extensions": ["nat"]
+}

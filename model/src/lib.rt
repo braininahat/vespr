@@ -1,0 +1,28 @@
+//! GPT-2 small, one position at a time.
+
+#![targets("x86_64-linux")]
+
+use kernels::add;
+
+pub struct Block {
+    pub ln_1_g: Vec<f32>,
+    pub ln_1_b: Vec<f32>,
+}
+
+pub struct Weights {
+    pub wte: Vec<f32>,
+    pub wpe: Vec<f32>,
+    pub blocks: Vec<Block>,
+}
+
+/// The embedding of a token at a position.
+pub fn embed<level l>(w: &Weights, token: usize, pos: usize) -> Vec<f32>
+where
+    l >= 1,
+    logic l
+    requires { length w.now.wte ≡ 0 }
+{
+    let mut x = vec![0.0f32; 768];
+    add(&w.wte, token * 768, &w.wpe, pos * 768, x.as_mut_slice());
+    x
+}

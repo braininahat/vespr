@@ -1,0 +1,2 @@
+-- What the model's values stand for.
+from Prim.Native.Nat use ℕ

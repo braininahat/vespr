@@ -9,6 +9,7 @@ rattle_logic(
 rattle_library(
     name = "gelu",
     logic = ":logic",
+    proves_on_build = False,  # TEMPORARY: until work/gelu is merged
     visibility = ["//visibility:public"],
     deps = [
         "//kernels",

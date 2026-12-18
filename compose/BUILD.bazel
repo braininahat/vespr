@@ -1,0 +1,11 @@
+load("@rattle//bazel:antt.bzl", "antt_library")
+
+# Lemmas that put the Spec's stages together: a block's facts, a Faithful evaluation grown one
+# position at a time, and the sizes of stage results. Not part of the Spec: nothing here is a claim.
+antt_library(
+    name = "compose",
+    deps = [
+        "//spec",
+        "@rattle//antt:reals",
+    ],
+)
