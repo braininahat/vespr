@@ -41,16 +41,19 @@ A gate will check your commit and reject it unless ALL of these hold:
 - `bazel build //app:vespr //app:verdict` succeeds: every function's proof goals are answered.
 - spec/ is unchanged, app/specs/ is unchanged, and main's contract in app/src/main.rt (everything
   from `fn main` to the line before its body's `{`) is unchanged, character for character.
-- No new `axiom`, `postulate`, `proved = False`, `--unproved`, `#[unproved]`, `trusted` or
-  `foreign` anywhere (outside docs and bench).
+- Your commit changes only `<crate>/src/*.rt`, `<crate>/proofs/*.antt`, `<crate>/specs/*.antt`
+  and `compose/src/*.antt`: no BUILD.bazel, MODULE.bazel, .bazelrc, tests/, reference/, bench/ or
+  docs/ changes, and no new crates. The test and benchmark are taken from the base commit.
+- No new `axiom`, `postulate`, `proved = False`, `--unproved`, `#[unproved]`, `trusted`,
+  `foreign`, `unsafe`, `unconfined`, `proves_on_build`, `allow-holes`, `--interfaces` or
+  `native-extensions` anywhere (outside docs and bench).
 - `python3 tests/binary_vs_oracle.py bazel-bin/app/vespr` passes: the same text as the float64
   oracle on 12 prompts.
 - `python3 bench/run.py bazel-bin/app/vespr 7` reports more tokens per second than the current
   version (at least 2% more).
 You may change any other code, contract or proof, including the contracts of internal functions,
-as long as the build proves. Ideas, roughly in order of payoff: keep the cache across generated
-tokens instead of recomputing every position (a KV cache; compose/src/Traces.antt already proves a
-Faithful evaluation grows one position at a time); avoid the 113 MB cache allocation per token;
+as long as the build proves. The KV cache is done (see the history below). Ideas, roughly in order of
+payoff: avoid the 113 MB cache allocation per token;
 block the dense layers for cache reuse; SIMD with AVX2 (8 f32 lanes) in the dot products, which
 the Spec's tolerances allow since they hold in any order of summation; threads across output
 columns or heads (this machine has 7 performance cores; bench/run.py passes the thread count as
