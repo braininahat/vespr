@@ -7,4 +7,6 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 pub mod Small
 pub from Rattle.weights.crate.proofs.Small use
     word-returns, is_nat-returns,
-    shape_ok-returns-then-len-len, shape_ok-returns-then-not-is_nat, shape_ok-loop-i-preserved, shape_ok-returns
+    shape_ok-returns-then-len-len, shape_ok-returns-then-not-is_nat, shape_ok-loop-i-preserved, shape_ok-returns,
+    range-returns-then-len-ne2, range-returns-else-as_nat_below, range-overflow_add-a,
+    range-returns-else-as_nat_below-2, range-overflow_sub-b, range-returns
