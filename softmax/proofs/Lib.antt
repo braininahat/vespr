@@ -2,6 +2,7 @@ from RattleGenerated.Prelude use ThisTarget, inl, inr
 mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Sums
 pub mod Top
+pub mod Weights
 
 from Rattle.softmax.crate.needs use softmax-loop-k-init-goal, softmax-loop-k-preserved-goal
 from Rattle.softmax.crate.proofs.Top use top_keep, top_start, top_up
