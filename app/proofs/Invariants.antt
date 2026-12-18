@@ -1,0 +1,25 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from native.List use drop, get_or, length
+from std.Path use ◌≡◌
+from Rattle.json.specs use below
+from Rattle.vespr.crate.given use count_of-given, in_vocab-given
+from vespr.Json use digits_value
+from vespr.Run use count_of as spec_count_of
+
+-- acc is the value of the digits before i, below 1025, and the rest decide the count.
+abbrev pub count_of {𝓁} : count_of-given {𝓁, _}
+count_of = record {
+  loop-i = λ now. (now.i ≤ now.n) × (now.n ≡ length now.arg.now) × (now.acc < 1025)
+      × (below 1025 (spec_count_of now.arg.now) ≡ below 1025 (digits_value now.acc (drop now.i now.arg.now)));
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+-- Every id before k is in the vocabulary.
+abbrev pub in_vocab {𝓁} : in_vocab-given {𝓁, _}
+in_vocab = record {
+  loop-k = λ now. (now.k ≤ length now.ids.now)
+      × ((j : ℕ) → j < now.k → get_or now.ids.now j 0 < 50257);
+  loop-k-measure = λ now. length now.ids - now.k;
+}

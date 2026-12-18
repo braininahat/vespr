@@ -12,6 +12,9 @@ use std::env;
 
 ghost { from Rattle.files.specs use Exits, Safe };
 ghost { from Rattle.std.specs.System.Io use Own, all_calls };
+ghost { use vespr.Run as run };
+ghost { use Rattle.json.specs as json_specs };
+ghost { use Rattle.model.specs as model_specs };
 
 /// A call failed, or a path was bad.
 const FAILED: u8 = 1;
@@ -50,7 +53,13 @@ where
     let Some(n) = count_of(count) else { return REFUSED };
     let Some(text) = json::utf8(&prompt) else { return REFUSED };
     let Some(ids) = tokenizer::encode(&tables, &text) else { return REFUSED };
-    if ids.len() == 0 || ids.len() + n > 1024 || !in_vocab(&ids) {
+    if ids.len() == 0 {
+        return REFUSED;
+    }
+    if ids.len() + n > 1024 {
+        return REFUSED;
+    }
+    if !in_vocab(&ids) {
         return REFUSED;
     }
     let generated = model::generate(&weights, &ids, n);
@@ -61,29 +70,39 @@ where
     0
 }
 
-/// N, if it is written in decimal digits and at most 1024; any larger N leaves no room after a
-/// prompt, so the Spec refuses it too.
+/// N, if it is written in decimal digits and at most 1024. Any larger N leaves no room after a
+/// prompt, so the Spec refuses it too. Leading zeros are allowed, as the Spec allows them.
 #[total]
-fn count_of(arg: &[u8]) -> Option<usize> {
-    if arg.len() == 0 || arg.len() > 4 {
+fn count_of(arg: &[u8]) -> Option<usize>
+    ensures { result ≡ json_specs.below 1025 (run.count_of arg.now) }
+{
+    let n = arg.len();
+    if n == 0 {
         return None;
     }
-    let mut n = 0;
-    let mut k = 0;
-    while k < arg.len() {
-        let c = arg[k];
+    let mut acc: usize = 0;
+    let mut i = 0;
+    while i < n {
+        let c = arg[i];
         if c < 48 || c > 57 {
             return None;
         }
-        n = n * 10 + (c - 48) as usize;
-        k += 1;
+        let next = acc * 10 + (c - 48) as usize;
+        if next >= 1025 {
+            return None;
+        }
+        acc = next;
+        i += 1;
     }
-    if n > 1024 { None } else { Some(n) }
+    Some(acc)
 }
 
 /// Every id is in GPT-2's vocabulary.
 #[total]
-fn in_vocab(ids: &[u32]) -> bool {
+fn in_vocab(ids: &[u32]) -> bool
+    ensures yes { result ≡ true → model_specs.InVocab ids.now }
+    ensures no { result ≡ false → model_specs.InVocab ids.now → ⊥ }
+{
     let mut k = 0;
     while k < ids.len() {
         if ids[k] >= 50257 {
