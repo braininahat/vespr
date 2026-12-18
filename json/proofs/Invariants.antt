@@ -1,10 +1,11 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.json.crate.proofs.Collections use members_after, values_after
 from native.List use drop, length
 use Rattle.json.crate.given as given
-from Rattle.json.crate.given use chars-given, copy-given, digits-given, lit-given, skip_ws-given
+from Rattle.json.crate.given use array-given, object-given, chars-given, copy-given, digits-given, lit-given, skip_ws-given
 from native.List use take
 from vespr.Tokenizer use run
 from Rattle.json.crate.proofs.Strings use chars_after
@@ -50,4 +51,30 @@ copy = record {
   loop-i = λ now. (now.start ≤ now.i) × (now.i ≤ now.end)
       × (now.out ≡ take (now.i - now.start) (drop now.start now.text.now));
   loop-i-measure = λ now. now.end - now.i;
+}
+
+abbrev pub value-size {𝓁} : given.value-size-type {𝓁}
+value-size text pos fuel = fuel
+
+abbrev pub array-size {𝓁} : given.array-size-type {𝓁}
+array-size text pos fuel = fuel
+
+abbrev pub object-size {𝓁} : given.object-size-type {𝓁}
+object-size text pos fuel = fuel
+
+-- After the values so far, the Spec reads the rest with the fuel that is left.
+abbrev pub array {𝓁} : array-given {𝓁, _}
+array = record {
+  loop-g = λ now. (now.p ≤ length now.text.now) × (now.g < now.fuel)
+      × (spec.elements_open now.fuel (drop now.pos now.text.now)
+          ≡ values_after now.items (spec.elements now.g (drop now.p now.text.now)));
+  loop-g-measure = λ now. now.g;
+}
+
+abbrev pub object {𝓁} : object-given {𝓁, _}
+object = record {
+  loop-g = λ now. (now.p ≤ length now.text.now) × (now.g < now.fuel)
+      × (spec.members_open now.fuel (drop now.pos now.text.now)
+          ≡ members_after now.items (spec.members now.g (drop now.p now.text.now)));
+  loop-g-measure = λ now. now.g;
 }

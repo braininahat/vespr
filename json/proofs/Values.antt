@@ -1,0 +1,160 @@
+-- The Spec's values, arrays and objects, a case at a time. f, g are fuel; s is the text.
+from Prim.Native.Nat use ℕ, suc, zero
+from Rattle.json.specs use Parsed, as_array, as_object
+from native.List use length
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from vespr.Json use
+    Json, Members, Values, after, array, boolean, chars, elements, elements_open, member_then, members,
+    members_open, no_members, no_values, null, number, number_at, object, skip_ws, string, then, value,
+    value_then
+from std.Bool use false, true
+
+pub parsed_same : {A : Type 0} (t : List ℕ) (x y : Option (A × List ℕ)) (r : Option (A × ℕ))
+    → x ≡ y → Parsed t y r → Parsed t x r
+parsed_same t x y r e p = subst (λ z. Parsed t z r) (sym e) p
+
+pub value_zero : (s : List ℕ) → value 0 s ≡ none
+unfolding value
+value_zero s = refl
+
+pub value_null : (f : ℕ) (s T r : List ℕ) → skip_ws s ≡ T → after [ 110, 117, 108, 108 ] T ≡ some r
+    → value (suc f) s ≡ some (null, skip_ws r)
+unfolding value std.Option.Option-elim
+value_null f s T r h n = rw (h, n) refl
+
+pub value_true : (f : ℕ) (s T r : List ℕ) → skip_ws s ≡ T → after [ 110, 117, 108, 108 ] T ≡ none
+    → after [ 116, 114, 117, 101 ] T ≡ some r → value (suc f) s ≡ some (boolean true, skip_ws r)
+unfolding value std.Option.Option-elim
+value_true f s T r h n1 n2 = rw (h, n1, n2) refl
+
+pub value_false : (f : ℕ) (s T r : List ℕ) → skip_ws s ≡ T → after [ 110, 117, 108, 108 ] T ≡ none
+    → after [ 116, 114, 117, 101 ] T ≡ none → after [ 102, 97, 108, 115, 101 ] T ≡ some r
+    → value (suc f) s ≡ some (boolean false, skip_ws r)
+unfolding value std.Option.Option-elim
+value_false f s T r h n1 n2 n3 = rw (h, n1, n2, n3) refl
+
+pub value_string : (f : ℕ) (s T r : List ℕ) → skip_ws s ≡ T → after [ 110, 117, 108, 108 ] T ≡ none
+    → after [ 116, 114, 117, 101 ] T ≡ none → after [ 102, 97, 108, 115, 101 ] T ≡ none
+    → after [ 34 ] T ≡ some r
+    → value (suc f) s ≡ then (chars (length r) r) (λ str. some (string str.0, skip_ws str.1))
+unfolding value std.Option.Option-elim
+value_string f s T r h n1 n2 n3 n4 = rw (h, n1, n2, n3, n4) refl
+
+pub value_array : (f : ℕ) (s T r : List ℕ) → skip_ws s ≡ T → after [ 110, 117, 108, 108 ] T ≡ none
+    → after [ 116, 114, 117, 101 ] T ≡ none → after [ 102, 97, 108, 115, 101 ] T ≡ none
+    → after [ 34 ] T ≡ none → after [ 91 ] T ≡ some r
+    → value (suc f) s ≡ as_array (elements_open f (skip_ws r))
+unfolding value std.Option.Option-elim
+value_array f s T r h n1 n2 n3 n4 n5 = rw (h, n1, n2, n3, n4, n5) refl
+
+pub value_object : (f : ℕ) (s T r : List ℕ) → skip_ws s ≡ T → after [ 110, 117, 108, 108 ] T ≡ none
+    → after [ 116, 114, 117, 101 ] T ≡ none → after [ 102, 97, 108, 115, 101 ] T ≡ none
+    → after [ 34 ] T ≡ none → after [ 91 ] T ≡ none → after [ 123 ] T ≡ some r
+    → value (suc f) s ≡ as_object (members_open f (skip_ws r))
+unfolding value std.Option.Option-elim
+value_object f s T r h n1 n2 n3 n4 n5 n6 = rw (h, n1, n2, n3, n4, n5, n6) refl
+
+pub value_number : (f : ℕ) (s T : List ℕ) → skip_ws s ≡ T → after [ 110, 117, 108, 108 ] T ≡ none
+    → after [ 116, 114, 117, 101 ] T ≡ none → after [ 102, 97, 108, 115, 101 ] T ≡ none
+    → after [ 34 ] T ≡ none → after [ 91 ] T ≡ none → after [ 123 ] T ≡ none
+    → value (suc f) s ≡ then (number_at T) (λ n. some (number n.0, skip_ws n.1))
+unfolding value std.Option.Option-elim
+value_number f s T h n1 n2 n3 n4 n5 n6 = rw (h, n1, n2, n3, n4, n5, n6) refl
+
+-- Arrays
+
+pub elements_open_zero : (s : List ℕ) → elements_open 0 s ≡ none
+unfolding elements_open
+elements_open_zero s = refl
+
+pub elements_open_empty : (f : ℕ) (s r : List ℕ) → after [ 93 ] s ≡ some r
+    → elements_open (suc f) s ≡ some (no_values, skip_ws r)
+unfolding elements_open std.Option.Option-elim
+elements_open_empty f s r h = rw h refl
+
+pub elements_open_some : (f : ℕ) (s : List ℕ) → after [ 93 ] s ≡ none → elements_open (suc f) s ≡ elements f s
+unfolding elements_open std.Option.Option-elim
+elements_open_some f s h = rw h refl
+
+pub elements_zero : (s : List ℕ) → elements 0 s ≡ none
+unfolding elements
+elements_zero s = refl
+
+pub elements_no_value : (g : ℕ) (s : List ℕ) → value g s ≡ none → elements (suc g) s ≡ none
+unfolding elements std.Option.Option-elim
+elements_no_value g s h = rw h refl
+
+pub elements_last : (g : ℕ) (s r r₂ : List ℕ) (v : Json) → value g s ≡ some (v, r) → after [ 93 ] r ≡ some r₂
+    → elements (suc g) s ≡ some (value_then v no_values, skip_ws r₂)
+unfolding elements std.Option.Option-elim
+elements_last g s r r₂ v h c = rw (h, c) refl
+
+pub elements_more : (g : ℕ) (s r r₂ : List ℕ) (v : Json) → value g s ≡ some (v, r) → after [ 93 ] r ≡ none
+    → after [ 44 ] r ≡ some r₂ → elements (suc g) s ≡ then (elements g r₂) (λ vs. some (value_then v vs.0, vs.1))
+unfolding elements std.Option.Option-elim
+elements_more g s r r₂ v h c m = rw (h, c, m) refl
+
+pub elements_bad : (g : ℕ) (s r : List ℕ) (v : Json) → value g s ≡ some (v, r) → after [ 93 ] r ≡ none
+    → after [ 44 ] r ≡ none → elements (suc g) s ≡ none
+unfolding elements std.Option.Option-elim
+elements_bad g s r v h c m = rw (h, c, m) refl
+
+-- Objects
+
+pub members_open_zero : (s : List ℕ) → members_open 0 s ≡ none
+unfolding members_open
+members_open_zero s = refl
+
+pub members_open_empty : (f : ℕ) (s r : List ℕ) → after [ 125 ] s ≡ some r
+    → members_open (suc f) s ≡ some (no_members, skip_ws r)
+unfolding members_open std.Option.Option-elim
+members_open_empty f s r h = rw h refl
+
+pub members_open_some : (f : ℕ) (s : List ℕ) → after [ 125 ] s ≡ none → members_open (suc f) s ≡ members f s
+unfolding members_open std.Option.Option-elim
+members_open_some f s h = rw h refl
+
+pub members_zero : (s : List ℕ) → members 0 s ≡ none
+unfolding members
+members_zero s = refl
+
+pub members_no_quote : (g : ℕ) (s : List ℕ) → after [ 34 ] s ≡ none → members (suc g) s ≡ none
+unfolding members std.Option.Option-elim
+members_no_quote g s h = rw h refl
+
+pub members_no_key : (g : ℕ) (s r : List ℕ) → after [ 34 ] s ≡ some r → chars (length r) r ≡ none
+    → members (suc g) s ≡ none
+unfolding members std.Option.Option-elim
+members_no_key g s r h k = rw (h, k) refl
+
+pub members_no_colon : (g : ℕ) (s r r₁ key : List ℕ) → after [ 34 ] s ≡ some r
+    → chars (length r) r ≡ some (key, r₁) → after [ 58 ] (skip_ws r₁) ≡ none → members (suc g) s ≡ none
+unfolding members std.Option.Option-elim
+members_no_colon g s r r₁ key h k c = rw (h, k, c) refl
+
+pub members_no_value : (g : ℕ) (s r r₁ r₂ key : List ℕ) → after [ 34 ] s ≡ some r
+    → chars (length r) r ≡ some (key, r₁) → after [ 58 ] (skip_ws r₁) ≡ some r₂ → value g r₂ ≡ none
+    → members (suc g) s ≡ none
+unfolding members std.Option.Option-elim
+members_no_value g s r r₁ r₂ key h k c v = rw (h, k, c, v) refl
+
+pub members_last : (g : ℕ) (s r r₁ r₂ r₃ r₄ key : List ℕ) (x : Json) → after [ 34 ] s ≡ some r
+    → chars (length r) r ≡ some (key, r₁) → after [ 58 ] (skip_ws r₁) ≡ some r₂ → value g r₂ ≡ some (x, r₃)
+    → after [ 125 ] r₃ ≡ some r₄ → members (suc g) s ≡ some (member_then key x no_members, skip_ws r₄)
+unfolding members std.Option.Option-elim
+members_last g s r r₁ r₂ r₃ r₄ key x h k c v e = rw (h, k, c, v, e) refl
+
+pub members_more : (g : ℕ) (s r r₁ r₂ r₃ r₄ key : List ℕ) (x : Json) → after [ 34 ] s ≡ some r
+    → chars (length r) r ≡ some (key, r₁) → after [ 58 ] (skip_ws r₁) ≡ some r₂ → value g r₂ ≡ some (x, r₃)
+    → after [ 125 ] r₃ ≡ none → after [ 44 ] r₃ ≡ some r₄
+    → members (suc g) s ≡ then (members g (skip_ws r₄)) (λ ms. some (member_then key x ms.0, ms.1))
+unfolding members std.Option.Option-elim
+members_more g s r r₁ r₂ r₃ r₄ key x h k c v e m = rw (h, k, c, v, e, m) refl
+
+pub members_bad : (g : ℕ) (s r r₁ r₂ r₃ key : List ℕ) (x : Json) → after [ 34 ] s ≡ some r
+    → chars (length r) r ≡ some (key, r₁) → after [ 58 ] (skip_ws r₁) ≡ some r₂ → value g r₂ ≡ some (x, r₃)
+    → after [ 125 ] r₃ ≡ none → after [ 44 ] r₃ ≡ none → members (suc g) s ≡ none
+unfolding members std.Option.Option-elim
+members_bad g s r r₁ r₂ r₃ key x h k c v e m = rw (h, k, c, v, e, m) refl

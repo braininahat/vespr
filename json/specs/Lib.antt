@@ -4,7 +4,8 @@ from native.List use drop, length
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
 from std.List use List, [], ◌∷◌
-from vespr.Json use Json, Members, Values, member_then, no_members, no_values, value_then
+from vespr.Json use
+    Json, Members, Values, array, member_then, no_members, no_values, object, then, value_then
 
 -- An array's values, and an object's members, as the Spec lists them.
 abbrev pub values : List Json → Values
@@ -20,3 +21,10 @@ members (m ∷ ms) = member_then m.0 m.1 (members ms)
 abbrev pub Parsed : {A : Type 0} → List ℕ → Option (A × List ℕ) → Option (A × ℕ) → Type 0
 Parsed text s none = s ≡ none
 Parsed text s (some r) = (s ≡ some (r.0, drop r.1 text)) × (r.1 ≤ length text)
+
+-- An array's values, or an object's members, read by the Spec, as one JSON value.
+abbrev pub as_array : Option (Values × List ℕ) → Option (Json × List ℕ)
+as_array o = then o (λ v. some (array v.0, v.1))
+
+abbrev pub as_object : Option (Members × List ℕ) → Option (Json × List ℕ)
+as_object o = then o (λ m. some (object m.0, m.1))

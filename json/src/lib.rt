@@ -303,3 +303,117 @@ pub fn number(text: &[u32], pos: usize) -> Option<(Vec<u32>, usize)>
     let end = p3 + e;
     Some((copy(text, pos, end), end))
 }
+
+/// A JSON value at pos, with the space around it, and the position after that space.
+/// As the Spec's `value`, it makes at most fuel nested calls.
+#[total]
+pub fn value(text: &[u32], pos: usize, fuel: u128) -> Option<(Json, usize)>
+    requires { pos ≤ length text.now }
+    ensures { specs.Parsed text.now (spec.value fuel (drop pos text.now)) result }
+{
+    if fuel == 0 {
+        return None;
+    }
+    let f = fuel - 1;
+    let t = skip_ws(text, pos);
+    if lit(text, t, &[110, 117, 108, 108]) {
+        return Some((Json::Null, skip_ws(text, t + 4)));
+    }
+    if lit(text, t, &[116, 114, 117, 101]) {
+        return Some((Json::Boolean(true), skip_ws(text, t + 4)));
+    }
+    if lit(text, t, &[102, 97, 108, 115, 101]) {
+        return Some((Json::Boolean(false), skip_ws(text, t + 5)));
+    }
+    if at(text, t, 34) {
+        let Some((s, q)) = chars(text, t + 1, text.len() - (t + 1)) else { return None };
+        return Some((Json::String(s), skip_ws(text, q)));
+    }
+    if at(text, t, 91) {
+        return array(text, skip_ws(text, t + 1), f);
+    }
+    if at(text, t, 123) {
+        return object(text, skip_ws(text, t + 1), f);
+    }
+    let Some((n, q)) = number(text, t) else { return None };
+    Some((Json::Number(n), skip_ws(text, q)))
+}
+
+/// An array after its `[` and the space after it: its values, its `]`, the space after that.
+#[total]
+pub fn array(text: &[u32], pos: usize, fuel: u128) -> Option<(Json, usize)>
+    requires { pos ≤ length text.now }
+    ensures { specs.Parsed text.now (specs.as_array (spec.elements_open fuel (drop pos text.now))) result }
+{
+    if fuel == 0 {
+        return None;
+    }
+    if at(text, pos, 93) {
+        return Some((Json::Array(Vec::new()), skip_ws(text, pos + 1)));
+    }
+    let mut items: Vec<Json> = Vec::new();
+    let mut p = pos;
+    let mut g = fuel - 1;
+    while g > 0 {
+        let Some((v, q)) = value(text, p, g - 1) else { return None };
+        items.push(v);
+        if at(text, q, 93) {
+            return Some((Json::Array(items), skip_ws(text, q + 1)));
+        }
+        if !at(text, q, 44) {
+            return None;
+        }
+        p = q + 1;
+        g -= 1;
+    }
+    None
+}
+
+/// An object after its `{` and the space after it: its members, its `}`, the space after that.
+#[total]
+pub fn object(text: &[u32], pos: usize, fuel: u128) -> Option<(Json, usize)>
+    requires { pos ≤ length text.now }
+    ensures { specs.Parsed text.now (specs.as_object (spec.members_open fuel (drop pos text.now))) result }
+{
+    if fuel == 0 {
+        return None;
+    }
+    if at(text, pos, 125) {
+        return Some((Json::Object(Vec::new()), skip_ws(text, pos + 1)));
+    }
+    let mut items: Vec<(Vec<u32>, Json)> = Vec::new();
+    let mut p = pos;
+    let mut g = fuel - 1;
+    while g > 0 {
+        if !at(text, p, 34) {
+            return None;
+        }
+        let Some((key, k)) = chars(text, p + 1, text.len() - (p + 1)) else { return None };
+        let c = skip_ws(text, k);
+        if !at(text, c, 58) {
+            return None;
+        }
+        let Some((v, q)) = value(text, c + 1, g - 1) else { return None };
+        items.push((key, v));
+        if at(text, q, 125) {
+            return Some((Json::Object(items), skip_ws(text, q + 1)));
+        }
+        if !at(text, q, 44) {
+            return None;
+        }
+        p = skip_ws(text, q + 1);
+        g -= 1;
+    }
+    None
+}
+
+/// A whole JSON text: one value, with only space around it.
+#[total]
+pub fn parse(text: &[u32]) -> Option<Json>
+    ensures { result ≡ spec.parse text.now }
+{
+    let n = text.len();
+    let fuel: u128 = 3 * (n as u128 + 1);
+    let Some((v, q)) = value(text, 0, fuel) else { return None };
+    if q == n { Some(v) } else { None }
+}

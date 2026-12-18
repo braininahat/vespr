@@ -7,6 +7,8 @@ pub mod Escapes
 pub mod Strings
 pub mod Digits
 pub mod Numbers
+pub mod Collections
+pub mod Values
 pub mod Drops
 pub mod Skips
 pub mod Words
@@ -14,6 +16,7 @@ pub mod Escaping
 pub mod Reading
 pub mod Counting
 pub mod Numbering
+pub mod ValueGoals
 pub from Rattle.json.crate.proofs.Drops use
     Json-impl-Drop-drop-drop-value-field-0-ends, Json-impl-Drop-drop-drop-value-field-0-ends-2
 pub from Rattle.json.crate.proofs.Skips use
@@ -37,4 +40,9 @@ pub from Rattle.json.crate.proofs.Counting use
 pub from Rattle.json.crate.proofs.Numbering use
     int_length-returns, frac_length-returns, sign_length-returns, exp_length-returns,
     number-returns-then-i-eq0, number-returns
+pub from Rattle.json.crate.proofs.ValueGoals use
+    value-returns-then-fuel-eq0, value-returns-then-lit, value-returns-then-lit-2,
+    value-returns-then-lit-3, value-returns-else-chars, value-returns-then-at,
+    value-returns-then-at-2, value-returns-then-at-3, value-returns-else-number,
+    value-returns
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
