@@ -1,0 +1,123 @@
+-- The Spec's tanh: how far it moves when its argument moves a little, and how near ±1 it is far out.
+from Rattle.lemmas.specs.Prelude use
+    abs, atom, follows, inl, inr, linear, multiple, of_≡, ap, refl, subst, sym, whole, ℕ, ℝ, ℝ_field,
+    ℝ_algebra, ≤±-abs, 𝟘, 𝟙, ◌&◌, ◌*◌, ◌+◌, ◌-◌, ◌∙◌, ◌≡◌, ◌≤±◌, ◌≤◌, ◌✕◌, ≤_antisymm, ≤_of_<,
+    ≤_stable, ≤_cases, ≤±_stable, abs-≤, mul-inv, rat, neg, ◌//◌, ℝ_archimedean, ℝ_complete
+from reals.Analysis.Exp use exp, exp-add, exp-neg, exp-pos, exp_lower, exp_upper, exp_nonneg
+from vespr.Ops use tanh
+from vespr.Real use exp-sum-pos
+
+mod _ where
+  unfolding follows
+
+  -- tanh y (e^y + e^-y) = e^y − e^-y
+  pub tanh-times : (y : ℝ) → tanh y * (exp y + exp (neg y)) ≡ exp y - exp (neg y)
+  unfolding tanh vespr.Real.divide
+  tanh-times y =
+      let one = mul-inv (exp y + exp (neg y)) (inr (exp-sum-pos y (neg y))) in
+      let facts = multiple (exp y - exp (neg y)) (of_≡ one) in
+      ≤_antisymm _ _ (linear facts (reify atom)) (linear facts (reify atom))
+
+  -- The algebra of tanh b − tanh a = D, with G = e^(b−a), M = e^(a+b), Gi and Mi their inverses.
+  pub moves_alg : (D G Gi M Mi h m : ℝ)
+      → D * (G + Gi + M + Mi) ≡ whole 2 * (G - Gi)
+      → G * Gi ≡ 𝟙
+      → (𝟙 + h ≤ G) × (𝟙 - h ≤ Gi) × (𝟙 + m ≤ M) × (𝟙 - m ≤ Mi)
+      → (𝟘 ≤ M) × (𝟘 ≤ Mi) × (G ≤ 𝟙 + h + h * h) × (𝟘 ≤ h) × (h ≤ rat (1 // 4))
+      → (𝟘 ≤ D) × (D * (whole 3 + abs m) ≤ whole 5 * h)
+  moves_alg D G Gi M Mi h m prod inverse (lg, lgi, lm, lmi) (pm, pmi, ug, ph, sh) =
+      let pg : 𝟘 ≤ G = linear (lg & ph) (reify atom) in
+      let size : abs m ≤ M + Mi - 𝟙 = abs-≤ m _ (linear (lm & lmi & pm & pmi) (reify atom), linear (lm & lmi & pm & pmi) (reify atom)) in
+      let wide : whole 3 + abs m ≤ G + Gi + M + Mi = linear (size & lg & lgi) (reify atom) in
+      let s1 : G ≤ 𝟙 + h * G = linear (of_≡ inverse & lgi ✕ pg) (reify atom) in
+      let s2 : h * G ≤ h + h * h + h * (h * h) = linear (ph ✕ ug) (reify atom) in
+      let hh : 𝟘 ≤ h * h = linear (ph ✕ ph) (reify atom) in
+      let s3 : h * h ≤ rat (1 // 4) * h = linear (ph ✕ sh) (reify atom) in
+      let s4 : h * (h * h) ≤ rat (1 // 4) * (h * h) = linear (hh ✕ sh) (reify atom) in
+      let gap : G - Gi ≤ rat (5 // 2) * h = linear (s1 & s2 & s3 & s4 & lgi & ph & hh) (reify atom) in
+      let pgi : 𝟘 ≤ Gi = linear (lgi & sh) (reify atom) in
+      let num : 𝟘 ≤ G - Gi = linear (of_≡ inverse & lg ✕ pgi & ph ✕ pgi & lg & ph) (reify atom) in
+      let am = ≤±-abs m in
+      let pam : 𝟘 ≤ abs m = linear (am.0 & am.1) (reify atom) in
+      let pd : 𝟘 ≤ D = ≤_stable _ _ λ k. linear (of_≡ prod & num & k ✕ wide & k ✕ pam & k) (reify atom) in
+      (pd, linear (of_≡ prod & gap & pd ✕ wide & pd ✕ pam) (reify atom))
+
+  -- For a ≤ b a little apart, tanh b − tanh a is at most about 2 (b − a) / (1 + |a + b| / 2).
+  pub tanh_core : (a b : ℝ) → a ≤ b → b - a ≤ rat (1 // 4)
+      → (𝟘 ≤ tanh b - tanh a) × ((tanh b - tanh a) * (whole 3 + abs (a + b)) ≤ whole 5 * (b - a))
+  tanh_core a b le small =
+      let ta = tanh-times a in
+      let tb = tanh-times b in
+      let pa = exp-neg a in
+      let pb = exp-neg b in
+      let eG = exp-add b (neg a) in
+      let eGi = exp-add a (neg b) in
+      let eM = exp-add a b in
+      let eMi = exp-add (neg a) (neg b) in
+      let G : ℝ = exp b * exp (neg a) in
+      let Gi : ℝ = exp a * exp (neg b) in
+      let M : ℝ = exp a * exp b in
+      let Mi : ℝ = exp (neg a) * exp (neg b) in
+      let D : ℝ = tanh b - tanh a in
+      let h : ℝ = b - a in
+      let idf = multiple (exp b + exp (neg b)) (of_≡ ta) & multiple (exp a + exp (neg a)) (of_≡ tb) in
+      let prod : D * (G + Gi + M + Mi) ≡ whole 2 * (G - Gi) =
+        ≤_antisymm _ _ (linear idf (reify atom)) (linear idf (reify atom)) in
+      let invf = multiple (exp b * exp (neg b)) (of_≡ pa) & of_≡ pb in
+      let inverse : G * Gi ≡ 𝟙 = ≤_antisymm _ _ (linear invf (reify atom)) (linear invf (reify atom)) in
+      let lg : 𝟙 + h ≤ G = linear (exp_lower (b + neg a) & of_≡ eG) (reify atom) in
+      let lgi : 𝟙 - h ≤ Gi = linear (exp_lower (a + neg b) & of_≡ eGi) (reify atom) in
+      let lm : 𝟙 + (a + b) ≤ M = linear (exp_lower (a + b) & of_≡ eM) (reify atom) in
+      let lmi : 𝟙 - (a + b) ≤ Mi = linear (exp_lower (neg a + neg b) & of_≡ eMi) (reify atom) in
+      let pm : 𝟘 ≤ M = linear (exp_nonneg (a + b) & of_≡ eM) (reify atom) in
+      let pmi : 𝟘 ≤ Mi = linear (exp_nonneg (neg a + neg b) & of_≡ eMi) (reify atom) in
+      let ph : 𝟘 ≤ h = linear le (reify atom) in
+      let near : (b + neg a) ≤± 𝟙 = (linear (le & small) (reify atom), linear (le & small) (reify atom)) in
+      let ug : G ≤ 𝟙 + h + h * h = linear (exp_upper (b + neg a) near & of_≡ eG) (reify atom) in
+      moves_alg D G Gi M Mi h (a + b) prod inverse (lg, lgi, lm, lmi) (pm, pmi, ug, ph, small)
+
+  pub abs_of : (x : ℝ) → 𝟘 ≤ x → abs x ≡ x
+  abs_of x p =
+      let b = ≤±-abs x in
+      ≤_antisymm _ _ (abs-≤ x x (linear p (reify atom), linear p (reify atom))) (linear (b.0 & b.1) (reify atom))
+
+  pub abs_nonneg : (x : ℝ) → 𝟘 ≤ abs x
+  abs_nonneg x = let b = ≤±-abs x in linear (b.0 & b.1) (reify atom)
+
+  -- Either way round.
+  pub tanh_near : (a b : ℝ) → abs (b - a) ≤ rat (1 // 4)
+      → (tanh b - tanh a) * (whole 3 + abs (a + b)) ≤± whole 5 * abs (b - a)
+  tanh_near a b small =
+      let d = ≤±-abs (b - a) in
+      let pam = abs_nonneg (a + b) in
+      ≤_cases a b (≤±_stable _ _)
+        (λ le.
+          let ad = abs_of (b - a) (linear le (reify atom)) in
+          let (pd, bound) = tanh_core a b le (linear (small & of_≡ ad) (reify atom)) in
+          (linear (pd & pd ✕ pam & d.0 & d.1) (reify atom), linear (bound & of_≡ ad) (reify atom)))
+        (λ ge.
+          let swap : b + a ≡ a + b = ≤_antisymm _ _ (linear tt (reify atom)) (linear tt (reify atom)) in
+          let sa = ap abs swap in
+          let (pd, bound) = tanh_core b a ge (linear (small & d.0) (reify atom)) in
+          let facts = pd & pd ✕ pam & bound & multiple (tanh a - tanh b) (of_≡ sa) & d.0 & d.1 & pam in
+          (linear facts (reify atom), linear facts (reify atom)))
+
+  -- If b is a with a relative error ε and an absolute error η, small enough, then tanh b is tanh a
+  -- within (5/2) ε + 2 η. Z stands for |a|, as far as the caller can tell.
+  pub tanh_moves : (a b Z ε η : ℝ)
+      → (𝟘 ≤ ε) × (𝟘 ≤ η) × (𝟘 ≤ Z)
+      → abs (b - a) ≤ ε * Z + η
+      → ε * Z + η ≤ rat (1 // 4)
+      → whole 2 * Z ≤ abs (a + b) + abs (b - a)
+      → tanh b - tanh a ≤± rat (5 // 2) * ε + whole 2 * η
+  tanh_moves a b Z ε η (pe, pn, pz) close small wide =
+      let dsmall : abs (b - a) ≤ rat (1 // 4) = linear (close & small) (reify atom) in
+      let near = tanh_near a b dsmall in
+      let pam = abs_nonneg (a + b) in
+      let pd = abs_nonneg (b - a) in
+      let mlow : whole 2 * Z - abs (b - a) ≤ abs (a + b) = linear wide (reify atom) in
+      let facts =
+        near.0 & near.1 & close & small & pe ✕ mlow & pn ✕ mlow & pe ✕ dsmall & pn ✕ dsmall & pn ✕ pz
+          & pe & pn & pz & pam & pd in
+      (≤_stable _ _ λ k. linear (facts & k ✕ pam & k) (reify atom),
+        ≤_stable _ _ λ k. linear (facts & k ✕ pam & k) (reify atom))
