@@ -16,3 +16,6 @@ pub from Rattle.weights.crate.proofs.Locating use
     locate-returns-else-field-3, locate-returns-else-field-4, locate-returns-then-not-is_f32,
     locate-returns-else-as_array, locate-returns-else-as_array-2, locate-returns-then-not-shape_ok,
     locate-returns
+pub mod Names
+pub mod Reading
+pub from Rattle.weights.crate.proofs.Reading use read-loop-k-preserved
