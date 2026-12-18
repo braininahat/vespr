@@ -1,0 +1,84 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub mod Lists
+
+from Rattle.tokenizer.crate.needs use
+    same-returns-then-len-len-goal, same-returns-then-a-b-goal, same-loop-i-preserved-goal, same-returns-goal,
+    same_symbol-returns-then-len-len-goal, same_symbol-returns-then-a-b-goal, same_symbol-loop-i-preserved-goal,
+    same_symbol-returns-goal
+from Rattle.tokenizer.crate.proofs.Lists use bytes_eq-end, bytes_eq-eq, bytes_eq-length, bytes_eq-ne
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from native.List use drop, length
+from std.Path use subst, sym, ◌∙◌, ◌≡◌
+use vespr.Tokenizer as T
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+-- ---- same
+
+pub same-returns-then-len-len {𝓁} : same-returns-then-len-len-goal {𝓁}
+same-returns-then-len-len known =
+    sym (bytes_eq-length known.args.a.now known.args.b.now
+      (λ e. known.if-len-len.is (known.len.ensures.value ∙ e ∙ sym known.len-2.ensures.value)))
+
+pub same-returns-then-a-b {𝓁} : same-returns-then-a-b-goal {𝓁}
+same-returns-then-a-b known =
+    sym (known.loop-i.invariant.2 ∙ bytes_eq-ne known.args.a.now known.args.b.now known.loop-i.i
+      known.element-a.value known.element-b.value known.element-a.is known.element-b.is known.if-a-b.is)
+
+pub same-loop-i-preserved {𝓁} : same-loop-i-preserved-goal {𝓁}
+same-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let t = known.loop-i-test.is in
+    let l = known.len-3.ensures.value in
+    let s = known.i.is in
+    (omega, inv.1,
+      subst (λ k. T.bytes_eq a b ≡ T.bytes_eq (drop k a) (drop k b)) (sym s)
+        (inv.2 ∙ bytes_eq-eq a b known.loop-i.i known.element-a.value known.element-b.value
+          known.element-a.is known.element-b.is known.if-a-b.is))
+
+pub same-returns {𝓁} : same-returns-goal {𝓁}
+same-returns known =
+    let inv = known.loop-i.invariant in
+    let t = known.loop-i-test.is in
+    let l = known.len-3.ensures.value in
+    let e = inv.1 in
+    let h1 : length known.args.a.now ≤ known.loop-i.i = omega in
+    let h2 : length known.args.b.now ≤ known.loop-i.i = omega in
+    sym (inv.2 ∙ bytes_eq-end known.args.a.now known.args.b.now known.loop-i.i h1 h2)
+
+-- ---- same_symbol
+
+pub same_symbol-returns-then-len-len {𝓁} : same_symbol-returns-then-len-len-goal {𝓁}
+same_symbol-returns-then-len-len known =
+    sym (bytes_eq-length known.args.a.now known.args.b.now
+      (λ e. known.if-len-len.is (known.len.ensures.value ∙ e ∙ sym known.len-2.ensures.value)))
+
+pub same_symbol-returns-then-a-b {𝓁} : same_symbol-returns-then-a-b-goal {𝓁}
+same_symbol-returns-then-a-b known =
+    sym (known.loop-i.invariant.2 ∙ bytes_eq-ne known.args.a.now known.args.b.now known.loop-i.i
+      known.element-a.value known.element-b.value known.element-a.is known.element-b.is known.if-a-b.is)
+
+pub same_symbol-loop-i-preserved {𝓁} : same_symbol-loop-i-preserved-goal {𝓁}
+same_symbol-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let t = known.loop-i-test.is in
+    let l = known.len-3.ensures.value in
+    let s = known.i.is in
+    (omega, inv.1,
+      subst (λ k. T.bytes_eq a b ≡ T.bytes_eq (drop k a) (drop k b)) (sym s)
+        (inv.2 ∙ bytes_eq-eq a b known.loop-i.i known.element-a.value known.element-b.value
+          known.element-a.is known.element-b.is known.if-a-b.is))
+
+pub same_symbol-returns {𝓁} : same_symbol-returns-goal {𝓁}
+same_symbol-returns known =
+    let inv = known.loop-i.invariant in
+    let t = known.loop-i-test.is in
+    let l = known.len-3.ensures.value in
+    let e = inv.1 in
+    let h1 : length known.args.a.now ≤ known.loop-i.i = omega in
+    let h2 : length known.args.b.now ≤ known.loop-i.i = omega in
+    sym (inv.2 ∙ bytes_eq-end known.args.a.now known.args.b.now known.loop-i.i h1 h2)

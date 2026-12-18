@@ -1,0 +1,66 @@
+-- Facts about lists and the Spec's list functions, one step of a loop at a time.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, leb
+from native.List use drop, drop_of_length-le, drop-eq-get_or-cons, get_elem?, get_elem?-eq-get_or, get_or, length, take, take-suc, take-length
+from native.Numerals use add-one
+from std.Bool use Bool, false, true, ◌&&◌, ◌||◌, cond
+from std.List use List, [], ◌∷◌, ◌++◌, append_assoc, append-nil
+from std.Option use Option, Option-elim, none, some
+from std.Path use ◌≡◌, refl, ap, subst, sym, ◌∙◌
+use vespr.Tokenizer as T
+
+pub drop_at_suc {ℓ} : {A : Type ℓ} (l : List A) (i : ℕ) (v : A) → get_elem? l i ≡ some v → drop i l ≡ v ∷ drop (suc i) l
+drop_at_suc [] i v h = grind
+drop_at_suc (x ∷ xs) zero v h = grind
+drop_at_suc (x ∷ xs) (suc i) v h = drop_at_suc xs i v h
+
+-- An element that the code read, and what follows it.
+pub drop_at {ℓ} : {A : Type ℓ} (l : List A) (i : ℕ) (v : A) → get_elem? l i ≡ some v → drop i l ≡ v ∷ drop (i + 1) l
+drop_at l i v h = subst (λ k. drop i l ≡ v ∷ drop k l) (sym (add-one i)) (drop_at_suc l i v h)
+
+pub take_at_suc {ℓ} : {A : Type ℓ} (l : List A) (i : ℕ) (v : A) → get_elem? l i ≡ some v → take (suc i) l ≡ take i l ++ [ v ]
+take_at_suc [] i v h = grind
+take_at_suc (x ∷ xs) zero v h = grind
+take_at_suc (x ∷ xs) (suc i) v h = ap (λ r. x ∷ r) (take_at_suc xs i v h)
+
+pub take_at {ℓ} : {A : Type ℓ} (l : List A) (i : ℕ) (v : A) → get_elem? l i ≡ some v → take (i + 1) l ≡ take i l ++ [ v ]
+take_at l i v h = subst (λ k. take k l ≡ take i l ++ [ v ]) (sym (add-one i)) (take_at_suc l i v h)
+
+-- Nothing is left past the end.
+pub drop_end {ℓ} : {A : Type ℓ} (l : List A) (i : ℕ) → length l ≤ i → drop i l ≡ []
+drop_end l i h = drop_of_length-le l h
+
+pub take_end {ℓ} : {A : Type ℓ} (l : List A) (i : ℕ) → i ≤ length l → length l ≤ i → take i l ≡ l
+take_end l i h g = let e : i ≡ length l = omega in subst (λ k. take k l ≡ l) (sym e) (take-length l)
+
+-- A copy, one element at a time.
+pub appended {ℓ} : {A : Type ℓ} (o s : List A) (i : ℕ) (v : A) → get_elem? s i ≡ some v
+    → o ++ take i s ++ [ v ] ≡ o ++ take (i + 1) s
+appended o s i v h = append_assoc o (take i s) [ v ] ∙ ap (λ r. o ++ r) (sym (take_at s i v h))
+
+-- ---- bytes_eq
+
+pub bytes_eq-length : (a b : List ℕ) → ¬ (length a ≡ length b) → T.bytes_eq a b ≡ false
+unfolding T.bytes_eq
+bytes_eq-length [] [] h = absurd (h refl)
+bytes_eq-length [] (y ∷ ys) h = refl
+bytes_eq-length (x ∷ xs) [] h = refl
+bytes_eq-length (x ∷ xs) (y ∷ ys) h =
+    let r : T.bytes_eq xs ys ≡ false = bytes_eq-length xs ys (λ e. h (ap suc e)) in grind_qf
+
+pub bytes_eq-step : (a b : List ℕ) (i va vb : ℕ) → get_elem? a i ≡ some va → get_elem? b i ≡ some vb
+    → T.bytes_eq (drop i a) (drop i b) ≡ (eqb va vb && T.bytes_eq (drop (i + 1) a) (drop (i + 1) b))
+unfolding T.bytes_eq
+bytes_eq-step a b i va vb ha hb = rw (drop_at a i va ha, drop_at b i vb hb) refl
+
+pub bytes_eq-ne : (a b : List ℕ) (i va vb : ℕ) → get_elem? a i ≡ some va → get_elem? b i ≡ some vb
+    → ¬ (va ≡ vb) → T.bytes_eq (drop i a) (drop i b) ≡ false
+bytes_eq-ne a b i va vb ha hb ne = let s = bytes_eq-step a b i va vb ha hb in grind_qf
+
+pub bytes_eq-eq : (a b : List ℕ) (i va vb : ℕ) → get_elem? a i ≡ some va → get_elem? b i ≡ some vb
+    → va ≡ vb → T.bytes_eq (drop i a) (drop i b) ≡ T.bytes_eq (drop (i + 1) a) (drop (i + 1) b)
+bytes_eq-eq a b i va vb ha hb e = let s = bytes_eq-step a b i va vb ha hb in grind_qf
+
+pub bytes_eq-end : (a b : List ℕ) (i : ℕ) → length a ≤ i → length b ≤ i → T.bytes_eq (drop i a) (drop i b) ≡ true
+unfolding T.bytes_eq
+bytes_eq-end a b i ha hb = rw (drop_end a i ha, drop_end b i hb) refl
