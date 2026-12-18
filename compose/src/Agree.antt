@@ -1,0 +1,29 @@
+-- Two Spec weights that agree wherever GPT-2 small reads them. A file's weights and the code's may
+-- differ elsewhere: past a tensor's end, a file has the next tensor's bytes, and the code has 0.
+from Prim.Native.Nat use ℕ, ◌<◌ as ◌<ℕ◌
+from std.Path use ◌≡◌
+from vespr.Gpt2 use Block, Weights
+from vespr.Linear use Matrix, Vector
+from vespr.Real use ℝ
+
+abbrev pub VecAgree : ℕ → Vector → Vector → Type 0
+VecAgree n x y = (k : ℕ) → k <ℕ n → x k ≡ y k
+
+abbrev pub MatAgree : ℕ → ℕ → Matrix → Matrix → Type 0
+MatAgree n m A B = (i j : ℕ) → i <ℕ n → j <ℕ m → A i j ≡ B i j
+
+abbrev pub BlockAgree : Block → Block → Type 0
+BlockAgree B B' =
+    VecAgree 768 B.ln_1_g B'.ln_1_g × VecAgree 768 B.ln_1_b B'.ln_1_b
+      × MatAgree 768 2304 B.attn_w B'.attn_w × VecAgree 2304 B.attn_b B'.attn_b
+      × MatAgree 768 768 B.proj_w B'.proj_w × VecAgree 768 B.proj_b B'.proj_b
+      × VecAgree 768 B.ln_2_g B'.ln_2_g × VecAgree 768 B.ln_2_b B'.ln_2_b
+      × MatAgree 768 3072 B.fc_w B'.fc_w × VecAgree 3072 B.fc_b B'.fc_b
+      × MatAgree 3072 768 B.out_w B'.out_w × VecAgree 768 B.out_b B'.out_b
+
+-- W and W' agree on GPT-2 small's tensors, within their shapes.
+abbrev pub Agree : Weights → Weights → Type 0
+Agree W W' =
+    MatAgree 50257 768 W.wte W'.wte × MatAgree 1024 768 W.wpe W'.wpe
+      × ((l : ℕ) → l <ℕ 12 → BlockAgree (W.blocks l) (W'.blocks l))
+      × VecAgree 768 W.ln_f_g W'.ln_f_g × VecAgree 768 W.ln_f_b W'.ln_f_b

@@ -1,0 +1,31 @@
+//! GPT-2 small's weights as the code holds them: every tensor flat, row by row, in f32.
+
+#![targets("x86_64-linux")]
+
+/// One block's tensors. Matrices are stored row by row: `attn_w[i * 2304 + j]` is the weight of
+/// input i in output j, as GPT-2's checkpoints store them.
+#[derive(Drop)]
+pub struct Block {
+    pub ln_1_g: Vec<f32>,   // 768
+    pub ln_1_b: Vec<f32>,   // 768
+    pub attn_w: Vec<f32>,   // 768 × 2304: queries, then keys, then values
+    pub attn_b: Vec<f32>,   // 2304
+    pub proj_w: Vec<f32>,   // 768 × 768
+    pub proj_b: Vec<f32>,   // 768
+    pub ln_2_g: Vec<f32>,   // 768
+    pub ln_2_b: Vec<f32>,   // 768
+    pub fc_w: Vec<f32>,     // 768 × 3072
+    pub fc_b: Vec<f32>,     // 3072
+    pub out_w: Vec<f32>,    // 3072 × 768
+    pub out_b: Vec<f32>,    // 768
+}
+
+/// All of GPT-2 small's weights.
+#[derive(Drop)]
+pub struct Weights {
+    pub wte: Vec<f32>,      // 50257 × 768: a row per token
+    pub wpe: Vec<f32>,      // 1024 × 768: a row per position
+    pub blocks: Vec<Block>, // 12
+    pub ln_f_g: Vec<f32>,   // 768
+    pub ln_f_b: Vec<f32>,   // 768
+}

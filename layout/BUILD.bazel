@@ -1,0 +1,19 @@
+load("@rattle//bazel:proofs.bzl", "rattle_logic")
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_logic(
+    name = "logic",
+    libraries = {"//spec": "vespr"},
+)
+
+# GPT-2 small's weights as the code holds them, and what they stand for in the Spec.
+rattle_library(
+    name = "layout",
+    logic = ":logic",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//kernels",
+        "@rattle//examples/ray_tracer/lemmas",
+        "@rattle//library/std",
+    ],
+)

@@ -1,0 +1,53 @@
+-- What the code's weights stand for in the Spec, and the shapes and sizes that the code needs.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌<◌
+from native.List use get_or, length
+from std.List use List, []
+from reals.Field.CompleteField use abs
+from vespr.Gpt2 use Block as SpecBlock, Weights as SpecWeights
+from Rattle.lemmas.specs.Prelude use Float
+from std.Path use ◌≡◌
+from vespr.Real use whole, ℝ, ℝ_field, ◌≤◌
+from Rattle.kernels.specs use AllFinite, mat, real, vec, zero
+from Rattle.layout.types use Block, Weights
+
+-- A block with no tensors, which stands for the blocks after the last.
+abbrev pub empty : Block
+empty = record {
+  ln_1_g = []; ln_1_b = []; attn_w = []; attn_b = []; proj_w = []; proj_b = [];
+  ln_2_g = []; ln_2_b = []; fc_w = []; fc_b = []; out_w = []; out_b = [] }
+
+abbrev pub block_meaning : Block → SpecBlock
+block_meaning b = record {
+  ln_1_g = vec b.ln_1_g; ln_1_b = vec b.ln_1_b;
+  attn_w = mat 2304 b.attn_w; attn_b = vec b.attn_b;
+  proj_w = mat 768 b.proj_w; proj_b = vec b.proj_b;
+  ln_2_g = vec b.ln_2_g; ln_2_b = vec b.ln_2_b;
+  fc_w = mat 3072 b.fc_w; fc_b = vec b.fc_b;
+  out_w = mat 768 b.out_w; out_b = vec b.out_b }
+
+-- The Spec's weights that the code's stand for.
+abbrev pub meaning : Weights → SpecWeights
+meaning w = record {
+  wte = mat 768 w.wte; wpe = mat 768 w.wpe;
+  blocks = λ l. block_meaning (get_or w.blocks l empty);
+  ln_f_g = vec w.ln_f_g; ln_f_b = vec w.ln_f_b }
+
+-- n finite floats, each at most 32 in size: what a weights file may hold.
+abbrev pub Moderate : ℕ → List Float → Type 0
+Moderate n xs = (length xs ≡ n) × AllFinite xs × ((k : ℕ) → k < n → abs (vec xs k) ≤ whole 32)
+
+abbrev pub BlockShaped : Block → Type 0
+BlockShaped b =
+    Moderate 768 b.ln_1_g × Moderate 768 b.ln_1_b
+      × Moderate (768 * 2304) b.attn_w × Moderate 2304 b.attn_b
+      × Moderate (768 * 768) b.proj_w × Moderate 768 b.proj_b
+      × Moderate 768 b.ln_2_g × Moderate 768 b.ln_2_b
+      × Moderate (768 * 3072) b.fc_w × Moderate 3072 b.fc_b
+      × Moderate (3072 * 768) b.out_w × Moderate 768 b.out_b
+
+-- GPT-2 small's shapes, with moderate weights.
+abbrev pub Shaped : Weights → Type 0
+Shaped w =
+    Moderate (50257 * 768) w.wte × Moderate (1024 * 768) w.wpe
+      × (length w.blocks ≡ 12) × ((l : ℕ) → l < 12 → BlockShaped (get_or w.blocks l empty))
+      × Moderate 768 w.ln_f_g × Moderate 768 w.ln_f_b
