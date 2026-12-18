@@ -1,0 +1,1 @@
+{"candidate": "1a33fd5d7255e52a806029f430d5bce02469ac35", "base": "79248c0fe0b9b7fdcf1f6e8182f7e2d99cbf95bb", "reason": "changed files outside code, proofs and crate specs", "stage": "paths", "time_utc": "2026-12-18T21:52:36Z", "detail": "kernels/BUILD.bazel"}
