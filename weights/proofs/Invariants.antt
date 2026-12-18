@@ -37,7 +37,7 @@ read = record {
 
 abbrev pub layer_name {𝓁} : layer_name-given {𝓁, _}
 layer_name = record {
-  loop-i = λ now. (now.i ≤ length now.rest.now) × (now.v ++ drop now.i now.rest.now ≡ spec_layer_name now.l now.rest.now);
+  loop-i = λ now. (now.i ≤ length now.rest.now) × (now.v ++ drop now.i now.rest.now ≡ spec_layer_name now.args.l now.rest.now);
   loop-i-measure = λ now. length now.rest - now.i;
 }
 

@@ -2,7 +2,7 @@
 
 #![targets("x86_64-linux")]
 
-use json::{Json, as_nat_below, field, parse, utf8};
+use json::{Json, as_array, as_nat_below, as_object, field, parse, utf8};
 use layout::{Block, Weights};
 
 ghost { use vespr.Safetensors as st };
@@ -86,7 +86,7 @@ fn shape_ok(dims: &[Json], shape: &[u32]) -> bool
 /// Where a tensor of `count` elements starts, if `range` writes its byte range within `len` bytes.
 #[total]
 fn range(rs: &[Json], count: usize, len: usize) -> Option<usize>
-    requires { count < 1099511627776 }
+    requires { count < 1099511627776 × len < 9223372036854775808 }
     ensures { specs.Range rs.now count len result }
 {
     if rs.len() != 2 {
@@ -105,23 +105,23 @@ fn range(rs: &[Json], count: usize, len: usize) -> Option<usize>
 /// `count` elements within `len` bytes.
 #[total]
 fn locate(hd: &[(Vec<u32>, Json)], name: &[u32], shape: &[u32], count: usize, len: usize) -> Option<usize>
-    requires { count ≡ st.product shape.now × count < 1099511627776 }
+    requires { count ≡ st.product shape.now × count < 1099511627776 × len < 9223372036854775808 }
     ensures { specs.Located (members hd.now) name.now shape.now count len result }
 {
     let Some(t) = field(hd, name) else { return None };
-    let Json::Object(m) = t else { return None };
-    let Some(dtype) = field(m.as_slice(), &[100, 116, 121, 112, 101]) else { return None };
-    let Some(sj) = field(m.as_slice(), &[115, 104, 97, 112, 101]) else { return None };
-    let Some(oj) = field(m.as_slice(), &[100, 97, 116, 97, 95, 111, 102, 102, 115, 101, 116, 115]) else { return None };
+    let Some(m) = as_object(t) else { return None };
+    let Some(dtype) = field(m, &[100, 116, 121, 112, 101]) else { return None };
+    let Some(sj) = field(m, &[115, 104, 97, 112, 101]) else { return None };
+    let Some(oj) = field(m, &[100, 97, 116, 97, 95, 111, 102, 102, 115, 101, 116, 115]) else { return None };
     if !is_f32(dtype) {
         return None;
     }
-    let Json::Array(dims) = sj else { return None };
-    let Json::Array(rs) = oj else { return None };
-    if !shape_ok(dims.as_slice(), shape) {
+    let Some(dims) = as_array(sj) else { return None };
+    let Some(rs) = as_array(oj) else { return None };
+    if !shape_ok(dims, shape) {
         return None;
     }
-    range(rs.as_slice(), count, len)
+    range(rs, count, len)
 }
 
 /// The `count` f32 values at `start`, if each lies strictly between −32 and 32.

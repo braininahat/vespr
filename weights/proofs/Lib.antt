@@ -1,3 +1,10 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
+pub mod Bits
+pub mod Bytes
+pub mod Entries
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+pub mod Small
+pub from Rattle.weights.crate.proofs.Small use
+    word-returns, is_nat-returns,
+    shape_ok-returns-then-len-len, shape_ok-returns-then-not-is_nat, shape_ok-loop-i-preserved, shape_ok-returns

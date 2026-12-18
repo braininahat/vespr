@@ -1,0 +1,345 @@
+-- A header's entry for a tensor, taken apart and put together.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, leb, ltb, eqb-eq-false_iff, eqb-eq-true_iff, leb-eq-true_iff, ltb-eq-true_iff, ltb-eq-false_iff
+from native.List use get_elem?, get_or, length
+from std.Logic use inl, inr, ◌⊎◌
+from Prim.Native.Nat use suc, zero
+from std.Bool use Bool, So, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, Option-elim, none, some
+from std.Path use ◌≡◌, refl, ap, sym, ◌∙◌, subst
+from vespr.Json use
+    Json, Members, Values, array, as_nat, boolean, field, no_values, null, number, object, string, then,
+    value_then
+from vespr.Safetensors use Parts, Tensor, entry, fits, is_f32, moderate_from, nats, product
+from Rattle.json.specs use array_of, below, object_of, values
+from Rattle.weights.specs use is_nat, parts
+
+
+abbrev pub dtype_key : List ℕ
+dtype_key = [ 100, 116, 121, 112, 101 ]
+
+abbrev pub shape_key : List ℕ
+shape_key = [ 115, 104, 97, 112, 101 ]
+
+abbrev pub offsets_key : List ℕ
+offsets_key = [ 100, 97, 116, 97, 95, 111, 102, 102, 115, 101, 116, 115 ]
+
+abbrev pub on_object {ℓ} : {B : Type ℓ} → Json → (Members → Option B) → Option B
+on_object j k = elim j [ object m ↦ k m | _ ↦ none ]
+
+abbrev pub on_array {ℓ} : {B : Type ℓ} → Json → (Values → Option B) → Option B
+on_array j k = elim j [ array v ↦ k v | _ ↦ none ]
+
+abbrev pub on_pair {ℓ} : {B : Type ℓ} → List ℕ → (ℕ → ℕ → Option B) → Option B
+on_pair r k = elim r [ a ∷ b ∷ [] ↦ k a b | _ ↦ none ]
+
+-- The steps of reading an entry, after its object.
+abbrev pub s5 : Json → List ℕ → ℕ → ℕ → Option Tensor
+s5 dt ds a b =
+    cond (is_f32 dt && leb a b && eqb (b - a) (4 * product ds)) (some (record { shape = ds; start = a; stop = b })) none
+
+abbrev pub s4 : Json → List ℕ → List ℕ → Option Tensor
+s4 dt ds r = on_pair r λ a b. s5 dt ds a b
+
+abbrev pub s3 : Json → List ℕ → Values → Option Tensor
+s3 dt ds range = then (nats range) λ r. s4 dt ds r
+
+abbrev pub s2 : Json → Values → Values → Option Tensor
+s2 dt dims range = then (nats dims) λ ds. s3 dt ds range
+
+abbrev pub s1 : Json → Json → Json → Option Tensor
+s1 dt sh off = on_array sh λ dims. on_array off λ range. s2 dt dims range
+
+abbrev pub tensor_of : Members → Option Tensor
+tensor_of m =
+    then (field m dtype_key) λ dt. then (field m shape_key) λ sh. then (field m offsets_key) λ off. s1 dt sh off
+
+pub entry_is : (h : Members) (name : List ℕ) → entry h name ≡ then (field h name) λ t. on_object t tensor_of
+entry_is h name = refl
+
+-- What an entry is made of.
+pub record Entry (h : Members) (name : List ℕ) (t : Tensor) : Type 0 where
+  pub m : Members
+  pub found : field h name ≡ some (object m)
+  pub dt : Json
+  pub dtype : field m dtype_key ≡ some dt
+  pub f32 : is_f32 dt ≡ true
+  pub dims : Values
+  pub shape : field m shape_key ≡ some (array dims)
+  pub range : Values
+  pub offsets : field m offsets_key ≡ some (array range)
+  pub ds : nats dims ≡ some t.shape
+  pub rs : nats range ≡ some (t.start ∷ t.stop ∷ [])
+  pub sized : t.stop ≡ t.start + 4 * product t.shape
+
+then_some : {A B : Type 0} (o : Option A) (k : A → Option B) (b : B) → then o k ≡ some b
+    → (a : A) × (o ≡ some a) × (k a ≡ some b)
+unfolding Option-elim
+then_some none k b e = let n : none ≡ some b = e in absurd (cc only n)
+then_some (some a) k b e = (a, refl, e)
+
+object_some : {B : Type 0} (j : Json) (k : Members → Option B) (b : B) → on_object j k ≡ some b
+    → (m : Members) × (j ≡ object m) × (k m ≡ some b)
+object_some null k b e = absurd (cc only e)
+object_some (boolean _) k b e = absurd (cc only e)
+object_some (number _) k b e = absurd (cc only e)
+object_some (string _) k b e = absurd (cc only e)
+object_some (array _) k b e = absurd (cc only e)
+object_some (object m) k b e = (m, refl, e)
+
+array_some : {B : Type 0} (j : Json) (k : Values → Option B) (b : B) → on_array j k ≡ some b
+    → (v : Values) × (j ≡ array v) × (k v ≡ some b)
+array_some null k b e = absurd (cc only e)
+array_some (boolean _) k b e = absurd (cc only e)
+array_some (number _) k b e = absurd (cc only e)
+array_some (string _) k b e = absurd (cc only e)
+array_some (array v) k b e = (v, refl, e)
+array_some (object _) k b e = absurd (cc only e)
+
+pair_some : {B : Type 0} (r : List ℕ) (k : ℕ → ℕ → Option B) (b : B) → on_pair r k ≡ some b
+    → (x : ℕ) × (y : ℕ) × (r ≡ x ∷ y ∷ []) × (k x y ≡ some b)
+pair_some [] k b e = absurd (cc only e)
+pair_some (x ∷ []) k b e = absurd (cc only e)
+pair_some (x ∷ y ∷ []) k b e = (x, y, refl, e)
+pair_some (x ∷ y ∷ z ∷ zs) k b e = absurd (cc only e)
+
+cond_some : {B : Type 0} (c : Bool) (x b : B) → cond c (some x) none ≡ some b → (c ≡ true) × (x ≡ b)
+cond_some true x b e = (refl, cc only e)
+cond_some false x b e = absurd (cc only e)
+
+and_true : (x y : Bool) → (x && y) ≡ true → (x ≡ true) × (y ≡ true)
+and_true true y e = (refl, e)
+and_true false y e = absurd (cc only e)
+
+inv5 : (dt : Json) (ds : List ℕ) (a b : ℕ) (t : Tensor) → s5 dt ds a b ≡ some t
+    → (is_f32 dt ≡ true) × (ds ≡ t.shape) × (a ≡ t.start) × (b ≡ t.stop) × (b ≡ a + 4 * product ds)
+inv5 dt ds a b t e =
+    let C = cond_some (is_f32 dt && leb a b && eqb (b - a) (4 * product ds)) (record { shape = ds; start = a; stop = b }) t e in
+    let c1 = and_true (is_f32 dt && leb a b) (eqb (b - a) (4 * product ds)) C.0 in
+    let c2 = and_true (is_f32 dt) (leb a b) c1.0 in
+    let le : a ≤ b = (leb-eq-true_iff a b).0 c2.1 in
+    let eq : b - a ≡ 4 * product ds = (eqb-eq-true_iff (b - a) (4 * product ds)).0 c1.1 in
+    (c2.0, ap (λ x. x.shape) C.1, ap (λ x. x.start) C.1, ap (λ x. x.stop) C.1, omega)
+
+inv4 : (dt : Json) (ds r : List ℕ) (t : Tensor) → s4 dt ds r ≡ some t
+    → (r ≡ t.start ∷ t.stop ∷ []) × (is_f32 dt ≡ true) × (ds ≡ t.shape) × (t.stop ≡ t.start + 4 * product ds)
+inv4 dt ds [] t e = absurd (cc only e)
+inv4 dt ds (x ∷ []) t e = absurd (cc only e)
+inv4 dt ds (x ∷ y ∷ []) t e =
+    let I = inv5 dt ds x y t e in
+    (rw (I.2, I.3) refl, I.0, I.1, rw (sym I.2, sym I.3) I.4)
+inv4 dt ds (x ∷ y ∷ z ∷ zs) t e = absurd (cc only e)
+
+inv3 : (dt : Json) (ds : List ℕ) (range : Values) (t : Tensor) → s3 dt ds range ≡ some t
+    → (nats range ≡ some (t.start ∷ t.stop ∷ [])) × (is_f32 dt ≡ true) × (ds ≡ t.shape) × (t.stop ≡ t.start + 4 * product ds)
+inv3 dt ds range t e =
+    let T = then_some (nats range) (λ r. s4 dt ds r) t e in
+    let I = inv4 dt ds T.0 t T.2 in
+    (T.1 ∙ ap some I.0, I.1, I.2, I.3)
+
+inv2 : (dt : Json) (dims range : Values) (t : Tensor) → s2 dt dims range ≡ some t
+    → (nats dims ≡ some t.shape) × (nats range ≡ some (t.start ∷ t.stop ∷ [])) × (is_f32 dt ≡ true)
+      × (t.stop ≡ t.start + 4 * product t.shape)
+inv2 dt dims range t e =
+    let T = then_some (nats dims) (λ ds. s3 dt ds range) t e in
+    let I = inv3 dt T.0 range t T.2 in
+    (T.1 ∙ ap some I.2, I.0, I.1, rw (sym I.2) I.3)
+
+pub entry_inv : (h : Members) (name : List ℕ) (t : Tensor) → entry h name ≡ some t → Entry h name t
+entry_inv h name t e =
+    let T1 = then_some (field h name) (λ j. on_object j tensor_of) t e in
+    let O = object_some T1.0 tensor_of t T1.2 in
+    let m = O.0 in
+    let T2 = then_some (field m dtype_key) (λ dt. then (field m shape_key) λ sh. then (field m offsets_key) λ off. s1 dt sh off) t O.2 in
+    let dt = T2.0 in
+    let T3 = then_some (field m shape_key) (λ sh. then (field m offsets_key) λ off. s1 dt sh off) t T2.2 in
+    let T4 = then_some (field m offsets_key) (λ off. s1 dt T3.0 off) t T3.2 in
+    let A1 = array_some T3.0 (λ dims. on_array T4.0 λ range. s2 dt dims range) t T4.2 in
+    let A2 = array_some T4.0 (λ range. s2 dt A1.0 range) t A1.2 in
+    let I = inv2 dt A1.0 A2.0 t A2.2 in
+    record {
+      m = m; found = T1.1 ∙ ap some O.1; dt = dt; dtype = T2.1; f32 = I.2;
+      dims = A1.0; shape = T3.1 ∙ ap some A1.1; range = A2.0; offsets = T4.1 ∙ ap some A2.1;
+      ds = I.0; rs = I.1; sized = I.3 }
+
+pub entry_intro : (h : Members) (name : List ℕ) (m : Members) (dt : Json) (dims range : Values) (shape : List ℕ) (a b : ℕ)
+    → field h name ≡ some (object m) → field m dtype_key ≡ some dt → is_f32 dt ≡ true
+    → field m shape_key ≡ some (array dims) → field m offsets_key ≡ some (array range)
+    → nats dims ≡ some shape → nats range ≡ some (a ∷ b ∷ []) → b ≡ a + 4 * product shape
+    → entry h name ≡ some (record { shape = shape; start = a; stop = b })
+unfolding Option-elim
+entry_intro h name m dt dims range shape a b f1 f2 f3 f4 f5 nd nr sized =
+    let lb : leb a b ≡ true = (leb-eq-true_iff a b).1 omega in
+    let diff : b - a ≡ 4 * product shape = omega in
+    let eb : eqb (b - a) (4 * product shape) ≡ true = (eqb-eq-true_iff _ _).1 diff in
+    rw (f1, f2, f4, f5, nd, nr, f3, lb, eb) refl
+
+-- ---- Numbers in a list of values
+
+nats_at : (x : Json) (xs : List Json) (ds : List ℕ) (n : ℕ) (ns : List ℕ) → ds ≡ n ∷ ns → as_nat x ≡ some n
+    → ((i : ℕ) → i < length xs → as_nat (get_or xs i null) ≡ some (get_or ns i 0))
+    → (i : ℕ) → i < length (x ∷ xs) → as_nat (get_or (x ∷ xs) i null) ≡ some (get_or ds i 0)
+nats_at x xs ds n ns d h0 hs zero h = rw d h0
+nats_at x xs ds n ns d h0 hs (suc i) h = rw d (hs i omega)
+
+pub nats_get : (xs : List Json) (ds : List ℕ) → nats (values xs) ≡ some ds
+    → (length ds ≡ length xs) × ((i : ℕ) → i < length xs → as_nat (get_or xs i null) ≡ some (get_or ds i 0))
+unfolding nats
+nats_get [] ds e =
+    let d : ds ≡ [] = sym (cc only e) in
+    (rw d refl, λ i h. absurd omega)
+nats_get (x ∷ xs) ds e =
+    let T1 = then_some (as_nat x) (λ n. then (nats (values xs)) λ ns. some (n ∷ ns)) ds e in
+    let T2 = then_some (nats (values xs)) (λ ns. some (T1.0 ∷ ns)) ds T1.2 in
+    let d : ds ≡ T1.0 ∷ T2.0 = sym (cc only T2.2) in
+    let I = nats_get xs T2.0 T2.1 in
+    (rw d (ap suc I.0), nats_at x xs ds T1.0 T2.0 d T1.1 I.1)
+
+pub nats_all : (xs : List Json) (ds : List ℕ) → length xs ≡ length ds
+    → ((i : ℕ) → i < length xs → as_nat (get_or xs i null) ≡ some (get_or ds i 0)) → nats (values xs) ≡ some ds
+unfolding nats Option-elim
+nats_all [] [] l h = refl
+nats_all [] (d ∷ ds) l h = absurd omega
+nats_all (x ∷ xs) [] l h = absurd omega
+nats_all (x ∷ xs) (d ∷ ds) l h =
+    rw (h 0 omega, nats_all xs ds omega (λ i hi. h (suc i) omega)) refl
+
+-- ---- Numbers, objects and arrays
+
+pub is_nat_some : (j : Json) (d : ℕ) → is_nat j d ≡ true → as_nat j ≡ some d
+unfolding Option-elim
+is_nat_some j d e = go (as_nat j) e
+  where
+    go : (o : Option ℕ) → Option-elim o false (λ n. eqb n d) ≡ true → o ≡ some d
+    go none e = let f : false ≡ true = e in absurd (cc only f)
+    go (some n) e = ap some ((eqb-eq-true_iff n d).0 e)
+
+pub is_nat_of : (j : Json) (d : ℕ) → as_nat j ≡ some d → is_nat j d ≡ true
+unfolding Option-elim
+is_nat_of j d e = rw e ((eqb-eq-true_iff d d).1 refl)
+
+pub below_some : (b : ℕ) (o : Option ℕ) (n : ℕ) → below b o ≡ some n → (o ≡ some n) × (n < b)
+unfolding Option-elim
+below_some b none n e = absurd (cc only e)
+below_some b (some k) n e = go (ltb k b) refl e
+  where
+    go : (c : Bool) → ltb k b ≡ c → cond c (some k) none ≡ some n → (some k ≡ some n) × (n < b)
+    go true c e = let kn : k ≡ n = cc only e in (ap some kn, rw (sym kn) ((ltb-eq-true_iff k b).0 c))
+    go false c e = absurd (cc only e)
+
+pub below_none : (b : ℕ) (o : Option ℕ) (n : ℕ) → below b o ≡ none → o ≡ some n → b ≤ n
+unfolding Option-elim
+below_none b none n e h = absurd (cc only h)
+below_none b (some k) n e h = go (ltb k b) refl e
+  where
+    go : (c : Bool) → ltb k b ≡ c → cond c (some k) none ≡ none → b ≤ n
+    go true c e = absurd (cc only e)
+    go false c e = let kn : k ≡ n = cc only h in rw (sym kn) ((ltb-eq-false_iff k b).0 c)
+
+pub object_of_some : (j : Json) (m : Members) → object_of j ≡ some m → j ≡ object m
+object_of_some null m e = absurd (cc only e)
+object_of_some (boolean _) m e = absurd (cc only e)
+object_of_some (number _) m e = absurd (cc only e)
+object_of_some (string _) m e = absurd (cc only e)
+object_of_some (array _) m e = absurd (cc only e)
+object_of_some (object m') m e = ap object (cc only e)
+
+pub array_of_some : (j : Json) (v : Values) → array_of j ≡ some v → j ≡ array v
+array_of_some null v e = absurd (cc only e)
+array_of_some (boolean _) v e = absurd (cc only e)
+array_of_some (number _) v e = absurd (cc only e)
+array_of_some (string _) v e = absurd (cc only e)
+array_of_some (array v') v e = ap array (cc only e)
+array_of_some (object _) v e = absurd (cc only e)
+
+-- ---- Whether a tensor fits
+
+abbrev pub same : List ℕ → List ℕ → Bool
+same [] [] = true
+same [] (y ∷ ys) = false
+same (x ∷ xs) [] = false
+same (x ∷ xs) (y ∷ ys) = eqb x y && same xs ys
+
+same_refl : (xs : List ℕ) → same xs xs ≡ true
+same_refl [] = refl
+same_refl (x ∷ xs) = rw ((eqb-eq-true_iff x x).1 refl, same_refl xs) refl
+
+same_eq : (xs ys : List ℕ) → same xs ys ≡ true → xs ≡ ys
+same_eq [] [] e = refl
+same_eq [] (y ∷ ys) e = absurd (cc only e)
+same_eq (x ∷ xs) [] e = absurd (cc only e)
+same_eq (x ∷ xs) (y ∷ ys) e =
+    let parts = and_true (eqb x y) (same xs ys) e in
+    let xy : x ≡ y = (eqb-eq-true_iff x y).0 parts.0 in
+    rw (xy, same_eq xs ys parts.1) refl
+
+pub record Fits (p : Parts) (name shape : List ℕ) : Type 0 where
+  pub t : Tensor
+  pub found : entry p.header name ≡ some t
+  pub shaped : t.shape ≡ shape
+  pub inside : t.stop ≤ length p.bytes
+  pub moderate : moderate_from p.bytes t.start (product shape) ≡ true
+
+pub fits_parts : (p : Parts) (name shape : List ℕ) → So (fits p name shape) → Fits p name shape
+unfolding Option-elim
+fits_parts p name shape h = go (entry p.header name) refl h
+  where
+    go : (o : Option Tensor) → entry p.header name ≡ o
+      → Option-elim o false (λ t. same t.shape shape && leb t.stop (length p.bytes) && moderate_from p.bytes t.start (product shape)) ≡ true
+      → Fits p name shape
+    go none e h = let f : false ≡ true = h in absurd (cc only f)
+    go (some t) e h =
+      let a = and_true (same t.shape shape && leb t.stop (length p.bytes)) (moderate_from p.bytes t.start (product shape)) h in
+      let b = and_true (same t.shape shape) (leb t.stop (length p.bytes)) a.0 in
+      record { t = t; found = e; shaped = same_eq t.shape shape b.0;
+        inside = (leb-eq-true_iff t.stop (length p.bytes)).0 b.1; moderate = a.1 }
+
+pub fits_intro : (p : Parts) (name shape : List ℕ) (t : Tensor) → entry p.header name ≡ some t → t.shape ≡ shape
+    → t.stop ≤ length p.bytes → moderate_from p.bytes t.start (product shape) ≡ true → So (fits p name shape)
+unfolding Option-elim
+fits_intro p name shape t e hs hi hm =
+    let lb : leb t.stop (length p.bytes) ≡ true = (leb-eq-true_iff _ _).1 hi in
+    rw (e, hs, same_refl shape, lb, hm) refl
+
+-- ---- Lists of values
+
+pub elem_is : {A : Type 0} (l : List A) (i : ℕ) (v d : A) → get_elem? l i ≡ some v → get_or l i d ≡ v
+elem_is [] i v d e = absurd (cc only e)
+elem_is (x ∷ xs) zero v d e = cc only e
+elem_is (x ∷ xs) (suc i) v d e = elem_is xs i v d e
+
+pub below_or_at : (j i : ℕ) → j < i + 1 → (j < i) ⊎ (j ≡ i)
+below_or_at j i h = go (ltb j i) refl
+  where
+    go : (b : Bool) → ltb j i ≡ b → (j < i) ⊎ (j ≡ i)
+    go true e = inl ((ltb-eq-true_iff j i).0 e)
+    go false e = let x = (ltb-eq-false_iff j i).0 e in inr omega
+
+pub is_nat_none : (j : Json) (d : ℕ) → below (d + 1) (as_nat j) ≡ none → is_nat j d ≡ false
+unfolding Option-elim
+is_nat_none j d e = go (as_nat j) refl
+  where
+    go : (o : Option ℕ) → as_nat j ≡ o → Option-elim o false (λ n. eqb n d) ≡ false
+    go none h = refl
+    go (some n) h = let big = below_none (d + 1) (as_nat j) n e h in (eqb-eq-false_iff n d).1 (λ x. absurd omega)
+
+pub is_nat_at : (j : Json) (d x : ℕ) → as_nat j ≡ some x → is_nat j d ≡ eqb x d
+unfolding Option-elim
+is_nat_at j d x e = rw e refl
+
+pub pair_get : (rs : List Json) (a b : ℕ) → nats (values rs) ≡ some (a ∷ b ∷ [])
+    → (length rs ≡ 2) × (as_nat (get_or rs 0 null) ≡ some a) × (as_nat (get_or rs 1 null) ≡ some b)
+pair_get rs a b e =
+    let N = nats_get rs (a ∷ b ∷ []) e in
+    (sym N.0, N.1 0 (rw (sym N.0) omega), N.1 1 (rw (sym N.0) omega))
+
+pub pair_nats : (rs : List Json) (a b : ℕ) → length rs ≡ 2 → as_nat (get_or rs 0 null) ≡ some a
+    → as_nat (get_or rs 1 null) ≡ some b → nats (values rs) ≡ some (a ∷ b ∷ [])
+pair_nats rs a b l ha hb = nats_all rs (a ∷ b ∷ []) l (at ha hb)
+  where
+    at : as_nat (get_or rs 0 null) ≡ some a → as_nat (get_or rs 1 null) ≡ some b
+      → (i : ℕ) → i < length rs → as_nat (get_or rs i null) ≡ some (get_or (a ∷ b ∷ []) i 0)
+    at ha hb zero h = ha
+    at ha hb (suc zero) h = hb
+    at ha hb (suc (suc i)) h = absurd omega
