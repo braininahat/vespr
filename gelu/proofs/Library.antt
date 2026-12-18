@@ -1,0 +1,85 @@
+-- What the library's f32 tanh gives: within 9/4 of a unit of the Spec's tanh of its argument.
+from Rattle.core.specs.Lemmas.Numbers.Elementary.OfResults use Gave, from_to, minus_one, one, ones, of32
+use Rattle.core.specs.Numbers.Elementary as Elementary
+from Rattle.core.specs.Numbers.Elementary use near, Near32
+use Rattle.core.specs.Numbers.Elementary.Functions as Functions
+from Rattle.core.specs.Lemmas.Numbers.Elementary.Hyperbolic use tanh_unique
+from Rattle.lemmas.specs.Floats use IsFinite, Rounds, limits, rat-neg, real, rounding_error
+from Rattle.lemmas.specs.Near use ulp
+from Rattle.lemmas.specs.Prelude use
+    Float, Format, In, abs-≤, atom, binary32, binary64, fin, nan, follows, linear, prec, rat, refl, suc,
+    whole, zero, ℝ, ℝ_archimedean, ℝ_complete, ℝ_field, ≤±_stable, 𝟘, 𝟙, ◌&◌, ◌*◌, ◌+◌, ◌-◌, ◌//◌,
+    ◌≤±◌, ◌≤◌, ◌✕◌, of_≡, multiple, ≤_antisymm, ◌≡◌, subst, sym, ap, ◌∙◌, neg
+from Rattle.lemmas.specs.Reals use bit
+from RattleIeee.Float use inf
+from RattleIntegers.Integer use pos
+use Prim.Native.Nat as Nat
+from RattleFloats.Proofs.Bounds use Loosely
+from RattleFloats.Proofs.FloatOps use val-zero
+from RattleFloats.Proofs.RoundRat use val-round_rat
+from reals.Analysis.Exp use exp, exp-neg, exp-zero
+from reals.Field.Stable use obtain
+use reals.Rational.Rat as Q
+from vespr.Faithful use unit
+from vespr.Ops use tanh
+from Rattle.gelu.crate.proofs.Tanh use tanh-times
+from Rattle.gelu.crate.proofs.Combine use tanh_ε, tanh_size
+
+-- It gives the rounding of some rational that is beside the value (as in the ray tracer's lemmas).
+rounds_beside : (f : Format) (y : ℝ) (a : Float)
+    → y ≤± 𝟙
+    → Gave f (near y) a
+    → IsFinite a × (real a - y ≤± whole 2 * ulp f)
+unfolding Loosely
+rounds_beside f y a small gave =
+    let finite =
+      (from_to f (Q.neg Q.𝟙) Q.𝟙 minus_one one (near y) a (tt, tt) ((ones f).2, (ones f).1)
+        (rw rat-neg small.0, small.1) gave).0 in
+    (finite,
+      obtain (≤±_stable _ _) gave λ (q, _, beside, is).
+        let rounds : Rounds f a (rat q) =
+          (q, λ _. (finite, rw (← is) (val-round_rat f q (rw is finite))), refl) in
+        unfold follows in
+        let facts = beside & spare f & (spare f).0 ✕ abs-≤ y 𝟙 small & small in
+        linear (facts & (rounding_error rounds (rat (3 // 2)) (linear facts (reify atom))).1)
+          (reify atom))
+  where
+    spare : (f : Format)
+        → (𝟘 ≤ bit (prec f Nat.+ 3))
+          × In (whole 2 * (bit (prec f Nat.+ 3) + bit 1074)) 𝟙 (bit (prec f))
+    spare binary32 = unfold follows in linear tt (reify atom)
+    spare binary64 = unfold follows in linear tt (reify atom)
+
+mod _ where
+  unfolding follows
+
+  pub same_tanh : (x : ℝ) → Functions.tanh x ≡ tanh x
+  same_tanh x =
+      let e = tanh-times x in
+      tanh_unique x (tanh x) (≤_antisymm _ _ (linear (of_≡ e) (reify atom)) (linear (of_≡ e) (reify atom)))
+
+  pub tanh-zero : tanh 𝟘 ≡ 𝟘
+  tanh-zero =
+      let e = tanh-times 𝟘 in
+      let i = exp-neg 𝟘 in
+      let z = exp-zero in
+      let f1 = of_≡ i & multiple (exp (neg 𝟘)) (of_≡ z) & of_≡ z in
+      let en : exp (neg 𝟘) ≡ 𝟙 = ≤_antisymm _ _ (linear f1 (reify atom)) (linear f1 (reify atom)) in
+      let facts = of_≡ e & of_≡ en & of_≡ z & multiple (tanh 𝟘) (of_≡ z) & multiple (tanh 𝟘) (of_≡ en) in
+      ≤_antisymm _ _ (linear facts (reify atom)) (linear facts (reify atom))
+
+  pub tanh32 : (b r : Float) → IsFinite b → Near32 (Elementary.tanh b) r
+      → IsFinite r × (real r - tanh (real b) ≤± tanh_ε)
+  tanh32 (fin s (suc m) e) r fb h =
+      let y : ℝ = tanh (real (fin s (suc m) e)) in
+      let same = same_tanh (real (fin s (suc m) e)) in
+      let (fr, err) = rounds_beside binary32 (Functions.tanh (real (fin s (suc m) e))) r
+        (subst (λ v. v ≤± 𝟙) (sym same) (tanh_size (real (fin s (suc m) e)))) (of32 (near (Functions.tanh (real (fin s (suc m) e)))) r h) in
+      (fr, linear (err & of_≡ same) (reify atom))
+  tanh32 (fin s zero e) r fb h =
+      let z = ap (λ q. tanh (rat q)) (val-zero s e) in
+      let z0 = ap rat (val-zero s (pos 0)) in
+      subst (λ w. IsFinite w × (real w - tanh (real (fin s 0 e)) ≤± tanh_ε)) (sym h)
+        (tt, (linear (of_≡ z & of_≡ z0 & of_≡ tanh-zero) (reify atom), linear (of_≡ z & of_≡ z0 & of_≡ tanh-zero) (reify atom)))
+  tanh32 (inf _) r fb h = absurd fb
+  tanh32 (nan _ _ _) r fb h = absurd fb
