@@ -1,0 +1,87 @@
+-- The answers that a tensor's count is the product of its shape.
+from RattleGenerated.Prelude use ThisTarget
+mod Counts ⦃this_target : ThisTarget⦄ where
+
+from Rattle.weights.crate.needs use
+    block-tensor-ln_1_g-requires-goal,
+    block-tensor-ln_1_b-requires-goal,
+    block-tensor-attn_w-requires-goal,
+    block-tensor-attn_b-requires-goal,
+    block-tensor-proj_w-requires-goal,
+    block-tensor-proj_b-requires-goal,
+    block-tensor-ln_2_g-requires-goal,
+    block-tensor-ln_2_b-requires-goal,
+    block-tensor-fc_w-requires-goal,
+    block-tensor-fc_b-requires-goal,
+    block-tensor-out_w-requires-goal,
+    block-tensor-out_b-requires-goal,
+    body-tensor-wte-requires-goal,
+    body-tensor-wpe-requires-goal,
+    body-tensor-ln_f_g-requires-goal,
+    body-tensor-ln_f_b-requires-goal
+from vespr.Safetensors use product
+from std.Path use refl
+
+pub block-tensor-ln_1_g-requires {𝓁} : block-tensor-ln_1_g-requires-goal {𝓁}
+unfolding product
+block-tensor-ln_1_g-requires known = (refl, omega)
+
+pub block-tensor-ln_1_b-requires {𝓁} : block-tensor-ln_1_b-requires-goal {𝓁}
+unfolding product
+block-tensor-ln_1_b-requires known = (refl, omega)
+
+pub block-tensor-attn_w-requires {𝓁} : block-tensor-attn_w-requires-goal {𝓁}
+unfolding product
+block-tensor-attn_w-requires known = (refl, omega)
+
+pub block-tensor-attn_b-requires {𝓁} : block-tensor-attn_b-requires-goal {𝓁}
+unfolding product
+block-tensor-attn_b-requires known = (refl, omega)
+
+pub block-tensor-proj_w-requires {𝓁} : block-tensor-proj_w-requires-goal {𝓁}
+unfolding product
+block-tensor-proj_w-requires known = (refl, omega)
+
+pub block-tensor-proj_b-requires {𝓁} : block-tensor-proj_b-requires-goal {𝓁}
+unfolding product
+block-tensor-proj_b-requires known = (refl, omega)
+
+pub block-tensor-ln_2_g-requires {𝓁} : block-tensor-ln_2_g-requires-goal {𝓁}
+unfolding product
+block-tensor-ln_2_g-requires known = (refl, omega)
+
+pub block-tensor-ln_2_b-requires {𝓁} : block-tensor-ln_2_b-requires-goal {𝓁}
+unfolding product
+block-tensor-ln_2_b-requires known = (refl, omega)
+
+pub block-tensor-fc_w-requires {𝓁} : block-tensor-fc_w-requires-goal {𝓁}
+unfolding product
+block-tensor-fc_w-requires known = (refl, omega)
+
+pub block-tensor-fc_b-requires {𝓁} : block-tensor-fc_b-requires-goal {𝓁}
+unfolding product
+block-tensor-fc_b-requires known = (refl, omega)
+
+pub block-tensor-out_w-requires {𝓁} : block-tensor-out_w-requires-goal {𝓁}
+unfolding product
+block-tensor-out_w-requires known = (refl, omega)
+
+pub block-tensor-out_b-requires {𝓁} : block-tensor-out_b-requires-goal {𝓁}
+unfolding product
+block-tensor-out_b-requires known = (refl, omega)
+
+pub body-tensor-wte-requires {𝓁} : body-tensor-wte-requires-goal {𝓁}
+unfolding product
+body-tensor-wte-requires known = (refl, omega)
+
+pub body-tensor-wpe-requires {𝓁} : body-tensor-wpe-requires-goal {𝓁}
+unfolding product
+body-tensor-wpe-requires known = (refl, omega)
+
+pub body-tensor-ln_f_g-requires {𝓁} : body-tensor-ln_f_g-requires-goal {𝓁}
+unfolding product
+body-tensor-ln_f_g-requires known = (refl, omega)
+
+pub body-tensor-ln_f_b-requires {𝓁} : body-tensor-ln_f_b-requires-goal {𝓁}
+unfolding product
+body-tensor-ln_f_b-requires known = (refl, omega)

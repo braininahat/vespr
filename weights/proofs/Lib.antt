@@ -1,0 +1,57 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub mod Bits
+pub mod Bytes
+pub mod Entries
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+pub mod Small
+pub from Rattle.weights.crate.proofs.Small use
+    word-returns, is_nat-returns,
+    shape_ok-returns-then-len-len, shape_ok-returns-then-not-is_nat, shape_ok-loop-i-preserved, shape_ok-returns,
+    range-returns-then-len-ne2, range-returns-else-as_nat_below, range-overflow_add-a,
+    range-returns-else-as_nat_below-2, range-overflow_sub-b, range-returns
+pub mod Locating
+pub from Rattle.weights.crate.proofs.Locating use
+    locate-returns-else-field, locate-returns-else-as_object, locate-returns-else-field-2,
+    locate-returns-else-field-3, locate-returns-else-field-4, locate-returns-then-not-is_f32,
+    locate-returns-else-as_array, locate-returns-else-as_array-2, locate-returns-then-not-shape_ok,
+    locate-returns
+pub mod Names
+pub mod Reading
+pub from Rattle.weights.crate.proofs.Reading use
+    read-loop-k-preserved, layer_name-loop-i-init, layer_name-loop-i-preserved, layer_name-returns
+pub mod Tensors
+pub mod Picking
+pub from Rattle.weights.crate.proofs.Picking use tensor-returns-else-locate, tensor-returns
+pub mod Counts
+pub from Rattle.weights.crate.proofs.Counts use
+    block-tensor-ln_1_g-requires,
+    block-tensor-ln_1_b-requires,
+    block-tensor-attn_w-requires,
+    block-tensor-attn_b-requires,
+    block-tensor-proj_w-requires,
+    block-tensor-proj_b-requires,
+    block-tensor-ln_2_g-requires,
+    block-tensor-ln_2_b-requires,
+    block-tensor-fc_w-requires,
+    block-tensor-fc_b-requires,
+    block-tensor-out_w-requires,
+    block-tensor-out_b-requires,
+    body-tensor-wte-requires,
+    body-tensor-wpe-requires,
+    body-tensor-ln_f_g-requires,
+    body-tensor-ln_f_b-requires
+pub mod Blocks
+pub mod Gathering
+pub from Rattle.weights.crate.proofs.Gathering use block-returns-2
+pub mod Fitting
+pub mod Collecting
+pub from Rattle.weights.crate.proofs.Collecting use blocks-loop-l-init, blocks-returns-else-block, blocks-loop-l-preserved
+pub mod Whole
+pub mod Loading
+pub from Rattle.weights.crate.proofs.Loading use load-returns-else-header, load-returns
+pub mod Utf8
+pub mod Heads
+pub mod Heading
+pub from Rattle.weights.crate.proofs.Heading use
+    header-returns-then-n-len, header-returns-else-utf8, header-returns-else-parse, header-returns

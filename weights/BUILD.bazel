@@ -1,0 +1,25 @@
+load("@rattle//bazel:proofs.bzl", "rattle_logic")
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_logic(
+    name = "logic",
+    libraries = {
+        # Each after the libraries that it imports.
+        "//spec": "vespr",
+        "//compose": "compose",
+    },
+)
+
+# GPT-2 small's weights, read from a safetensors file as the Spec reads it.
+rattle_library(
+    name = "weights",
+    logic = ":logic",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//json",
+        "//kernels",
+        "//layout",
+        "@rattle//examples/ray_tracer/lemmas",
+        "@rattle//library/std",
+    ],
+)

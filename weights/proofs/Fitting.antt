@@ -1,0 +1,25 @@
+-- Facts about `blocks_fit`.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.weights.crate.proofs.Entries use and_true, below_or_at
+from std.Logic use inl, inr
+from vespr.Safetensors use Parts, block_fits, blocks_fit
+from vespr.Gpt2 use Config
+from std.Bool use So, true, false, ◌&&◌
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌, ap
+
+pub blocks_get : (c : Config) (p : Parts) (n l : ℕ) → So (blocks_fit c p n) → l < n → So (block_fits c p l)
+unfolding blocks_fit
+blocks_get c p zero l h lt = absurd omega
+blocks_get c p (suc n) l h lt =
+    let parts = and_true (blocks_fit c p n) (block_fits c p n) h in
+    let lt2 : l < n + 1 = omega in
+    elim (below_or_at l n lt2) [
+    | inl lo ↦ blocks_get c p n l parts.0 lo
+    | inr at ↦ subst (λ k. So (block_fits c p k)) (sym at) parts.1
+    ]
+
+pub blocks_step : (c : Config) (p : Parts) (l : ℕ) → So (blocks_fit c p l) → So (block_fits c p l) → So (blocks_fit c p (l + 1))
+unfolding blocks_fit
+blocks_step c p l h1 h2 =
+    let s : l + 1 ≡ suc l = omega in
+    rw s (rw (h1, h2) refl)

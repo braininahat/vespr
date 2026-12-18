@@ -1,0 +1,64 @@
+-- The answers for `blocks`.
+from RattleGenerated.Prelude use ThisTarget
+mod Collecting ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.weights.crate.needs use blocks-loop-l-init-goal, blocks-returns-else-block-goal, blocks-loop-l-preserved-goal
+from Rattle.weights.crate.proofs.Entries use below_or_at
+from Rattle.weights.crate.proofs.Fitting use blocks_get, blocks_step
+from Rattle.weights.specs use GotBlock, parts
+from Rattle.json.specs use members
+from Rattle.layout.specs use BlockShaped, block_meaning, empty
+from compose.Agree use BlockAgree
+from std.Bool use So
+from vespr.Safetensors use Parts, block_of, blocks_fit
+from Rattle.layout.types use Block
+from native.List use get_or, get_or-append, get_or-append_right, length, length-append
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from vespr.Gpt2 use gpt2_small
+
+pub blocks-loop-l-init {𝓁} : blocks-loop-l-init-goal {𝓁}
+unfolding blocks_fit
+blocks-loop-l-init known =
+    (omega, ap length known.new-bs.ensures.value, refl, λ k hk. absurd omega)
+
+pub blocks-returns-else-block {𝓁} : blocks-returns-else-block-goal {𝓁}
+blocks-returns-else-block known = record { lower = λ hf.
+    let P = parts (members known.args.hd.now) known.args.bytes.now in
+    let G = subst (GotBlock (members known.args.hd.now) known.args.bytes.now known.loop-l.l) known.in-None.is known.block-b.ensures.value in
+    G.lower (blocks_get gpt2_small P 12 known.loop-l.l hf known.loop-l-test.is) }
+
+pub blocks-loop-l-preserved {𝓁} : blocks-loop-l-preserved-goal {𝓁}
+blocks-loop-l-preserved known =
+    let inv = known.loop-l.invariant in
+    let l = known.loop-l.l in
+    let bs = known.loop-l.bs in
+    let b = known.in-Some.field-0 in
+    let P = parts (members known.args.hd.now) known.args.bytes.now in
+    let G = subst (GotBlock (members known.args.hd.now) known.args.bytes.now l) known.in-Some.is known.block-b.ensures.value in
+    let pushed : known.borrow-push.new ≡ bs ++ (b ∷ []) = known.push.ensures.value in
+    let ll = known.l.is in
+    let lk = inv.1 in
+    let lt = known.loop-l-test.is in
+    (omega,
+      ap length pushed ∙ length-append bs (b ∷ []) ∙ ap (λ n. n + 1) lk ∙ sym ll,
+      subst (λ n. So (blocks_fit gpt2_small P n)) (sym ll) (blocks_step gpt2_small P l inv.2 G.0),
+      λ k hk. elim (below_or_at k l omega) [
+      | inl lo ↦
+          let first : get_or known.borrow-push.new k empty ≡ get_or bs k empty =
+            ap (λ x. get_or x k empty) pushed ∙ get_or-append bs (b ∷ []) empty k (subst (λ n. k < n) (sym lk) lo) in
+          let I = inv.3 k lo in
+          (subst (λ x. BlockShaped x) (sym first) I.0, subst (λ x. BlockAgree (block_of gpt2_small P k) (block_meaning x)) (sym first) I.1)
+      | inr at ↦
+          let ge : length bs ≤ k = omega in
+          let zero_left : k - length bs ≡ 0 = omega in
+          let last : get_or known.borrow-push.new k empty ≡ b =
+            ap (λ x. get_or x k empty) pushed ∙ get_or-append_right bs (b ∷ []) empty k ge
+              ∙ ap (λ n. get_or (b ∷ []) n empty) zero_left in
+          let back : l ≡ k = sym at in
+          (subst (λ x. BlockShaped x) (sym last) G.1,
+            subst (λ x. BlockAgree (block_of gpt2_small P k) (block_meaning x)) (sym last) (subst (λ j. BlockAgree (block_of gpt2_small P j) (block_meaning b)) back G.2))
+      ])

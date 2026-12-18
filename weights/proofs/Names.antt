@@ -1,0 +1,30 @@
+-- The names of a block's tensors.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
+from native.Bool use ltb, ltb-eq-true_iff, ltb-eq-false_iff
+from native.List use drop, drop-eq-get_or-cons, drop_of_length-le, get_or, length
+from std.Bool use cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌, append-nil, append_assoc
+from std.Path use ◌≡◌, refl, ap, sym, ◌∙◌, subst
+from vespr.Safetensors use decimal, layer_name
+
+pub name_short : (l : ℕ) (rest : List ℕ) → l < 10 → (104 ∷ 46 ∷ (48 + l) ∷ 46 ∷ []) ++ rest ≡ layer_name l rest
+unfolding decimal
+name_short l rest h = rw ((ltb-eq-true_iff l 10).1 h) refl
+
+pub name_long : (l : ℕ) (rest : List ℕ) → 10 ≤ l → l < 100
+    → (104 ∷ 46 ∷ (48 + l / 10) ∷ (48 + l % 10) ∷ 46 ∷ []) ++ rest ≡ layer_name l rest
+unfolding decimal
+name_long l rest h1 h2 =
+    let big : ltb l 10 ≡ false = (ltb-eq-false_iff l 10).1 h1 in
+    let small : ltb (l / 10) 10 ≡ true = (ltb-eq-true_iff (l / 10) 10).1 omega in
+    rw (big, small) refl
+
+pub name_step : (v rest : List ℕ) (i x : ℕ) → i < length rest → get_or rest i 0 ≡ x
+    → (v ++ (x ∷ [])) ++ drop (i + 1) rest ≡ v ++ drop i rest
+name_step v rest i x h e =
+    let s : suc i ≡ i + 1 = omega in
+    append_assoc v (x ∷ []) (drop (i + 1) rest)
+      ∙ ap (λ r. v ++ r) (sym (drop-eq-get_or-cons rest i 0 h ∙ ap (λ k. get_or rest i 0 ∷ drop k rest) s ∙ ap (λ y. y ∷ drop (i + 1) rest) e))
+
+pub name_end : (v rest : List ℕ) (i : ℕ) → length rest ≤ i → v ++ drop i rest ≡ v
+name_end v rest i h = ap (λ r. v ++ r) (drop_of_length-le rest h) ∙ append-nil v

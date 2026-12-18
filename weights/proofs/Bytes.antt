@@ -1,0 +1,90 @@
+-- Numbers written in bytes, and the moderate elements of a tensor.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
+from native.List use drop, drop-eq-get_or-cons, get_or, length, take
+from std.Bool use Bool, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌, refl, ap, sym, ◌∙◌, subst
+from vespr.Safetensors use f32_moderate, le, moderate_from
+
+from Rattle.weights.specs use word_at
+
+take_get : (l : List ℕ) (at n : ℕ) → at < length l → take (suc n) (drop at l) ≡ get_or l at 0 ∷ take n (drop (suc at) l)
+take_get l at n h = ap (take (suc n)) (drop-eq-get_or-cons l at 0 h)
+
+pub le4 : (l : List ℕ) (at : ℕ) → at + 4 ≤ length l
+    → le (take 4 (drop at l))
+      ≡ get_or l at 0 + 256 * (get_or l (at + 1) 0 + 256 * (get_or l (at + 2) 0 + 256 * get_or l (at + 3) 0))
+unfolding le
+le4 l at h =
+    let s1 : suc at ≡ at + 1 = omega in
+    let s2 : suc (at + 1) ≡ at + 2 = omega in
+    let s3 : suc (at + 2) ≡ at + 3 = omega in
+    let e : take 4 (drop at l) ≡ get_or l at 0 ∷ get_or l (at + 1) 0 ∷ get_or l (at + 2) 0 ∷ get_or l (at + 3) 0 ∷ [] =
+      take_get l at 3 omega
+        ∙ ap (λ r. get_or l at 0 ∷ r) (ap (λ k. take 3 (drop k l)) s1 ∙ take_get l (at + 1) 2 omega)
+        ∙ ap (λ r. get_or l at 0 ∷ get_or l (at + 1) 0 ∷ r) (ap (λ k. take 2 (drop k l)) s2 ∙ take_get l (at + 2) 1 omega)
+        ∙ ap (λ r. get_or l at 0 ∷ get_or l (at + 1) 0 ∷ get_or l (at + 2) 0 ∷ r)
+            (ap (λ k. take 1 (drop k l)) s3 ∙ take_get l (at + 3) 0 omega) in
+    rw e omega
+
+step : (l : List ℕ) (at n : ℕ) → at < length l → take (suc n) (drop at l) ≡ get_or l at 0 ∷ take n (drop (at + 1) l)
+step l at n h =
+    let s : suc at ≡ at + 1 = omega in
+    take_get l at n h ∙ ap (λ k. get_or l at 0 ∷ take n (drop k l)) s
+
+-- The 8 bytes at the start, as two numbers of 4 bytes.
+pub le8 : (l : List ℕ) → 8 ≤ length l
+    → le (take 8 l) ≡ le (take 4 (drop 0 l)) + 4294967296 * le (take 4 (drop 4 l))
+unfolding le
+le8 l h =
+    let g = λ (i : ℕ). get_or l i 0 in
+    let e : take 8 (drop 0 l) ≡ g 0 ∷ g 1 ∷ g 2 ∷ g 3 ∷ g 4 ∷ g 5 ∷ g 6 ∷ g 7 ∷ [] =
+      step l 0 7 omega
+        ∙ ap (λ r. g 0 ∷ r) (step l 1 6 omega)
+        ∙ ap (λ r. g 0 ∷ g 1 ∷ r) (step l 2 5 omega)
+        ∙ ap (λ r. g 0 ∷ g 1 ∷ g 2 ∷ r) (step l 3 4 omega)
+        ∙ ap (λ r. g 0 ∷ g 1 ∷ g 2 ∷ g 3 ∷ r) (step l 4 3 omega)
+        ∙ ap (λ r. g 0 ∷ g 1 ∷ g 2 ∷ g 3 ∷ g 4 ∷ r) (step l 5 2 omega)
+        ∙ ap (λ r. g 0 ∷ g 1 ∷ g 2 ∷ g 3 ∷ g 4 ∷ g 5 ∷ r) (step l 6 1 omega)
+        ∙ ap (λ r. g 0 ∷ g 1 ∷ g 2 ∷ g 3 ∷ g 4 ∷ g 5 ∷ g 6 ∷ r) (step l 7 0 omega) in
+    let a = le4 l 0 omega in
+    let b = le4 l 4 omega in
+    rw e (rw (a, b) omega)
+
+and_true : (x y : Bool) → (x && y) ≡ true → (x ≡ true) × (y ≡ true)
+and_true true y e = (refl, e)
+and_true false y e = absurd (cc only e)
+
+shift_word : (l : List ℕ) (s k : ℕ) → word_at l s (suc k) ≡ word_at l (s + 4) k
+shift_word l s k = let e : s + 4 * suc k ≡ s + 4 + 4 * k = omega in ap (λ i. le (take 4 (drop i l))) e
+
+first_word : (l : List ℕ) (s : ℕ) → le (take 4 (drop s l)) ≡ word_at l s 0
+first_word l s = let e : s ≡ s + 4 * 0 = omega in ap (λ i. le (take 4 (drop i l))) e
+
+-- Every element is moderate, or one is not.
+pub moderate_all : (l : List ℕ) (s n : ℕ) → ((k : ℕ) → k < n → f32_moderate (word_at l s k) ≡ true)
+    → moderate_from l s n ≡ true
+unfolding moderate_from
+moderate_all l s zero h = refl
+moderate_all l s (suc n) h =
+    let first : f32_moderate (le (take 4 (drop s l))) ≡ true = ap f32_moderate (first_word l s) ∙ h 0 omega in
+    let rest = moderate_all l (s + 4) n (λ k hk. ap f32_moderate (sym (shift_word l s k)) ∙ h (suc k) omega) in
+    rw (first, rest) refl
+
+pub moderate_get : (l : List ℕ) (s n k : ℕ) → moderate_from l s n ≡ true → k < n → f32_moderate (word_at l s k) ≡ true
+unfolding moderate_from
+moderate_get l s zero k h hk = absurd omega
+moderate_get l s (suc n) zero h hk =
+    let parts = and_true (f32_moderate (le (take 4 (drop s l)))) (moderate_from l (s + 4) n) h in
+    ap f32_moderate (sym (first_word l s)) ∙ parts.0
+moderate_get l s (suc n) (suc k) h hk =
+    let parts = and_true (f32_moderate (le (take 4 (drop s l)))) (moderate_from l (s + 4) n) h in
+    ap f32_moderate (shift_word l s k) ∙ moderate_get l (s + 4) n k parts.1 omega
+
+-- Not every element is moderate.
+pub moderate_miss : (l : List ℕ) (s n k : ℕ) → k < n → f32_moderate (word_at l s k) ≡ false → moderate_from l s n ≡ false
+moderate_miss l s n k hk e = by_cases (moderate_from l s n) refl
+  where
+    by_cases : (b : Bool) → moderate_from l s n ≡ b → moderate_from l s n ≡ false
+    by_cases true h = absurd (cc only (sym e ∙ moderate_get l s n k h hk))
+    by_cases false h = h

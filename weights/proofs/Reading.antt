@@ -1,0 +1,103 @@
+-- The answers for `read`, `tensor` and `layer_name`.
+from RattleGenerated.Prelude use ThisTarget
+mod Reading ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use inl, inr
+from Rattle.weights.crate.needs use
+    read-loop-k-preserved-goal, tensor-returns-else-locate-goal, tensor-returns-goal,
+    layer_name-loop-i-init-goal, layer_name-loop-i-preserved-goal, layer_name-returns-goal
+from Rattle.weights.crate.proofs.Bits use bits_value
+from Rattle.weights.crate.proofs.Bytes use moderate_all, moderate_get
+from Rattle.weights.crate.proofs.Entries use below_or_at, elem_is, fits_intro, fits_parts
+from Rattle.weights.crate.proofs.Names use name_end, name_long, name_short, name_step
+from Rattle.weights.specs use Got, Located, Read, parts, word_at
+from Rattle.kernels.specs use vec, zero
+from Rattle.lemmas.specs.Prelude use Float, binary32
+from RattleIeee.Bits use of_bits
+from native.Bool use leb, leb-eq-true_iff
+from native.List use drop, get_or, get_or-append, get_or-append_right, length, length-append
+from std.Bool use So, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from vespr.Json use Members
+from vespr.Safetensors use Tensor, entry, f32_moderate, product
+from RattleFloats.Rounds use real
+
+pub read-loop-k-preserved {𝓁} : read-loop-k-preserved-goal {𝓁}
+read-loop-k-preserved known =
+    let inv = known.loop-k.invariant in
+    let k = known.loop-k.k in
+    let out = known.loop-k.out in
+    let bytes = known.args.bytes.now in
+    let s = known.args.start in
+    let u = known.word-u.result in
+    let x = known.from_bits.result in
+    let pushed : known.borrow-push.new ≡ out ++ (x ∷ []) = known.push.ensures.value in
+    let xu : x ≡ of_bits binary32 (word_at bytes s k) = known.from_bits.ensures.value ∙ ap (of_bits binary32) known.word-u.ensures.value in
+    let low : u / 8388608 % 256 ≤ 131 = known.if-u-gt131.is in
+    let md : f32_moderate (word_at bytes s k) ≡ true = ap f32_moderate (sym known.word-u.ensures.value) ∙ (leb-eq-true_iff _ _).1 low in
+    let range : word_at bytes s k < 4294967296 = rw (sym known.word-u.ensures.value) known.word-u.range in
+    let kk = known.k.is in
+    let lk = inv.1 in
+    (omega,
+      ap length pushed ∙ length-append out (x ∷ []) ∙ ap (λ n. n + 1) lk ∙ sym kk,
+      λ j hj. elim (below_or_at j k omega) [
+      | inl lo ↦
+          let lt : j < length out = omega in
+          let first : get_or known.borrow-push.new j zero ≡ get_or out j zero =
+            ap (λ l. get_or l j zero) pushed ∙ get_or-append out (x ∷ []) zero j lt in
+          let I = inv.2 j lo in
+          (first ∙ I.0, I.1, I.2)
+      | inr at ↦
+          let ge : length out ≤ j = omega in
+          let none_left : j - length out ≡ 0 = omega in
+          let last : get_or known.borrow-push.new j zero ≡ x =
+            ap (λ l. get_or l j zero) pushed ∙ get_or-append_right out (x ∷ []) zero j ge
+              ∙ ap (λ n. get_or (x ∷ []) n zero) none_left in
+          let back : k ≡ j = sym at in
+          (last ∙ xu ∙ ap (λ i. of_bits binary32 (word_at bytes s i)) back,
+            subst (λ i. f32_moderate (word_at bytes s i) ≡ true) back md,
+            subst (λ i. word_at bytes s i < 4294967296) back range)
+      ])
+
+pub layer_name-loop-i-init {𝓁} : layer_name-loop-i-init-goal {𝓁}
+layer_name-loop-i-init known =
+    let l = known.args.l in
+    let rest = known.args.rest.now in
+    let head : known.borrow-push-2.new ≡ 104 ∷ 46 ∷ [] =
+      known.push-2.ensures.value ∙ ap (λ x. x ++ (46 ∷ [])) (known.push.ensures.value ∙ ap (λ x. x ++ (104 ∷ [])) known.new-v.ensures.value) in
+    elim known.if-l-lt10.branch [
+    | inl way ↦
+        let v : known.borrow-push-3.new ≡ 104 ∷ 46 ∷ (48 + l) ∷ 46 ∷ [] =
+          known.push-3.ensures.value ∙ ap (λ x. x ++ (46 ∷ []))
+            (way.v-is ∙ way.push-then-l-lt10.ensures.value ∙ ap (λ x. x ++ ((48 + l) ∷ [])) head) in
+        (omega, ap (λ x. x ++ rest) v ∙ name_short l rest way.if-l-lt10.is)
+    | inr way ↦
+        let v : known.borrow-push-3.new ≡ 104 ∷ 46 ∷ (48 + l / 10) ∷ (48 + l % 10) ∷ 46 ∷ [] =
+          known.push-3.ensures.value ∙ ap (λ x. x ++ (46 ∷ []))
+            (way.v-is ∙ way.push-else-l-lt10-2.ensures.value ∙ ap (λ x. x ++ ((48 + l % 10) ∷ []))
+              (way.push-else-l-lt10.ensures.value ∙ ap (λ x. x ++ ((48 + l / 10) ∷ [])) head)) in
+        (omega, ap (λ x. x ++ rest) v ∙ name_long l rest way.if-l-lt10.is known.requires)
+    ]
+
+pub layer_name-loop-i-preserved {𝓁} : layer_name-loop-i-preserved-goal {𝓁}
+layer_name-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let rest = known.args.rest.now in
+    let i = known.loop-i.i in
+    let x = known.element-rest.value in
+    let lt : i < length rest = subst (λ n. i < n) known.len.ensures.value known.loop-i-test.is in
+    let step = name_step known.loop-i.v rest i x lt (elem_is rest i x 0 known.element-rest.is) in
+    let ii = known.i.is in
+    (omega,
+      ap (λ v. v ++ drop known.i.result rest) known.push-4.ensures.value
+        ∙ ap (λ k. (known.loop-i.v ++ (x ∷ [])) ++ drop k rest) ii ∙ step ∙ inv.1)
+
+pub layer_name-returns {𝓁} : layer_name-returns-goal {𝓁}
+layer_name-returns known =
+    let inv = known.loop-i.invariant in
+    let rest = known.args.rest.now in
+    let ge : length rest ≤ known.loop-i.i = subst (λ n. n ≤ known.loop-i.i) known.len.ensures.value known.loop-i-test.is in
+    sym (name_end known.loop-i.v rest known.loop-i.i ge) ∙ inv.1

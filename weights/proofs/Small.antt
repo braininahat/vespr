@@ -1,0 +1,170 @@
+-- The answers for the small readers: bytes, numbers, shapes and byte ranges.
+from RattleGenerated.Prelude use ThisTarget
+mod Small ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use inl, inr
+from Rattle.weights.crate.needs use
+    word-returns-goal, is_nat-returns-goal,
+    shape_ok-returns-then-len-len-goal, shape_ok-returns-then-not-is_nat-goal, shape_ok-loop-i-preserved-goal,
+    shape_ok-returns-goal,
+    range-returns-then-len-ne2-goal, range-returns-else-as_nat_below-goal, range-overflow_add-a-goal,
+    range-returns-else-as_nat_below-2-goal, range-overflow_sub-b-goal, range-returns-goal
+from Rattle.weights.crate.proofs.Bytes use le4
+from Rattle.weights.crate.proofs.Entries use
+    below_none, below_or_at, below_some, elem_is, is_nat_at, is_nat_none, is_nat_of, is_nat_some, nats_all,
+    nats_get, pair_get, pair_nats
+from native.Bool use eqb
+from native.List use get_or, length
+from std.Bool use false, true
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from vespr.Json use as_nat, null
+from Rattle.weights.specs use is_nat
+
+pub word-returns {𝓁} : word-returns-goal {𝓁}
+word-returns known =
+    let l = known.args.bytes.now in
+    let at = known.args.at in
+    let e0 = elem_is l at known.element-bytes.value 0 known.element-bytes.is in
+    let e1 = elem_is l (at + 1) known.element-bytes-2.value 0 known.element-bytes-2.is in
+    let e2 = elem_is l (at + 2) known.element-bytes-3.value 0 known.element-bytes-3.is in
+    let e3 = elem_is l (at + 3) known.element-bytes-4.value 0 known.element-bytes-4.is in
+    let w = le4 l at known.requires in
+    let b0 = known.b0.is in
+    let b1 = known.b1.is in
+    let b2 = known.b2.is in
+    let b3 = known.b3.is in
+    rw w omega
+
+pub is_nat-returns {𝓁} : is_nat-returns-goal {𝓁}
+is_nat-returns known =
+    let j = known.args.j.now in
+    let d = known.args.d in
+    let ens = known.as_nat_below.ensures.value in
+    elim known.match-as_nat_below.branch [
+    | inl way ↦
+        let bs = below_some (d + 1) (as_nat j) way.in-Some.field-0 (sym ens ∙ way.in-Some.is) in
+        way.value-is ∙ sym (is_nat_at j d way.in-Some.field-0 bs.0)
+    | inr way ↦ way.value-is ∙ sym (is_nat_none j d (sym ens ∙ way.in-None.is))
+    ]
+
+pub shape_ok-returns-then-len-len {𝓁} : shape_ok-returns-then-len-len-goal {𝓁}
+shape_ok-returns-then-len-len known = λ e.
+    let N = nats_get known.args.dims.now known.args.shape.now e in
+    known.if-len-len.is (known.len.ensures.value ∙ sym N.0 ∙ sym known.len-2.ensures.value)
+
+pub shape_ok-returns-then-not-is_nat {𝓁} : shape_ok-returns-then-not-is_nat-goal {𝓁}
+shape_ok-returns-then-not-is_nat known = λ e.
+    let dims = known.args.dims.now in
+    let shape = known.args.shape.now in
+    let i = known.loop-i.i in
+    let N = nats_get dims shape e in
+    let lt : i < length dims = subst (λ n. i < n) known.len-3.ensures.value known.loop-i-test.is in
+    let ej = elem_is dims i known.element-dims.value null known.element-dims.is in
+    let es = elem_is shape i known.element-shape.value 0 known.element-shape.is in
+    let yes = is_nat_of known.element-dims.value known.element-shape.value
+      (ap as_nat (sym ej) ∙ N.1 i lt ∙ ap some es) in
+    let f : true ≡ false = sym yes ∙ sym known.is_nat.ensures.value ∙ known.if-not-is_nat.is in
+    absurd (cc only f)
+
+pub shape_ok-loop-i-preserved {𝓁} : shape_ok-loop-i-preserved-goal {𝓁}
+shape_ok-loop-i-preserved known =
+    let dims = known.args.dims.now in
+    let shape = known.args.shape.now in
+    let i = known.loop-i.i in
+    let inv = known.loop-i.invariant in
+    let lt : i < length dims = subst (λ n. i < n) known.len-3.ensures.value known.loop-i-test.is in
+    let ej = elem_is dims i known.element-dims.value null known.element-dims.is in
+    let es = elem_is shape i known.element-shape.value 0 known.element-shape.is in
+    let here : is_nat (get_or dims i null) (get_or shape i 0) ≡ true =
+      rw (ej, es) (sym known.is_nat.ensures.value ∙ known.if-not-is_nat.is) in
+    let ii = known.i.is in
+    (omega, inv.1,
+      λ j hj. elim (below_or_at j i omega) [
+      | inl lo ↦ inv.2 j lo
+      | inr at ↦ rw at here
+      ])
+
+pub shape_ok-returns {𝓁} : shape_ok-returns-goal {𝓁}
+shape_ok-returns known =
+    let dims = known.args.dims.now in
+    let shape = known.args.shape.now in
+    let inv = known.loop-i.invariant in
+    let done : length dims ≤ known.loop-i.i = subst (λ n. n ≤ known.loop-i.i) known.len-3.ensures.value known.loop-i-test.is in
+    nats_all dims shape inv.1 (λ j hj. is_nat_some (get_or dims j null) (get_or shape j 0) (inv.2 j omega))
+
+pub range-returns-then-len-ne2 {𝓁} : range-returns-then-len-ne2-goal {𝓁}
+range-returns-then-len-ne2 known = λ a b e hb hl.
+    let P = pair_get known.args.rs.now a b e in
+    known.if-len-ne2.is (known.len.ensures.value ∙ P.0)
+
+pub range-returns-else-as_nat_below {𝓁} : range-returns-else-as_nat_below-goal {𝓁}
+range-returns-else-as_nat_below known = λ a b e hb hl.
+    let rs = known.args.rs.now in
+    let P = pair_get rs a b e in
+    let e1 = elem_is rs 1 known.element-rs.value null known.element-rs.is in
+    let none_b = sym known.as_nat_below-b.ensures.value ∙ known.in-None.is in
+    let big = below_none (known.args.len + 1) (as_nat known.element-rs.value) b none_b (ap as_nat (sym e1) ∙ P.2) in
+    absurd omega
+
+pub range-overflow_add-a {𝓁} : range-overflow_add-a-goal {𝓁}
+range-overflow_add-a known =
+    let bs = below_some (known.args.len + 1) (as_nat known.element-rs.value) known.in-Some.field-0
+      (sym known.as_nat_below-b.ensures.value ∙ known.in-Some.is) in
+    let small = known.requires.1 in
+    let lt = bs.1 in
+    omega
+
+pub range-returns-else-as_nat_below-2 {𝓁} : range-returns-else-as_nat_below-2-goal {𝓁}
+range-returns-else-as_nat_below-2 known = λ a b e hb hl.
+    let rs = known.args.rs.now in
+    let P = pair_get rs a b e in
+    let e0 = elem_is rs 0 known.element-rs-2.value null known.element-rs-2.is in
+    let e1 = elem_is rs 1 known.element-rs.value null known.element-rs.is in
+    let b' = known.in-Some.field-0 in
+    let bs = below_some (known.args.len + 1) (as_nat known.element-rs.value) b'
+      (sym known.as_nat_below-b.ensures.value ∙ known.in-Some.is) in
+    let same : b' ≡ b = cc only (sym bs.0 ∙ ap as_nat (sym e1) ∙ P.2) in
+    let none_a = sym known.as_nat_below-a.ensures.value ∙ known.in-None-as_nat_below.is in
+    let big = below_none (b' + 1) (as_nat known.element-rs-2.value) a none_a (ap as_nat (sym e0) ∙ P.1) in
+    absurd omega
+
+pub range-overflow_sub-b {𝓁} : range-overflow_sub-b-goal {𝓁}
+range-overflow_sub-b known =
+    let b' = known.in-Some.field-0 in
+    let a' = known.in-Some-as_nat_below.field-0 in
+    let bs = below_some (b' + 1) (as_nat known.element-rs-2.value) a'
+      (sym known.as_nat_below-a.ensures.value ∙ known.in-Some-as_nat_below.is) in
+    let lt = bs.1 in
+    omega
+
+pub range-returns {𝓁} : range-returns-goal {𝓁}
+range-returns known =
+    let rs = known.args.rs.now in
+    let len = known.args.len in
+    let count = known.args.count in
+    let e0 = elem_is rs 0 known.element-rs-2.value null known.element-rs-2.is in
+    let e1 = elem_is rs 1 known.element-rs.value null known.element-rs.is in
+    let b' = known.in-Some.field-0 in
+    let a' = known.in-Some-as_nat_below.field-0 in
+    let bs = below_some (len + 1) (as_nat known.element-rs.value) b'
+      (sym known.as_nat_below-b.ensures.value ∙ known.in-Some.is) in
+    let bA = below_some (b' + 1) (as_nat known.element-rs-2.value) a'
+      (sym known.as_nat_below-a.ensures.value ∙ known.in-Some-as_nat_below.is) in
+    let two : length rs ≡ 2 = sym known.len.ensures.value ∙ known.if-len-ne2.is in
+    let na : as_nat (get_or rs 0 null) ≡ some a' = ap as_nat e0 ∙ bA.0 in
+    let nb : as_nat (get_or rs 1 null) ≡ some b' = ap as_nat e1 ∙ bs.0 in
+    let lb = bs.1 in
+    let la = bA.1 in
+    elim known.if-b-count.branch [
+    | inl way ↦
+        let d = way.if-b-count.is in
+        rw way.value-is (b', pair_nats rs a' b' two na nb, omega, omega)
+    | inr way ↦
+        rw way.value-is (λ a b e hb hl.
+          let P = pair_get rs a b e in
+          let sa : a' ≡ a = cc only (sym na ∙ P.1) in
+          let sb : b' ≡ b = cc only (sym nb ∙ P.2) in
+          way.if-b-count.is omega)
+    ]

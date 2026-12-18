@@ -1,0 +1,47 @@
+-- What the header's code finds, as the Spec's `Header`.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use leb, leb-eq-true_iff
+from native.List use drop, length, take
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from vespr.Json use Json, Members, object, parse
+from vespr.Safetensors use le
+from vespr.Tokenizer use IsText
+from Rattle.json.specs use members
+from Rattle.weights.specs use Header
+from Rattle.weights.crate.proofs.Utf8 use is_text_unique
+
+pub header_long : (F : List ℕ) → length F < 8 + le (take 8 F) → Header F none
+header_long F h p po =
+    let big : 8 + le (take 8 F) ≤ length F = (leb-eq-true_iff (8 + le (take 8 F)) (length F)).0 po.2 in
+    absurd omega
+
+pub header_no_text : (F : List ℕ) → ((t : List ℕ) → IsText (take (le (take 8 F)) (drop 8 F)) t → ⊥) → Header F none
+header_no_text F h p po = h po.0 po.3
+
+pub header_no_json : (F cs : List ℕ) → IsText (take (le (take 8 F)) (drop 8 F)) cs → parse cs ≡ none → Header F none
+header_no_json F cs it ps p po =
+    let same : po.0 ≡ cs = is_text_unique (take (le (take 8 F)) (drop 8 F)) po.0 cs po.3 it in
+    let e : none ≡ some (object p.header) = sym ps ∙ ap parse (sym same) ∙ po.4 in
+    absurd (cc only e)
+
+pub header_no_object : (F cs : List ℕ) (j : Json) → IsText (take (le (take 8 F)) (drop 8 F)) cs → parse cs ≡ some j
+    → ((m : Members) → j ≡ object m → ⊥) → Header F none
+header_no_object F cs j it ps nob p po =
+    let same : po.0 ≡ cs = is_text_unique (take (le (take 8 F)) (drop 8 F)) po.0 cs po.3 it in
+    let e : some j ≡ some (object p.header) = sym ps ∙ ap parse (sym same) ∙ po.4 in
+    nob p.header (cc only e)
+
+pub header_found : (F cs : List ℕ) (ms : List (List ℕ × Json)) (e : ℕ)
+    → e ≡ 8 + le (take 8 F) → e ≤ length F → IsText (take (le (take 8 F)) (drop 8 F)) cs
+    → parse cs ≡ some (object (members ms)) → Header F (some (ms, e))
+header_found F cs ms e ee le_ it ps =
+    let N = le (take 8 F) in
+    (le_,
+      (cs, (leb-eq-true_iff 8 (length F)).1 omega, (leb-eq-true_iff (8 + N) (length F)).1 omega, it, ps,
+        ap (λ k. drop k F) (sym ee)),
+      λ p po.
+        let same : po.0 ≡ cs = is_text_unique (take N (drop 8 F)) po.0 cs po.3 it in
+        let o : some (object p.header) ≡ some (object (members ms)) = sym po.4 ∙ ap parse same ∙ ps in
+        (cc only o, sym po.5 ∙ ap (λ k. drop k F) (sym ee)))

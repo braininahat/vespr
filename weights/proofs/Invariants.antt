@@ -1,0 +1,52 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.List use drop, get_or, length
+from std.Bool use So, true
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+from Rattle.weights.crate.given use shape_ok-given, read-given, layer_name-given, blocks-given
+from Rattle.weights.specs use is_nat, parts, word_at
+from Rattle.json.specs use members
+from Rattle.kernels.specs use zero
+from Rattle.layout.specs use BlockShaped, block_meaning, empty
+from Rattle.lemmas.specs.Prelude use binary32
+from RattleIeee.Bits use of_bits
+from vespr.Json use null
+from vespr.Gpt2 use gpt2_small
+from vespr.Safetensors use f32_moderate, blocks_fit, block_of
+from vespr.Safetensors use layer_name as spec_layer_name
+from compose.Agree use BlockAgree
+
+abbrev pub shape_ok {𝓁} : shape_ok-given {𝓁, _}
+shape_ok = record {
+  loop-i = λ now. (now.i ≤ length now.dims.now) × (length now.dims.now ≡ length now.shape.now)
+    × ((j : ℕ) → j < now.i → is_nat (get_or now.dims.now j null) (get_or now.shape.now j 0) ≡ true);
+  loop-i-measure = λ now. length now.dims - now.i;
+}
+
+abbrev pub read {𝓁} : read-given {𝓁, _}
+read = record {
+  loop-k = λ now. (now.k ≤ now.count) × (length now.out ≡ now.k)
+    × ((j : ℕ) → j < now.k
+        → (get_or now.out j zero ≡ of_bits binary32 (word_at now.bytes.now now.start j))
+          × So (f32_moderate (word_at now.bytes.now now.start j)) × (word_at now.bytes.now now.start j < 4294967296));
+  loop-k-measure = λ now. now.count - now.k;
+}
+
+abbrev pub layer_name {𝓁} : layer_name-given {𝓁, _}
+layer_name = record {
+  loop-i = λ now. (now.i ≤ length now.rest.now) × (now.v ++ drop now.i now.rest.now ≡ spec_layer_name now.args.l now.rest.now);
+  loop-i-measure = λ now. length now.rest - now.i;
+}
+
+abbrev pub blocks {𝓁} : blocks-given {𝓁, _}
+blocks = record {
+  loop-l = λ now. (now.l ≤ 12) × (length now.bs ≡ now.l)
+    × So (blocks_fit gpt2_small (parts (members now.hd.now) now.bytes.now) now.l)
+    × ((k : ℕ) → k < now.l
+        → BlockShaped (get_or now.bs k empty)
+          × BlockAgree (block_of gpt2_small (parts (members now.hd.now) now.bytes.now) k) (block_meaning (get_or now.bs k empty)));
+  loop-l-measure = λ now. 12 - now.l;
+}

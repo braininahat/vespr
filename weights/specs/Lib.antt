@@ -1,0 +1,104 @@
+-- What the loader's values stand for in the Spec's vespr.Safetensors.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from native.Bool use eqb
+from native.List use drop, get_or, length, take
+from std.Bool use Bool, So, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, Option-elim, none, some
+from std.Path use ◌≡◌
+from std.Logic use Lift
+from vespr.Gpt2 use Weights as SpecWeights, gpt2_small
+from vespr.Json use Json, Members, as_nat
+from vespr.Safetensors use
+    Parts, PartsOf, Tensor, WeightsOf, block_fits, block_of, blocks_fit, entry, f32_moderate, fits,
+    le, nats, vector, weights_fit, weights_of
+from compose.Agree use Agree, BlockAgree, VecAgree
+from Rattle.layout.specs use BlockShaped, Moderate, Shaped, block_meaning, empty, meaning
+from Rattle.layout.types use Block, Weights
+from Rattle.json.specs use members, values
+from Rattle.kernels.specs use vec, zero
+from Rattle.lemmas.specs.Prelude use Float, binary32
+from RattleIeee.Bits use of_bits
+
+-- The code's weights stand for the file's, which the Spec reads from it; or the Spec reads none.
+abbrev pub Loaded : List ℕ → Option Weights → Type 1
+Loaded file (some w) =
+    ((W : SpecWeights) × WeightsOf gpt2_small file W × Agree W (meaning w)) × Shaped w
+Loaded file none = (W : SpecWeights) → WeightsOf gpt2_small file W → ⊥
+
+-- A file's parts: its header's members and the bytes after the header.
+abbrev pub parts : Members → List ℕ → Parts
+parts h b = record { header = h; bytes = b }
+
+-- The parts of a file, which no other parts are, and where its bytes begin; or it has none.
+abbrev pub Header : List ℕ → Option (List (List ℕ × Json) × ℕ) → Type 0
+Header file none = (p : Parts) → PartsOf file p → ⊥
+Header file (some r) =
+    (r.1 ≤ length file) × PartsOf file (parts (members r.0) (drop r.1 file))
+      × ((p : Parts) → PartsOf file p → (p.header ≡ members r.0) × (p.bytes ≡ drop r.1 file))
+
+-- j writes the number d.
+abbrev pub is_nat : Json → ℕ → Bool
+is_nat j d = Option-elim (as_nat j) false (λ n. eqb n d)
+
+-- The dimensions that dims write are shape, or they are not.
+abbrev pub ShapeOk : List Json → List ℕ → Bool → Type 0
+ShapeOk dims shape true = nats (values dims) ≡ some shape
+ShapeOk dims shape false = nats (values dims) ≡ some shape → ⊥
+
+-- rs writes the byte range of count elements from a, within len bytes; or no such range.
+abbrev pub Range : List Json → ℕ → ℕ → Option ℕ → Type 0
+Range rs count len (some a) =
+    (b : ℕ) × (nats (values rs) ≡ some (a ∷ b ∷ [])) × (b ≡ a + 4 * count) × (b ≤ len)
+Range rs count len none =
+    (a b : ℕ) → nats (values rs) ≡ some (a ∷ b ∷ []) → b ≡ a + 4 * count → b ≤ len → ⊥
+
+-- The header's entry for name is a tensor of this shape and count elements within len bytes,
+-- which starts at a; or it has no such entry.
+abbrev pub Located : Members → List ℕ → List ℕ → ℕ → ℕ → Option ℕ → Type 0
+Located h name shape count len (some a) =
+    (t : Tensor) × (entry h name ≡ some t) × (t.shape ≡ shape) × (t.start ≡ a)
+      × (t.stop ≡ a + 4 * count) × (t.stop ≤ len)
+Located h name shape count len none =
+    (t : Tensor) → entry h name ≡ some t → t.shape ≡ shape → t.stop ≤ len → ⊥
+
+-- The 4 bytes of element k of a tensor at s, as a number.
+abbrev pub word_at : List ℕ → ℕ → ℕ → ℕ
+word_at bytes s k = le (take 4 (drop (s + 4 * k) bytes))
+
+-- The n floats whose bits are at s, each moderate; or one of them is not.
+abbrev pub Read : List ℕ → ℕ → ℕ → Option (List Float) → Type 0
+Read bytes s n (some v) =
+    (length v ≡ n)
+      × ((k : ℕ) → k < n
+          → (get_or v k zero ≡ of_bits binary32 (word_at bytes s k)) × So (f32_moderate (word_at bytes s k))
+            × (word_at bytes s k < 4294967296))
+Read bytes s n none = (k : ℕ) × (k < n) × (f32_moderate (word_at bytes s k) ≡ false)
+
+-- The tensor name fits this shape, and v holds its elements; or it does not fit.
+abbrev pub Got : Members → List ℕ → List ℕ → List ℕ → ℕ → Option (List Float) → Type 1
+Got h bytes name shape count (some v) =
+    So (fits (parts h bytes) name shape) × Moderate count v
+      × VecAgree count (vector (parts h bytes) name) (vec v)
+Got h bytes name shape count none = Lift {0, 1} (So (fits (parts h bytes) name shape) → ⊥)
+
+-- Block l of the file, and the code's.
+abbrev pub GotBlock : Members → List ℕ → ℕ → Option Block → Type 1
+GotBlock h bytes l (some b) =
+    So (block_fits gpt2_small (parts h bytes) l) × BlockShaped b
+      × BlockAgree (block_of gpt2_small (parts h bytes) l) (block_meaning b)
+GotBlock h bytes l none = Lift {0, 1} (So (block_fits gpt2_small (parts h bytes) l) → ⊥)
+
+abbrev pub GotBlocks : Members → List ℕ → Option (List Block) → Type 1
+GotBlocks h bytes (some bs) =
+    So (blocks_fit gpt2_small (parts h bytes) 12) × (length bs ≡ 12)
+      × ((l : ℕ) → l < 12
+          → BlockShaped (get_or bs l empty)
+            × BlockAgree (block_of gpt2_small (parts h bytes) l) (block_meaning (get_or bs l empty)))
+GotBlocks h bytes none = Lift {0, 1} (So (blocks_fit gpt2_small (parts h bytes) 12) → ⊥)
+
+abbrev pub GotWeights : Members → List ℕ → Option Weights → Type 1
+GotWeights h bytes (some w) =
+    So (weights_fit gpt2_small (parts h bytes)) × Agree (weights_of gpt2_small (parts h bytes)) (meaning w)
+      × Shaped w
+GotWeights h bytes none = Lift {0, 1} (So (weights_fit gpt2_small (parts h bytes)) → ⊥)

@@ -1,0 +1,205 @@
+-- The answers for `locate`: the code reads the header's entry as the Spec does.
+from RattleGenerated.Prelude use ThisTarget
+mod Locating ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from Rattle.weights.crate.needs use
+    locate-returns-else-field-goal, locate-returns-else-as_object-goal, locate-returns-else-field-2-goal,
+    locate-returns-else-field-3-goal, locate-returns-else-field-4-goal, locate-returns-then-not-is_f32-goal,
+    locate-returns-else-as_array-goal, locate-returns-else-as_array-2-goal, locate-returns-then-not-shape_ok-goal,
+    locate-returns-goal
+from Rattle.weights.crate.proofs.Entries use
+    array_of_some, dtype_key, entry_inv, located_end, object_of_some, offsets_key, seen_none, seen_some, shape_key
+from Rattle.weights.specs use ShapeOk
+from Rattle.json.specs use array_of, members, object_of, values
+from std.Bool use false, true
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from vespr.Json use array, field, object
+from vespr.Safetensors use is_f32, nats
+
+pub locate-returns-else-field {𝓁} : locate-returns-else-field-goal {𝓁}
+locate-returns-else-field known = λ t e hs hl.
+    let h = members known.args.hd.now in
+    let name = known.args.name.now in
+    let E = entry_inv h name t e in
+    let n = seen_none (λ r. r.now) known.field-t.result (field h name) known.field-t.ensures.value known.in-None.is in
+    absurd (cc only (sym n ∙ E.found))
+
+pub locate-returns-else-as_object {𝓁} : locate-returns-else-as_object-goal {𝓁}
+locate-returns-else-as_object known = λ t e hs hl.
+    let h = members known.args.hd.now in
+    let name = known.args.name.now in
+    let E = entry_inv h name t e in
+    let j = known.in-Some.field-0 in
+    let fT = seen_some (λ r. r.now) known.field-t.result j (field h name) known.field-t.ensures.value known.in-Some.is in
+    let jm : j.now ≡ object E.m = cc only (sym fT ∙ E.found) in
+    let n = seen_none (λ r. members r.now) known.as_object-m.result (object_of j.now)
+      known.as_object-m.ensures.value known.in-None-as_object.is in
+    let f : some E.m ≡ none = ap object_of (sym jm) ∙ n in
+    absurd (cc only f)
+
+pub locate-returns-else-field-2 {𝓁} : locate-returns-else-field-2-goal {𝓁}
+locate-returns-else-field-2 known = λ t e hs hl.
+    let h = members known.args.hd.now in
+    let name = known.args.name.now in
+    let E = entry_inv h name t e in
+    let j = known.in-Some.field-0 in
+    let m = known.in-Some-as_object.field-0 in
+    let fT = seen_some (λ r. r.now) known.field-t.result j (field h name) known.field-t.ensures.value known.in-Some.is in
+    let jm : j.now ≡ object E.m = cc only (sym fT ∙ E.found) in
+    let asobj = seen_some (λ r. members r.now) known.as_object-m.result m (object_of j.now)
+      known.as_object-m.ensures.value known.in-Some-as_object.is in
+    let mE : members m.now ≡ E.m = cc only (sym asobj ∙ ap object_of jm) in
+    let n = seen_none (λ r. r.now) known.field-dtype.result (field (members m.now) dtype_key)
+      known.field-dtype.ensures.value known.in-None-field.is in
+    absurd (cc only (sym n ∙ ap (λ x. field x dtype_key) mE ∙ E.dtype))
+
+pub locate-returns-else-field-3 {𝓁} : locate-returns-else-field-3-goal {𝓁}
+locate-returns-else-field-3 known = λ t e hs hl.
+    let h = members known.args.hd.now in
+    let name = known.args.name.now in
+    let E = entry_inv h name t e in
+    let j = known.in-Some.field-0 in
+    let m = known.in-Some-as_object.field-0 in
+    let fT = seen_some (λ r. r.now) known.field-t.result j (field h name) known.field-t.ensures.value known.in-Some.is in
+    let jm : j.now ≡ object E.m = cc only (sym fT ∙ E.found) in
+    let asobj = seen_some (λ r. members r.now) known.as_object-m.result m (object_of j.now)
+      known.as_object-m.ensures.value known.in-Some-as_object.is in
+    let mE : members m.now ≡ E.m = cc only (sym asobj ∙ ap object_of jm) in
+    let n = seen_none (λ r. r.now) known.field-sj.result (field (members m.now) shape_key)
+      known.field-sj.ensures.value known.in-None-field-2.is in
+    absurd (cc only (sym n ∙ ap (λ x. field x shape_key) mE ∙ E.shape))
+
+pub locate-returns-else-field-4 {𝓁} : locate-returns-else-field-4-goal {𝓁}
+locate-returns-else-field-4 known = λ t e hs hl.
+    let h = members known.args.hd.now in
+    let name = known.args.name.now in
+    let E = entry_inv h name t e in
+    let j = known.in-Some.field-0 in
+    let m = known.in-Some-as_object.field-0 in
+    let fT = seen_some (λ r. r.now) known.field-t.result j (field h name) known.field-t.ensures.value known.in-Some.is in
+    let jm : j.now ≡ object E.m = cc only (sym fT ∙ E.found) in
+    let asobj = seen_some (λ r. members r.now) known.as_object-m.result m (object_of j.now)
+      known.as_object-m.ensures.value known.in-Some-as_object.is in
+    let mE : members m.now ≡ E.m = cc only (sym asobj ∙ ap object_of jm) in
+    let n = seen_none (λ r. r.now) known.field-oj.result (field (members m.now) offsets_key)
+      known.field-oj.ensures.value known.in-None-field-3.is in
+    absurd (cc only (sym n ∙ ap (λ x. field x offsets_key) mE ∙ E.offsets))
+
+pub locate-returns-then-not-is_f32 {𝓁} : locate-returns-then-not-is_f32-goal {𝓁}
+locate-returns-then-not-is_f32 known = λ t e hs hl.
+    let h = members known.args.hd.now in
+    let name = known.args.name.now in
+    let E = entry_inv h name t e in
+    let j = known.in-Some.field-0 in
+    let m = known.in-Some-as_object.field-0 in
+    let fT = seen_some (λ r. r.now) known.field-t.result j (field h name) known.field-t.ensures.value known.in-Some.is in
+    let jm : j.now ≡ object E.m = cc only (sym fT ∙ E.found) in
+    let asobj = seen_some (λ r. members r.now) known.as_object-m.result m (object_of j.now)
+      known.as_object-m.ensures.value known.in-Some-as_object.is in
+    let mE : members m.now ≡ E.m = cc only (sym asobj ∙ ap object_of jm) in
+    let dt = known.in-Some-field.field-0 in
+    let fdt = seen_some (λ r. r.now) known.field-dtype.result dt (field (members m.now) dtype_key)
+      known.field-dtype.ensures.value known.in-Some-field.is in
+    let same : dt.now ≡ E.dt = cc only (sym fdt ∙ ap (λ x. field x dtype_key) mE ∙ E.dtype) in
+    let f : true ≡ false = sym E.f32 ∙ ap is_f32 (sym same) ∙ sym known.is_f32.ensures.value ∙ known.if-not-is_f32.is in
+    absurd (cc only f)
+
+pub locate-returns-else-as_array {𝓁} : locate-returns-else-as_array-goal {𝓁}
+locate-returns-else-as_array known = λ t e hs hl.
+    let h = members known.args.hd.now in
+    let name = known.args.name.now in
+    let E = entry_inv h name t e in
+    let j = known.in-Some.field-0 in
+    let m = known.in-Some-as_object.field-0 in
+    let fT = seen_some (λ r. r.now) known.field-t.result j (field h name) known.field-t.ensures.value known.in-Some.is in
+    let jm : j.now ≡ object E.m = cc only (sym fT ∙ E.found) in
+    let asobj = seen_some (λ r. members r.now) known.as_object-m.result m (object_of j.now)
+      known.as_object-m.ensures.value known.in-Some-as_object.is in
+    let mE : members m.now ≡ E.m = cc only (sym asobj ∙ ap object_of jm) in
+    let sj = known.in-Some-field-2.field-0 in
+    let fsj = seen_some (λ r. r.now) known.field-sj.result sj (field (members m.now) shape_key)
+      known.field-sj.ensures.value known.in-Some-field-2.is in
+    let same : sj.now ≡ array E.dims = cc only (sym fsj ∙ ap (λ x. field x shape_key) mE ∙ E.shape) in
+    let n = seen_none (λ r. values r.now) known.as_array-dims.result (array_of sj.now)
+      known.as_array-dims.ensures.value known.in-None-as_array.is in
+    let f : some E.dims ≡ none = ap array_of (sym same) ∙ n in
+    absurd (cc only f)
+
+pub locate-returns-else-as_array-2 {𝓁} : locate-returns-else-as_array-2-goal {𝓁}
+locate-returns-else-as_array-2 known = λ t e hs hl.
+    let h = members known.args.hd.now in
+    let name = known.args.name.now in
+    let E = entry_inv h name t e in
+    let j = known.in-Some.field-0 in
+    let m = known.in-Some-as_object.field-0 in
+    let fT = seen_some (λ r. r.now) known.field-t.result j (field h name) known.field-t.ensures.value known.in-Some.is in
+    let jm : j.now ≡ object E.m = cc only (sym fT ∙ E.found) in
+    let asobj = seen_some (λ r. members r.now) known.as_object-m.result m (object_of j.now)
+      known.as_object-m.ensures.value known.in-Some-as_object.is in
+    let mE : members m.now ≡ E.m = cc only (sym asobj ∙ ap object_of jm) in
+    let oj = known.in-Some-field-3.field-0 in
+    let foj = seen_some (λ r. r.now) known.field-oj.result oj (field (members m.now) offsets_key)
+      known.field-oj.ensures.value known.in-Some-field-3.is in
+    let same : oj.now ≡ array E.range = cc only (sym foj ∙ ap (λ x. field x offsets_key) mE ∙ E.offsets) in
+    let n = seen_none (λ r. values r.now) known.as_array-rs.result (array_of oj.now)
+      known.as_array-rs.ensures.value known.in-None-as_array-2.is in
+    let f : some E.range ≡ none = ap array_of (sym same) ∙ n in
+    absurd (cc only f)
+
+pub locate-returns-then-not-shape_ok {𝓁} : locate-returns-then-not-shape_ok-goal {𝓁}
+locate-returns-then-not-shape_ok known = λ t e hs hl.
+    let h = members known.args.hd.now in
+    let name = known.args.name.now in
+    let E = entry_inv h name t e in
+    let j = known.in-Some.field-0 in
+    let m = known.in-Some-as_object.field-0 in
+    let fT = seen_some (λ r. r.now) known.field-t.result j (field h name) known.field-t.ensures.value known.in-Some.is in
+    let jm : j.now ≡ object E.m = cc only (sym fT ∙ E.found) in
+    let asobj = seen_some (λ r. members r.now) known.as_object-m.result m (object_of j.now)
+      known.as_object-m.ensures.value known.in-Some-as_object.is in
+    let mE : members m.now ≡ E.m = cc only (sym asobj ∙ ap object_of jm) in
+    let sj = known.in-Some-field-2.field-0 in
+    let fsj = seen_some (λ r. r.now) known.field-sj.result sj (field (members m.now) shape_key)
+      known.field-sj.ensures.value known.in-Some-field-2.is in
+    let same : sj.now ≡ array E.dims = cc only (sym fsj ∙ ap (λ x. field x shape_key) mE ∙ E.shape) in
+    let dims = known.in-Some-as_array.field-0 in
+    let ad = seen_some (λ r. values r.now) known.as_array-dims.result dims (array_of sj.now)
+      known.as_array-dims.ensures.value known.in-Some-as_array.is in
+    let vd : values dims.now ≡ E.dims = cc only (sym ad ∙ ap array_of same) in
+    let no = subst (ShapeOk dims.now known.args.shape.now) known.if-not-shape_ok.is known.shape_ok.ensures.value in
+    no (ap nats vd ∙ E.ds ∙ ap some hs)
+
+pub locate-returns {𝓁} : locate-returns-goal {𝓁}
+locate-returns known =
+    let h = members known.args.hd.now in
+    let name = known.args.name.now in
+    let j = known.in-Some.field-0 in
+    let m = known.in-Some-as_object.field-0 in
+    let fT = seen_some (λ r. r.now) known.field-t.result j (field h name) known.field-t.ensures.value known.in-Some.is in
+    let asobj = seen_some (λ r. members r.now) known.as_object-m.result m (object_of j.now)
+      known.as_object-m.ensures.value known.in-Some-as_object.is in
+    let jm = object_of_some j.now (members m.now) asobj in
+    let dt = known.in-Some-field.field-0 in
+    let fdt = seen_some (λ r. r.now) known.field-dtype.result dt (field (members m.now) dtype_key)
+      known.field-dtype.ensures.value known.in-Some-field.is in
+    let sj = known.in-Some-field-2.field-0 in
+    let fsj = seen_some (λ r. r.now) known.field-sj.result sj (field (members m.now) shape_key)
+      known.field-sj.ensures.value known.in-Some-field-2.is in
+    let oj = known.in-Some-field-3.field-0 in
+    let foj = seen_some (λ r. r.now) known.field-oj.result oj (field (members m.now) offsets_key)
+      known.field-oj.ensures.value known.in-Some-field-3.is in
+    let dims = known.in-Some-as_array.field-0 in
+    let ad = seen_some (λ r. values r.now) known.as_array-dims.result dims (array_of sj.now)
+      known.as_array-dims.ensures.value known.in-Some-as_array.is in
+    let rs = known.in-Some-as_array-2.field-0 in
+    let ar = seen_some (λ r. values r.now) known.as_array-rs.result rs (array_of oj.now)
+      known.as_array-rs.ensures.value known.in-Some-as_array-2.is in
+    let f32 : is_f32 dt.now ≡ true = sym known.is_f32.ensures.value ∙ known.if-not-is_f32.is in
+    let ok = subst (ShapeOk dims.now known.args.shape.now) known.if-not-shape_ok.is known.shape_ok.ensures.value in
+    located_end h name known.args.shape.now known.args.count known.args.len (members m.now) dt.now dims.now rs.now
+      known.range.result (fT ∙ ap some jm) fdt f32
+      (fsj ∙ ap some (array_of_some sj.now (values dims.now) ad))
+      (foj ∙ ap some (array_of_some oj.now (values rs.now) ar))
+      ok known.requires.0 known.range.ensures.value

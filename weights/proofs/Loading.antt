@@ -1,0 +1,27 @@
+-- The answers for `load`.
+from RattleGenerated.Prelude use ThisTarget
+mod Loading ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from Rattle.weights.crate.needs use load-returns-else-header-goal, load-returns-goal
+from Rattle.weights.crate.proofs.Whole use loaded_end, loaded_none
+from Rattle.weights.specs use GotWeights, Header
+from Rattle.json.specs use members
+from native.List use drop
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub load-returns-else-header {𝓁} : load-returns-else-header-goal {𝓁}
+load-returns-else-header known =
+    loaded_none known.args.file.now (subst (Header known.args.file.now) known.in-None.is known.header-members.ensures.value)
+
+pub load-returns {𝓁} : load-returns-goal {𝓁}
+load-returns known =
+    let r = known.in-Some.field-0 in
+    let file = known.args.file.now in
+    let H = subst (Header file) known.in-Some.is known.header-members.ensures.value in
+    let hd : known.as_slice.result.now ≡ r.0 = known.as_slice.ensures.value in
+    let bs : known.index.result.now ≡ drop r.1 file = known.index.ensures.value in
+    let G0 = known.body.ensures.value in
+    let G1 = subst (λ x. GotWeights (members x) known.index.result.now known.body.result) hd G0 in
+    let G2 = subst (λ y. GotWeights (members r.0) y known.body.result) bs G1 in
+    loaded_end file r.0 r.1 known.body.result H G2

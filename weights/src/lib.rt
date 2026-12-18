@@ -1,0 +1,264 @@
+//! GPT-2 small's weights, read from a safetensors file as the Spec's vespr.Safetensors reads it.
+
+#![targets("x86_64-linux")]
+
+use json::{Json, as_array, as_nat_below, as_object, field, parse, utf8};
+use layout::{Block, Weights};
+
+ghost { use vespr.Safetensors as st };
+ghost { from Rattle.json.specs use members, values };
+
+/// The number that the 4 bytes at `at` stand for, the lowest byte first.
+#[total]
+fn word(bytes: &[u8], at: usize) -> u32
+    requires { at + 4 ≤ length bytes.now }
+    ensures { result ≡ st.le (take 4 (drop at bytes.now)) }
+{
+    let b0 = bytes[at] as u32;
+    let b1 = bytes[at + 1] as u32;
+    let b2 = bytes[at + 2] as u32;
+    let b3 = bytes[at + 3] as u32;
+    b0 + 256 * (b1 + 256 * (b2 + 256 * b3))
+}
+
+/// The header's members, and where the tensors' bytes begin; none if the file has no header.
+#[total]
+fn header(file: &[u8]) -> Option<(Vec<(Vec<u32>, Json)>, usize)>
+    ensures { specs.Header file.now result }
+{
+    let len = file.len();
+    if len < 8 {
+        return None;
+    }
+    let n = word(file, 0) as u64 + 4294967296 * (word(file, 4) as u64);
+    if n > (len - 8) as u64 {
+        return None;
+    }
+    let end = 8 + n as usize;
+    let Some(text) = utf8(&file[8..end]) else { return None };
+    let Some(j) = parse(text.as_slice()) else { return None };
+    match j {
+        Json::Object(ms) => Some((ms, end)),
+        _ => None,
+    }
+}
+
+/// Whether `j` writes the number `d`.
+#[total]
+fn is_nat(j: &Json, d: u32) -> bool
+    ensures { result ≡ specs.is_nat j.now d }
+{
+    match as_nat_below(j, d as u64 + 1) {
+        Some(x) => x == d as u64,
+        None => false,
+    }
+}
+
+/// Whether `j` is the string "F32".
+#[total]
+fn is_f32(j: &Json) -> bool
+    ensures { result ≡ st.is_f32 j.now }
+{
+    match j {
+        Json::String(s) => s.len() == 3 && s[0] == 70 && s[1] == 51 && s[2] == 50,
+        _ => false,
+    }
+}
+
+/// Whether the dimensions written in `dims` are `shape`.
+#[total]
+fn shape_ok(dims: &[Json], shape: &[u32]) -> bool
+    ensures { specs.ShapeOk dims.now shape.now result }
+{
+    if dims.len() != shape.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < dims.len() {
+        if !is_nat(&dims[i], shape[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Where a tensor of `count` elements starts, if `range` writes its byte range within `len` bytes.
+#[total]
+fn range(rs: &[Json], count: usize, len: usize) -> Option<usize>
+    requires { count < 1099511627776 × len < 9223372036854775808 }
+    ensures { specs.Range rs.now count len result }
+{
+    if rs.len() != 2 {
+        return None;
+    }
+    let Some(b) = as_nat_below(&rs[1], len as u64 + 1) else { return None };
+    let Some(a) = as_nat_below(&rs[0], b + 1) else { return None };
+    if b - a == 4 * count as u64 {
+        Some(a as usize)
+    } else {
+        None
+    }
+}
+
+/// Where the tensor `name` starts, if the header lists it as an F32 tensor of this shape and
+/// `count` elements within `len` bytes.
+#[total]
+fn locate(hd: &[(Vec<u32>, Json)], name: &[u32], shape: &[u32], count: usize, len: usize) -> Option<usize>
+    requires { count ≡ st.product shape.now × count < 1099511627776 × len < 9223372036854775808 }
+    ensures { specs.Located (members hd.now) name.now shape.now count len result }
+{
+    let Some(t) = field(hd, name) else { return None };
+    let Some(m) = as_object(t) else { return None };
+    let Some(dtype) = field(m, &[100, 116, 121, 112, 101]) else { return None };
+    let Some(sj) = field(m, &[115, 104, 97, 112, 101]) else { return None };
+    let Some(oj) = field(m, &[100, 97, 116, 97, 95, 111, 102, 102, 115, 101, 116, 115]) else { return None };
+    if !is_f32(dtype) {
+        return None;
+    }
+    let Some(dims) = as_array(sj) else { return None };
+    let Some(rs) = as_array(oj) else { return None };
+    if !shape_ok(dims, shape) {
+        return None;
+    }
+    range(rs, count, len)
+}
+
+/// The `count` f32 values at `start`, if each lies strictly between −32 and 32.
+#[total]
+fn read(bytes: &[u8], start: usize, count: usize) -> Option<Vec<f32>>
+    requires { start + 4 * count ≤ length bytes.now }
+    ensures { specs.Read bytes.now start count result }
+{
+    let mut out: Vec<f32> = Vec::new();
+    let mut k = 0;
+    while k < count {
+        let u = word(bytes, start + 4 * k);
+        if u / 8388608 % 256 > 131 {
+            return None;
+        }
+        out.push(f32::from_bits(u));
+        k += 1;
+    }
+    Some(out)
+}
+
+/// The tensor `name`, of this shape and `count` elements, as the file holds it.
+#[total]
+fn tensor<level l>(hd: &[(Vec<u32>, Json)], bytes: &[u8], name: &[u32], shape: &[u32], count: usize) -> Option<Vec<f32>>
+where
+    l >= 1,
+    logic l
+    requires { count ≡ st.product shape.now × count < 1099511627776 }
+    ensures { specs.Got (members hd.now) bytes.now name.now shape.now count result }
+{
+    let Some(a) = locate(hd, name, shape, count, bytes.len()) else { return None };
+    read(bytes, a, count)
+}
+
+/// "h." ++ the layer in decimal ++ "." ++ rest.
+#[total]
+fn layer_name(l: usize, rest: &[u32]) -> Vec<u32>
+    requires { l < 100 }
+    ensures { result ≡ st.layer_name l rest.now }
+{
+    let mut v: Vec<u32> = Vec::new();
+    v.push(104);
+    v.push(46);
+    if l < 10 {
+        v.push(48 + l as u32);
+    } else {
+        v.push(48 + (l / 10) as u32);
+        v.push(48 + (l % 10) as u32);
+    }
+    v.push(46);
+    let mut i = 0;
+    while i < rest.len() {
+        v.push(rest[i]);
+        i += 1;
+    }
+    v
+}
+
+/// Block l's tensors.
+#[total]
+fn block<level m>(hd: &[(Vec<u32>, Json)], bytes: &[u8], l: usize) -> Option<Block>
+where
+    m >= 1,
+    logic m
+    requires { l < 12 }
+    ensures { specs.GotBlock (members hd.now) bytes.now l result }
+{
+    let ln_1_g_name = layer_name(l, &[108, 110, 95, 49, 46, 119, 101, 105, 103, 104, 116]);
+    let Some(ln_1_g) = tensor(hd, bytes, ln_1_g_name.as_slice(), &[768], 768) else { return None };
+    let ln_1_b_name = layer_name(l, &[108, 110, 95, 49, 46, 98, 105, 97, 115]);
+    let Some(ln_1_b) = tensor(hd, bytes, ln_1_b_name.as_slice(), &[768], 768) else { return None };
+    let attn_w_name = layer_name(l, &[97, 116, 116, 110, 46, 99, 95, 97, 116, 116, 110, 46, 119, 101, 105, 103, 104, 116]);
+    let Some(attn_w) = tensor(hd, bytes, attn_w_name.as_slice(), &[768, 2304], 1769472) else { return None };
+    let attn_b_name = layer_name(l, &[97, 116, 116, 110, 46, 99, 95, 97, 116, 116, 110, 46, 98, 105, 97, 115]);
+    let Some(attn_b) = tensor(hd, bytes, attn_b_name.as_slice(), &[2304], 2304) else { return None };
+    let proj_w_name = layer_name(l, &[97, 116, 116, 110, 46, 99, 95, 112, 114, 111, 106, 46, 119, 101, 105, 103, 104, 116]);
+    let Some(proj_w) = tensor(hd, bytes, proj_w_name.as_slice(), &[768, 768], 589824) else { return None };
+    let proj_b_name = layer_name(l, &[97, 116, 116, 110, 46, 99, 95, 112, 114, 111, 106, 46, 98, 105, 97, 115]);
+    let Some(proj_b) = tensor(hd, bytes, proj_b_name.as_slice(), &[768], 768) else { return None };
+    let ln_2_g_name = layer_name(l, &[108, 110, 95, 50, 46, 119, 101, 105, 103, 104, 116]);
+    let Some(ln_2_g) = tensor(hd, bytes, ln_2_g_name.as_slice(), &[768], 768) else { return None };
+    let ln_2_b_name = layer_name(l, &[108, 110, 95, 50, 46, 98, 105, 97, 115]);
+    let Some(ln_2_b) = tensor(hd, bytes, ln_2_b_name.as_slice(), &[768], 768) else { return None };
+    let fc_w_name = layer_name(l, &[109, 108, 112, 46, 99, 95, 102, 99, 46, 119, 101, 105, 103, 104, 116]);
+    let Some(fc_w) = tensor(hd, bytes, fc_w_name.as_slice(), &[768, 3072], 2359296) else { return None };
+    let fc_b_name = layer_name(l, &[109, 108, 112, 46, 99, 95, 102, 99, 46, 98, 105, 97, 115]);
+    let Some(fc_b) = tensor(hd, bytes, fc_b_name.as_slice(), &[3072], 3072) else { return None };
+    let out_w_name = layer_name(l, &[109, 108, 112, 46, 99, 95, 112, 114, 111, 106, 46, 119, 101, 105, 103, 104, 116]);
+    let Some(out_w) = tensor(hd, bytes, out_w_name.as_slice(), &[3072, 768], 2359296) else { return None };
+    let out_b_name = layer_name(l, &[109, 108, 112, 46, 99, 95, 112, 114, 111, 106, 46, 98, 105, 97, 115]);
+    let Some(out_b) = tensor(hd, bytes, out_b_name.as_slice(), &[768], 768) else { return None };
+    Some(Block { ln_1_g, ln_1_b, attn_w, attn_b, proj_w, proj_b, ln_2_g, ln_2_b, fc_w, fc_b, out_w, out_b })
+}
+
+/// The 12 blocks.
+#[total]
+fn blocks<level l>(hd: &[(Vec<u32>, Json)], bytes: &[u8]) -> Option<Vec<Block>>
+where
+    l >= 1,
+    logic l
+    ensures { specs.GotBlocks (members hd.now) bytes.now result }
+{
+    let mut bs: Vec<Block> = Vec::new();
+    let mut l = 0;
+    while l < 12 {
+        let Some(b) = block(hd, bytes, l) else { return None };
+        bs.push(b);
+        l += 1;
+    }
+    Some(bs)
+}
+
+/// All of the weights, from the header's members and the tensors' bytes.
+#[total]
+fn body<level l>(hd: &[(Vec<u32>, Json)], bytes: &[u8]) -> Option<Weights>
+where
+    l >= 1,
+    logic l
+    ensures { specs.GotWeights (members hd.now) bytes.now result }
+{
+    let Some(wte) = tensor(hd, bytes, &[119, 116, 101, 46, 119, 101, 105, 103, 104, 116], &[50257, 768], 38597376) else { return None };
+    let Some(wpe) = tensor(hd, bytes, &[119, 112, 101, 46, 119, 101, 105, 103, 104, 116], &[1024, 768], 786432) else { return None };
+    let Some(ln_f_g) = tensor(hd, bytes, &[108, 110, 95, 102, 46, 119, 101, 105, 103, 104, 116], &[768], 768) else { return None };
+    let Some(ln_f_b) = tensor(hd, bytes, &[108, 110, 95, 102, 46, 98, 105, 97, 115], &[768], 768) else { return None };
+    let Some(blocks) = blocks(hd, bytes) else { return None };
+    Some(Weights { wte, wpe, blocks, ln_f_g, ln_f_b })
+}
+
+/// GPT-2 small's weights from a safetensors file: some exactly when the Spec reads weights from
+/// it, and then they stand for the file's on every entry that GPT-2 small reads.
+#[total]
+pub fn load<level l>(file: &[u8]) -> Option<Weights>
+where
+    l >= 1,
+    logic l
+    ensures { specs.Loaded file.now result }
+{
+    let Some((members, end)) = header(file) else { return None };
+    body(members.as_slice(), &file[end..])
+}
