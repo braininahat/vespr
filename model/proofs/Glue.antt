@@ -5,11 +5,23 @@ from native.List use get_elem?, get_elem?-eq-get_or, get_or, length
 from std.Bool use cond, false, true
 from std.List use List
 from std.Option use some, some-injective
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
 from Rattle.model.specs use
     AllRowsFit, CacheFits, PosFacts, PosLoop, PositionDone, StreamFits, joined_at, qkv_bound, row, stream_bound
 from Rattle.blocks.specs use BlockDone, OnlyRow, RowsFit
-from Rattle.kernels.specs use AddFits, AllFinite, NearAddAll, from, limit, mat, real, vec, zero
+from Rattle.kernels.specs use
+    AddFits, AllFinite, DotFits, FirstBest, IsFinite, NearAddAll, NearDot, at, dot_size, dot_upto, from, limit,
+    mat, real, tol1, vec, zero
+from Rattle.norm.specs use NearNormAll, NormBounded, NormFits
+from Rattle.model.specs use NextDone
+from Rattle.model.crate.proofs.Pure use next_faithful
+from compose.Blocks use sum_ext
+from compose.Bounds use prod_le, sum_le_const
+from reals.Field.Sum use sum
+from native.List use get_or-set-ne, get_or-set_same, length-set, set
+from vespr.Faithful use IsFirstBest, NearNorm, sum_tol
+from vespr.Linear use dot
+from Rattle.lemmas.specs.Prelude use ≤±_more
 from Rattle.layout.specs use BlockShaped, Moderate, Shaped, block_meaning, empty, meaning
 from Rattle.layout.types use Block, Weights
 from Rattle.lemmas.specs.Prelude use
@@ -146,3 +158,97 @@ pos_done w token pos cache0 cache x (le, sf, cf, kept, fit, (S, St, emb, here, b
     let r = position_done (meaning w) tokens pos e (λ k u. row cache k u) (λ k u. row cache0 k u) S St prefix are kept
       (subst (λ q. NearAdd 768 ((meaning w).wte q) ((meaning w).wpe pos) (S 0)) (sym htok) emb) blocks in
     (r.0, r.1, r.2, λ j hj. r.3 j hj ∙ ap (λ f. f j) here)
+
+-- ---- next_token
+
+pub norm_fits : (w : Weights) (x : List Float) → Shaped w → StreamFits 12 x → NormFits x w.ln_f_g w.ln_f_b
+unfolding follows
+norm_fits w x shaped (len, finite, small) =
+    let g = shaped.4 in
+    let b = shaped.5 in
+    (finite, g.1, b.1, omega, omega,
+      λ k hk. linear (small k omega) (reify atom),
+      λ k hk. (linear (g.2 k omega) (reify atom), linear (b.2 k omega) (reify atom)))
+
+-- The final norm is at most 32 · 769 + 33 in size.
+pub last_small : (w : Weights) (last : List Float) (i : ℕ) → Shaped w → length last ≡ 768
+    → NormBounded w.ln_f_g w.ln_f_b last → i < 768 → abs (vec last i) ≤ℝ whole 24641
+unfolding follows
+last_small w last i shaped len bounded hi =
+    let g = shaped.4 in
+    let b = shaped.5 in
+    let hb = bounded i omega in
+    let hb' = subst (λ m. abs (vec last i) ≤ℝ abs (vec w.ln_f_g i) *ℝ whole (m + 1) +ℝ abs (vec w.ln_f_b i) +ℝ 𝟙) len hb in
+    let gi = g.2 i hi in
+    let bi = b.2 i hi in
+    let sg = ≤±-abs (vec w.ln_f_g i) in
+    linear (hb' & gi & bi & sg.0 & sg.1) (reify atom)
+
+pub dot_fits : (w : Weights) (last : List Float) (v : ℕ) → Shaped w → v < 50257 → length last ≡ 768
+    → AllFinite last → NormBounded w.ln_f_g w.ln_f_b last → DotFits last 0 1 w.wte (v * 768) 1 768
+unfolding follows
+dot_fits w last v shaped hv len finite bounded =
+    let te = shaped.0 in
+    let lw = te.0 in
+    let each : (i : ℕ) → i < 768 → abs (at last 0 1 i *ℝ at w.wte (v * 768) 1 i) ≤ℝ whole 24641 *ℝ whole 32 =
+      λ i hi.
+        let a : 0 + i * 1 ≡ i = omega in
+        let b : v * 768 + i * 1 < 50257 * 768 = omega in
+        prod_le (at last 0 1 i) (at w.wte (v * 768) 1 i) (whole 24641) (whole 32)
+          (subst (λ q. abs (real (get_or last q zero)) ≤ℝ whole 24641) (sym a) (last_small w last i shaped len bounded hi))
+          (te.2 (v * 768 + i * 1) b) in
+    let total = sum_le_const (λ i. abs (at last 0 1 i *ℝ at w.wte (v * 768) 1 i)) 768 (whole 24641 *ℝ whole 32) each in
+    (finite, te.1, linear total (reify atom), omega, λ i hi. (omega, omega))
+
+pub logits_step : (last wte logits logits' : List Float) (v v' : ℕ) (r : Float) → v' ≡ v + 1
+    → (v ≤ 50257) × (length logits ≡ 50257)
+        × ((u : ℕ) → u < v → NearDot last 0 1 wte (u * 768) 1 768 (get_or logits u zero))
+    → v < 50257 → logits' ≡ set logits v r → NearDot last 0 1 wte (v * 768) 1 768 r
+    → (v' ≤ 50257) × (length logits' ≡ 50257)
+        × ((u : ℕ) → u < v' → NearDot last 0 1 wte (u * 768) 1 768 (get_or logits' u zero))
+logits_step last wte logits logits' v v' r next (le, len, done) hv is near =
+    (omega,
+      ap length is ∙ length-set logits v r ∙ len,
+      λ u hu.
+        let cases : (u < v) ⊎ (u ≡ v) = omega in
+        elim cases
+          [ inl less ↦
+              subst (λ f. NearDot last 0 1 wte (u * 768) 1 768 f)
+                (sym (ap (λ q. get_or q u zero) is ∙ get_or-set-ne logits v u r zero (λ p. absurd omega)))
+                (done u less)
+          | inr same ↦
+              let at_v : get_or logits' v zero ≡ r = ap (λ q. get_or q v zero) is ∙ get_or-set_same logits v r zero omega in
+              subst (λ m. NearDot last 0 1 wte (m * 768) 1 768 (get_or logits' m zero)) (sym same)
+                (subst (λ f. NearDot last 0 1 wte (v * 768) 1 768 f) (sym at_v) near) ])
+
+pub tol1_le : (s : ℝ) → tol1 768 s ≤ℝ sum_tol 768 s
+unfolding follows
+tol1_le s = linear tt (reify atom)
+
+-- A logit by the dot kernel stands for the Spec's.
+pub logit_near : (w : Weights) (last : List Float) (u : ℕ) (r : Float) → NearDot last 0 1 w.wte (u * 768) 1 768 r
+    → Near (sum_tol 768 (sum (λ i. abs (vec last i *ℝ mat 768 w.wte u i)) 768)) (real r) (dot 768 (vec last) (mat 768 w.wte u))
+unfolding dot
+logit_near w last u r (finite, near) =
+    let a : (i : ℕ) → at last 0 1 i ≡ vec last i = λ i. ap (λ q. real (get_or last q zero)) (let h : 0 + i * 1 ≡ i = omega in h) in
+    let b : (i : ℕ) → at w.wte (u * 768) 1 i ≡ mat 768 w.wte u i =
+      λ i. ap (λ q. real (get_or w.wte q zero)) (let h : u * 768 + i * 1 ≡ u * 768 + i = omega in h) in
+    let size = sum_ext (λ i. abs (at last 0 1 i *ℝ at w.wte (u * 768) 1 i)) (λ i. abs (vec last i *ℝ mat 768 w.wte u i)) 768
+      (λ i hi. ap₂ (λ p q. abs (p *ℝ q)) (a i) (b i)) in
+    let value = sum_ext (λ i. at last 0 1 i *ℝ at w.wte (u * 768) 1 i) (λ i. vec last i *ℝ mat 768 w.wte u i) 768
+      (λ i hi. ap₂ (λ p q. p *ℝ q) (a i) (b i)) in
+    let wide = ≤±_more _ _ _ near (tol1_le (dot_size last 0 1 w.wte (u * 768) 1 768)) in
+    subst₂ (λ S V. Near (sum_tol 768 S) (real r) V) size value wide
+
+pub next_done : (w : Weights) (x last logits : List Float) (best : ℕ) → Shaped w → length x ≡ 768
+    → NearNormAll x w.ln_f_g w.ln_f_b last → length logits ≡ 50257
+    → ((u : ℕ) → u < 50257 → NearDot last 0 1 w.wte (u * 768) 1 768 (get_or logits u zero))
+    → FirstBest logits best → NextDone w x best
+next_done w x last logits best shaped len (finite, norm) llen dots first tokens t e prefix same =
+    let norm' : NearNorm 768 (vec w.ln_f_g) (vec w.ln_f_b) (vec x) (vec last) =
+      subst (λ m. NearNorm m (vec w.ln_f_g) (vec w.ln_f_b) (vec x) (vec last)) len norm in
+    let r = next_faithful (meaning w) tokens t e (vec x) (vec last) (vec logits) prefix same norm'
+      (λ u hu. logit_near w last u (get_or logits u zero) (dots u hu)) in
+    (r.0, r.1,
+      subst (λ L. IsFirstBest 50257 L best) (sym r.2)
+        (subst (λ m. IsFirstBest m (vec logits) best) llen first))
