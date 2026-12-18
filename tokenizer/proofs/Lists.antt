@@ -1,6 +1,6 @@
 -- Facts about lists and the Spec's list functions, one step of a loop at a time.
-from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from native.Bool use eqb, leb
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌/◌, ◌%◌
+from native.Bool use eqb, leb, ltb
 from native.List use drop, drop_of_length-le, drop-eq-get_or-cons, get_elem?, get_elem?-eq-get_or, get_or, length, take, take-suc, take-length
 from native.Numerals use add-one
 from std.Bool use Bool, false, true, ◌&&◌, ◌||◌, cond
@@ -196,3 +196,109 @@ spelled-hit V id j e h b = ap (λ x. some x.0) (get_or_at V j e ([], 0) h) ∙ s
 
 pub some-fits : (j n k : ℕ) → j < n → Path (Option ℕ) (some j) (some k) → k < n
 some-fits j n k h e = subst (λ x. x < n) (some-injective j k e) h
+
+-- ---- the pieces' parts
+
+pub contraction-unfold : (s : List ℕ) → T.contraction T.contractions s
+    ≡ cond (T.starts_with [ 39, 115 ] s) 2 (cond (T.starts_with [ 39, 116 ] s) 2
+        (cond (T.starts_with [ 39, 114, 101 ] s) 3 (cond (T.starts_with [ 39, 118, 101 ] s) 3
+          (cond (T.starts_with [ 39, 109 ] s) 2 (cond (T.starts_with [ 39, 108, 108 ] s) 3
+            (cond (T.starts_with [ 39, 100 ] s) 2 0))))))
+unfolding T.contraction
+contraction-unfold s = refl
+
+pub spaced_run-nil : (p : ℕ → Bool) (s : List ℕ) → length s ≡ 0 → T.spaced_run p s ≡ 0
+unfolding T.spaced_run
+spaced_run-nil p [] h = refl
+spaced_run-nil p (x ∷ xs) h = absurd omega
+
+pub spaced_run-is : (p : ℕ → Bool) (s : List ℕ) (v r : ℕ) → get_elem? s 0 ≡ some v → r ≡ T.run p (drop 1 s)
+    → T.spaced_run p s ≡ cond (eqb v 32 && ltb 0 r) (r + 1) (T.run p s)
+unfolding T.spaced_run
+spaced_run-is p s v r h e =
+    let d : s ≡ v ∷ drop 1 s = drop_at s 0 v h in
+    rw (d, ← e, add-one r) refl
+
+pub first_match-last : (w : ℕ) → cond (eqb w 0) 0 w ≡ w
+first_match-last w = grind_qf
+
+abbrev pub C : List ℕ → ℕ
+C s = T.contraction T.contractions s
+
+abbrev pub L : List ℕ → ℕ
+L s = T.spaced_run T.is_letter s
+
+abbrev pub N : List ℕ → ℕ
+N s = T.spaced_run T.is_number s
+
+abbrev pub O : List ℕ → ℕ
+O s = T.spaced_run T.is_other s
+
+pub piece_length-unfold : (s : List ℕ) → T.piece_length s
+    ≡ cond (eqb (C s) 0) (cond (eqb (L s) 0) (cond (eqb (N s) 0) (cond (eqb (O s) 0) (T.space_run s) (O s)) (N s)) (L s)) (C s)
+unfolding T.first_match
+piece_length-unfold s = rw (first_match-last (T.space_run s)) refl
+
+pub piece-1 : (s : List ℕ) (c : ℕ) → c ≡ C s → ¬ (c ≡ 0) → c ≡ T.piece_length s
+piece-1 s c ec nc = rw (piece_length-unfold s, ← ec) grind_qf
+
+pub piece-2 : (s : List ℕ) (c l : ℕ) → c ≡ C s → c ≡ 0 → l ≡ L s → ¬ (l ≡ 0) → l ≡ T.piece_length s
+piece-2 s c l ec zc el nl = rw (piece_length-unfold s, ← ec, ← el) grind_qf
+
+pub piece-3 : (s : List ℕ) (c l n : ℕ) → c ≡ C s → c ≡ 0 → l ≡ L s → l ≡ 0 → n ≡ N s → ¬ (n ≡ 0)
+    → n ≡ T.piece_length s
+piece-3 s c l n ec zc el zl en nn = rw (piece_length-unfold s, ← ec, ← el, ← en) grind_qf
+
+pub piece-4 : (s : List ℕ) (c l n o : ℕ) → c ≡ C s → c ≡ 0 → l ≡ L s → l ≡ 0 → n ≡ N s → n ≡ 0
+    → o ≡ O s → ¬ (o ≡ 0) → o ≡ T.piece_length s
+piece-4 s c l n o ec zc el zl en zn eo nz = rw (piece_length-unfold s, ← ec, ← el, ← en, ← eo) grind_qf
+
+pub piece-5 : (s : List ℕ) (c l n o w : ℕ) → c ≡ C s → c ≡ 0 → l ≡ L s → l ≡ 0 → n ≡ N s → n ≡ 0
+    → o ≡ O s → o ≡ 0 → w ≡ T.space_run s → w ≡ T.piece_length s
+piece-5 s c l n o w ec zc el zl en zn eo zo ew = rw (piece_length-unfold s, ← ec, ← el, ← en, ← eo, ← ew) grind_qf
+
+-- ---- UTF-8
+
+pub utf8_char-1 : (c : ℕ) → c < 128 → T.utf8_char c ≡ [ c ]
+unfolding T.utf8_char
+utf8_char-1 c h = grind_qf
+
+pub utf8_char-2 : (c : ℕ) → 128 ≤ c → c < 2048 → T.utf8_char c ≡ [ 192 + c / 64, 128 + c % 64 ]
+unfolding T.utf8_char
+utf8_char-2 c h g = grind_qf
+
+pub utf8_char-3 : (c : ℕ) → 2048 ≤ c → c < 65536
+    → T.utf8_char c ≡ [ 224 + c / 4096, 128 + c / 64 % 64, 128 + c % 64 ]
+unfolding T.utf8_char
+utf8_char-3 c h g = grind_qf
+
+pub utf8_char-4 : (c : ℕ) → 65536 ≤ c
+    → T.utf8_char c ≡ [ 240 + c / 262144, 128 + c / 4096 % 64, 128 + c / 64 % 64, 128 + c % 64 ]
+unfolding T.utf8_char
+utf8_char-4 c h = grind_qf
+
+pub push2 : (o m n : List ℕ) (a b : ℕ) → m ≡ o ++ [ a ] → n ≡ m ++ [ b ] → n ≡ o ++ [ a, b ]
+push2 o m n a b e f = f ∙ ap (λ x. x ++ [ b ]) e ∙ append_assoc o [ a ] [ b ]
+
+pub push3 : (o m1 m2 n : List ℕ) (a b c : ℕ) → m1 ≡ o ++ [ a ] → m2 ≡ m1 ++ [ b ] → n ≡ m2 ++ [ c ]
+    → n ≡ o ++ [ a, b, c ]
+push3 o m1 m2 n a b c e1 e2 e3 =
+    e3 ∙ ap (λ x. x ++ [ c ]) (push2 o m1 m2 a b e1 e2) ∙ append_assoc o [ a, b ] [ c ]
+
+pub push4 : (o m1 m2 m3 n : List ℕ) (a b c d : ℕ) → m1 ≡ o ++ [ a ] → m2 ≡ m1 ++ [ b ] → m3 ≡ m2 ++ [ c ]
+    → n ≡ m3 ++ [ d ] → n ≡ o ++ [ a, b, c, d ]
+push4 o m1 m2 m3 n a b c d e1 e2 e3 e4 =
+    e4 ∙ ap (λ x. x ++ [ d ]) (push3 o m1 m2 m3 a b c e1 e2 e3) ∙ append_assoc o [ a, b, c ] [ d ]
+
+pub utf8-step : (cs : List ℕ) (i v : ℕ) → get_elem? cs i ≡ some v
+    → T.utf8 (drop i cs) ≡ T.utf8_char v ++ T.utf8 (drop (i + 1) cs)
+unfolding T.utf8
+utf8-step cs i v h = rw (drop_at cs i v h) refl
+
+pub utf8-end : (cs : List ℕ) (i : ℕ) → length cs ≤ i → T.utf8 (drop i cs) ≡ []
+unfolding T.utf8
+utf8-end cs i h = rw (drop_end cs i h) refl
+
+-- The prefix that a loop has built, then the rest.
+pub prefix-step {ℓ} : {A : Type ℓ} (o x r : List A) → o ++ (x ++ r) ≡ o ++ x ++ r
+prefix-step o x r = sym (append_assoc o x r)

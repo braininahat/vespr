@@ -16,7 +16,19 @@ from Rattle.tokenizer.crate.needs use
     lookup-returns-then-same-goal, lookup-loop-j-preserved-goal, lookup-returns-goal,
     spelling-returns-then-vocab-id-goal, spelling-loop-j-preserved-goal, spelling-returns-goal,
     rank-loop-j-init-goal, rank-returns-then-same-goal, rank-loop-j-preserved-goal, rank-returns-goal
+from Rattle.tokenizer.crate.needs use
+    test-returns-goal, contraction-returns-then-starts_with-goal, contraction-returns-then-starts_with-2-goal,
+    contraction-returns-then-starts_with-3-goal, contraction-returns-then-starts_with-4-goal,
+    contraction-returns-then-starts_with-5-goal, contraction-returns-then-starts_with-6-goal,
+    contraction-returns-then-starts_with-7-goal, contraction-returns-goal,
+    spaced_run-returns-then-len-eq0-goal, spaced_run-returns-goal,
+    piece_length-returns-then-n-ne0-goal, piece_length-returns-then-n-ne0-2-goal,
+    piece_length-returns-then-n-ne0-3-goal, piece_length-returns-then-n-ne0-4-goal, piece_length-returns-goal,
+    utf8_char-returns-goal, utf8-loop-i-preserved-goal, utf8-returns-goal
+from Rattle.tokenizer.crate.contracts use LETTERS-value, NUMBERS-value, SPACES-value
 from Rattle.tokenizer.crate.proofs.Lists use
+    contraction-unfold, piece-1, piece-2, piece-3, piece-4, piece-5, prefix-step, push2, push3, push4,
+    spaced_run-is, spaced_run-nil, utf8-end, utf8-step, utf8_char-1, utf8_char-2, utf8_char-3, utf8_char-4,
     appended, bytes_eq-end, bytes_eq-eq, bytes_eq-length, bytes_eq-ne, in_ranges-end, in_ranges-hit,
     in_ranges-miss, lookup-end, lookup-hit, lookup-miss, rank-end, rank-hit, rank-init, rank-miss,
     run-end, run-go, run-stop, some-fits, spelled-hit, spelling-end, spelling-miss, starts_with-end,
@@ -31,6 +43,7 @@ from std.Logic use inl, inr
 from std.Option use Option-elim
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 use vespr.Tokenizer as T
+use vespr.Unicode as U
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
 -- ---- same
@@ -379,3 +392,232 @@ rank-returns known =
     let l = known.len.ensures.value in
     let h : length known.args.merges.now ≤ known.loop-j.j = omega in
     sym (inv.1 ∙ rank-end known.args.merges.now known.args.a.now known.args.b.now known.loop-j.j h)
+
+-- ---- the character classes
+
+pub letters-are {𝓁} : LETTERS-value {𝓁} ≡ U.letters
+unfolding U.letters
+letters-are = refl
+
+pub numbers-are {𝓁} : NUMBERS-value {𝓁} ≡ U.numbers
+unfolding U.numbers
+numbers-are = refl
+
+pub spaces-are {𝓁} : SPACES-value {𝓁} ≡ U.spaces
+unfolding U.spaces
+spaces-are = refl
+
+pub test-returns {𝓁} : test-returns-goal {𝓁}
+test-returns known =
+    let c = known.args.c in
+    let eL : T.in_ranges (LETTERS-value {𝓁}) c ≡ T.is_letter c = ap (λ R. T.in_ranges R c) (letters-are {𝓁}) in
+    let eN : T.in_ranges (NUMBERS-value {𝓁}) c ≡ T.is_number c = ap (λ R. T.in_ranges R c) (numbers-are {𝓁}) in
+    let eS : T.in_ranges (SPACES-value {𝓁}) c ≡ T.is_space c = ap (λ R. T.in_ranges R c) (spaces-are {𝓁}) in
+    grind_qf
+
+-- ---- contraction
+
+pub contraction-returns-then-starts_with {𝓁} : contraction-returns-then-starts_with-goal {𝓁}
+contraction-returns-then-starts_with known =
+    let s = known.args.s.now in
+    let t : T.starts_with [ 39, 115 ] s ≡ true =
+      sym known.starts_with.ensures.value ∙ known.if-starts_with.is in
+    sym (contraction-unfold s ∙ rw (t) refl)
+
+pub contraction-returns-then-starts_with-2 {𝓁} : contraction-returns-then-starts_with-2-goal {𝓁}
+contraction-returns-then-starts_with-2 known =
+    let s = known.args.s.now in
+    let f0 : T.starts_with [ 39, 115 ] s ≡ false =
+      sym known.starts_with.ensures.value ∙ known.if-starts_with.is in
+    let t : T.starts_with [ 39, 116 ] s ≡ true =
+      sym known.starts_with-2.ensures.value ∙ known.if-starts_with-2.is in
+    sym (contraction-unfold s ∙ rw (f0, t) refl)
+
+pub contraction-returns-then-starts_with-3 {𝓁} : contraction-returns-then-starts_with-3-goal {𝓁}
+contraction-returns-then-starts_with-3 known =
+    let s = known.args.s.now in
+    let f0 : T.starts_with [ 39, 115 ] s ≡ false =
+      sym known.starts_with.ensures.value ∙ known.if-starts_with.is in
+    let f1 : T.starts_with [ 39, 116 ] s ≡ false =
+      sym known.starts_with-2.ensures.value ∙ known.if-starts_with-2.is in
+    let t : T.starts_with [ 39, 114, 101 ] s ≡ true =
+      sym known.starts_with-3.ensures.value ∙ known.if-starts_with-3.is in
+    sym (contraction-unfold s ∙ rw (f0, f1, t) refl)
+
+pub contraction-returns-then-starts_with-4 {𝓁} : contraction-returns-then-starts_with-4-goal {𝓁}
+contraction-returns-then-starts_with-4 known =
+    let s = known.args.s.now in
+    let f0 : T.starts_with [ 39, 115 ] s ≡ false =
+      sym known.starts_with.ensures.value ∙ known.if-starts_with.is in
+    let f1 : T.starts_with [ 39, 116 ] s ≡ false =
+      sym known.starts_with-2.ensures.value ∙ known.if-starts_with-2.is in
+    let f2 : T.starts_with [ 39, 114, 101 ] s ≡ false =
+      sym known.starts_with-3.ensures.value ∙ known.if-starts_with-3.is in
+    let t : T.starts_with [ 39, 118, 101 ] s ≡ true =
+      sym known.starts_with-4.ensures.value ∙ known.if-starts_with-4.is in
+    sym (contraction-unfold s ∙ rw (f0, f1, f2, t) refl)
+
+pub contraction-returns-then-starts_with-5 {𝓁} : contraction-returns-then-starts_with-5-goal {𝓁}
+contraction-returns-then-starts_with-5 known =
+    let s = known.args.s.now in
+    let f0 : T.starts_with [ 39, 115 ] s ≡ false =
+      sym known.starts_with.ensures.value ∙ known.if-starts_with.is in
+    let f1 : T.starts_with [ 39, 116 ] s ≡ false =
+      sym known.starts_with-2.ensures.value ∙ known.if-starts_with-2.is in
+    let f2 : T.starts_with [ 39, 114, 101 ] s ≡ false =
+      sym known.starts_with-3.ensures.value ∙ known.if-starts_with-3.is in
+    let f3 : T.starts_with [ 39, 118, 101 ] s ≡ false =
+      sym known.starts_with-4.ensures.value ∙ known.if-starts_with-4.is in
+    let t : T.starts_with [ 39, 109 ] s ≡ true =
+      sym known.starts_with-5.ensures.value ∙ known.if-starts_with-5.is in
+    sym (contraction-unfold s ∙ rw (f0, f1, f2, f3, t) refl)
+
+pub contraction-returns-then-starts_with-6 {𝓁} : contraction-returns-then-starts_with-6-goal {𝓁}
+contraction-returns-then-starts_with-6 known =
+    let s = known.args.s.now in
+    let f0 : T.starts_with [ 39, 115 ] s ≡ false =
+      sym known.starts_with.ensures.value ∙ known.if-starts_with.is in
+    let f1 : T.starts_with [ 39, 116 ] s ≡ false =
+      sym known.starts_with-2.ensures.value ∙ known.if-starts_with-2.is in
+    let f2 : T.starts_with [ 39, 114, 101 ] s ≡ false =
+      sym known.starts_with-3.ensures.value ∙ known.if-starts_with-3.is in
+    let f3 : T.starts_with [ 39, 118, 101 ] s ≡ false =
+      sym known.starts_with-4.ensures.value ∙ known.if-starts_with-4.is in
+    let f4 : T.starts_with [ 39, 109 ] s ≡ false =
+      sym known.starts_with-5.ensures.value ∙ known.if-starts_with-5.is in
+    let t : T.starts_with [ 39, 108, 108 ] s ≡ true =
+      sym known.starts_with-6.ensures.value ∙ known.if-starts_with-6.is in
+    sym (contraction-unfold s ∙ rw (f0, f1, f2, f3, f4, t) refl)
+
+pub contraction-returns-then-starts_with-7 {𝓁} : contraction-returns-then-starts_with-7-goal {𝓁}
+contraction-returns-then-starts_with-7 known =
+    let s = known.args.s.now in
+    let f0 : T.starts_with [ 39, 115 ] s ≡ false =
+      sym known.starts_with.ensures.value ∙ known.if-starts_with.is in
+    let f1 : T.starts_with [ 39, 116 ] s ≡ false =
+      sym known.starts_with-2.ensures.value ∙ known.if-starts_with-2.is in
+    let f2 : T.starts_with [ 39, 114, 101 ] s ≡ false =
+      sym known.starts_with-3.ensures.value ∙ known.if-starts_with-3.is in
+    let f3 : T.starts_with [ 39, 118, 101 ] s ≡ false =
+      sym known.starts_with-4.ensures.value ∙ known.if-starts_with-4.is in
+    let f4 : T.starts_with [ 39, 109 ] s ≡ false =
+      sym known.starts_with-5.ensures.value ∙ known.if-starts_with-5.is in
+    let f5 : T.starts_with [ 39, 108, 108 ] s ≡ false =
+      sym known.starts_with-6.ensures.value ∙ known.if-starts_with-6.is in
+    let t : T.starts_with [ 39, 100 ] s ≡ true =
+      sym known.starts_with-7.ensures.value ∙ known.if-starts_with-7.is in
+    sym (contraction-unfold s ∙ rw (f0, f1, f2, f3, f4, f5, t) refl)
+
+pub contraction-returns {𝓁} : contraction-returns-goal {𝓁}
+contraction-returns known =
+    let s = known.args.s.now in
+    let f0 : T.starts_with [ 39, 115 ] s ≡ false =
+      sym known.starts_with.ensures.value ∙ known.if-starts_with.is in
+    let f1 : T.starts_with [ 39, 116 ] s ≡ false =
+      sym known.starts_with-2.ensures.value ∙ known.if-starts_with-2.is in
+    let f2 : T.starts_with [ 39, 114, 101 ] s ≡ false =
+      sym known.starts_with-3.ensures.value ∙ known.if-starts_with-3.is in
+    let f3 : T.starts_with [ 39, 118, 101 ] s ≡ false =
+      sym known.starts_with-4.ensures.value ∙ known.if-starts_with-4.is in
+    let f4 : T.starts_with [ 39, 109 ] s ≡ false =
+      sym known.starts_with-5.ensures.value ∙ known.if-starts_with-5.is in
+    let f5 : T.starts_with [ 39, 108, 108 ] s ≡ false =
+      sym known.starts_with-6.ensures.value ∙ known.if-starts_with-6.is in
+    let f6 : T.starts_with [ 39, 100 ] s ≡ false =
+      sym known.starts_with-7.ensures.value ∙ known.if-starts_with-7.is in
+    sym (contraction-unfold s ∙ rw (f0, f1, f2, f3, f4, f5, f6) refl)
+
+-- ---- spaced_run and piece_length
+
+pub spaced_run-returns-then-len-eq0 {𝓁} : spaced_run-returns-then-len-eq0-goal {𝓁}
+spaced_run-returns-then-len-eq0 known =
+    sym (spaced_run-nil (test known.args.k) known.args.s.now (sym known.len.ensures.value ∙ known.if-len-eq0.is))
+
+pub spaced_run-returns {𝓁} : spaced_run-returns-goal {𝓁}
+spaced_run-returns known =
+    let p = test known.args.k in
+    let s = known.args.s.now in
+    let r = known.run-r.result in
+    let er : r ≡ T.run p (drop 1 s) = known.run-r.ensures.value ∙ ap (T.run p) known.index.ensures.value in
+    let L = spaced_run-is p s known.element-s.value r known.element-s.is er in
+    grind_qf
+
+pub piece_length-returns-then-n-ne0 {𝓁} : piece_length-returns-then-n-ne0-goal {𝓁}
+piece_length-returns-then-n-ne0 known =
+    piece-1 known.args.s.now known.contraction-n.result known.contraction-n.ensures.value known.if-n-ne0.is
+
+pub piece_length-returns-then-n-ne0-2 {𝓁} : piece_length-returns-then-n-ne0-2-goal {𝓁}
+piece_length-returns-then-n-ne0-2 known =
+    piece-2 known.args.s.now known.contraction-n.result known.spaced_run-n.result
+      known.contraction-n.ensures.value known.if-n-ne0.is known.spaced_run-n.ensures.value known.if-n-ne0-2.is
+
+pub piece_length-returns-then-n-ne0-3 {𝓁} : piece_length-returns-then-n-ne0-3-goal {𝓁}
+piece_length-returns-then-n-ne0-3 known =
+    piece-3 known.args.s.now known.contraction-n.result known.spaced_run-n.result known.spaced_run-n-2.result
+      known.contraction-n.ensures.value known.if-n-ne0.is known.spaced_run-n.ensures.value known.if-n-ne0-2.is
+      known.spaced_run-n-2.ensures.value known.if-n-ne0-3.is
+
+pub piece_length-returns-then-n-ne0-4 {𝓁} : piece_length-returns-then-n-ne0-4-goal {𝓁}
+piece_length-returns-then-n-ne0-4 known =
+    piece-4 known.args.s.now known.contraction-n.result known.spaced_run-n.result known.spaced_run-n-2.result
+      known.spaced_run-n-3.result
+      known.contraction-n.ensures.value known.if-n-ne0.is known.spaced_run-n.ensures.value known.if-n-ne0-2.is
+      known.spaced_run-n-2.ensures.value known.if-n-ne0-3.is known.spaced_run-n-3.ensures.value known.if-n-ne0-4.is
+
+pub piece_length-returns {𝓁} : piece_length-returns-goal {𝓁}
+piece_length-returns known =
+    piece-5 known.args.s.now known.contraction-n.result known.spaced_run-n.result known.spaced_run-n-2.result
+      known.spaced_run-n-3.result known.space_run.result
+      known.contraction-n.ensures.value known.if-n-ne0.is known.spaced_run-n.ensures.value known.if-n-ne0-2.is
+      known.spaced_run-n-2.ensures.value known.if-n-ne0-3.is known.spaced_run-n-3.ensures.value known.if-n-ne0-4.is
+      known.space_run.ensures.value
+
+-- ---- UTF-8
+
+pub utf8_char-returns {𝓁} : utf8_char-returns-goal {𝓁}
+utf8_char-returns known =
+    let c = known.args.c in
+    let o = known.args.out.old in
+    elim known.if-c-lt128.branch [
+      inl w ↦ w.push.ensures.value ∙ ap (λ x. o ++ x) (sym (utf8_char-1 c w.if-c-lt128.is))
+    | inr w ↦ elim w.if-c-lt2048.branch [
+        inl u ↦
+          push2 o _ _ _ _ u.push-then-c-lt2048.ensures.value u.push-then-c-lt2048-2.ensures.value
+            ∙ ap (λ x. o ++ x) (sym (utf8_char-2 c w.if-c-lt128.is u.if-c-lt2048.is))
+      | inr u ↦ elim u.if-c-lt65536.branch [
+          inl z ↦
+            push3 o _ _ _ _ _ _ z.push-then-c-lt65536.ensures.value z.push-then-c-lt65536-2.ensures.value
+              z.push-then-c-lt65536-3.ensures.value
+              ∙ ap (λ x. o ++ x) (sym (utf8_char-3 c u.if-c-lt2048.is z.if-c-lt65536.is))
+        | inr z ↦
+            push4 o _ _ _ _ _ _ _ _ z.push-else-c-lt65536.ensures.value z.push-else-c-lt65536-2.ensures.value
+              z.push-else-c-lt65536-3.ensures.value z.push-else-c-lt65536-4.ensures.value
+              ∙ ap (λ x. o ++ x) (sym (utf8_char-4 c z.if-c-lt65536.is))
+        ]
+      ]
+    ]
+
+pub utf8-loop-i-preserved {𝓁} : utf8-loop-i-preserved-goal {𝓁}
+utf8-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let cs = known.args.cs.now in
+    let i = known.loop-i.i in
+    let v = known.element-cs.value in
+    let o = known.loop-i.out in
+    let t = known.loop-i-test.is in
+    let l = known.len.ensures.value in
+    let si = known.i.is in
+    let R = T.utf8 (drop (i + 1) cs) in
+    let step : T.utf8 cs ≡ known.borrow-utf8_char.new ++ R =
+      inv.1 ∙ ap (λ x. o ++ x) (utf8-step cs i v known.element-cs.is) ∙ prefix-step o (T.utf8_char v) R
+        ∙ ap (λ x. x ++ R) (sym known.utf8_char.ensures.value) in
+    (omega, subst (λ k. T.utf8 cs ≡ known.borrow-utf8_char.new ++ T.utf8 (drop k cs)) (sym si) step)
+
+pub utf8-returns {𝓁} : utf8-returns-goal {𝓁}
+utf8-returns known =
+    let inv = known.loop-i.invariant in
+    let t = known.loop-i-test.is in
+    let l = known.len.ensures.value in
+    let h : length known.args.cs.now ≤ known.loop-i.i = omega in
+    sym (inv.1 ∙ ap (λ x. known.loop-i.out ++ x) (utf8-end known.args.cs.now known.loop-i.i h)
+      ∙ append-nil known.loop-i.out)
