@@ -1,0 +1,120 @@
+-- The answers for the parts of a number.
+from RattleGenerated.Prelude use ThisTarget
+mod Numbering ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use inl, inr
+from Rattle.json.crate.needs use
+    int_length-returns-goal, frac_length-returns-goal, sign_length-returns-goal, exp_length-returns-goal,
+    number-returns-then-i-eq0-goal, number-returns-goal
+from Rattle.json.crate.proofs.Numbers use
+    exp_body, exp_body_is, exp_lower, exp_none, exp_upper, frac_none, frac_some, int_digits, int_zero,
+    minus_no, minus_yes, nonzero_cond, number_no_int, number_parts, sign_minus, sign_none, sign_plus,
+    was_none, was_some, zero_cond
+from native.Bool use eqb
+from native.List use drop, length, take
+from std.Bool use cond
+from std.List use [], ◌∷◌
+from std.Option use Option-elim, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from vespr.Json use after, exp_length, frac_length, int_length, sign_length
+
+pub int_length-returns {𝓁} : int_length-returns-goal {𝓁}
+int_length-returns known =
+    let a = known.at.ensures.value in
+    elim known.if-at.branch [
+    | inl way ↦ way.value-is ∙ sym (int_zero _ _ (was_some _ _ _ a way.if-at.is))
+    | inr way ↦ way.value-is ∙ way.digits.ensures.value ∙ sym (int_digits _ (was_none _ _ _ a way.if-at.is))
+    ]
+
+pub frac_length-returns {𝓁} : frac_length-returns-goal {𝓁}
+frac_length-returns known =
+    let a = known.at.ensures.value in
+    elim known.if-at.branch [
+    | inl way ↦
+        let k = way.digits-k.result in
+        let fs = frac_some _ _ k (was_some _ _ _ a way.if-at.is) (sym way.digits-k.ensures.value) in
+        let v : way.if-k-eq0.value ≡ cond (eqb k 0) 0 (suc k) = elim way.if-k-eq0.branch [
+        | inl w ↦ w.value-is ∙ sym (zero_cond k 0 (suc k) w.if-k-eq0.is)
+        | inr w ↦ let one : k + 1 ≡ suc k = omega in w.value-is ∙ one ∙ sym (nonzero_cond k 0 (suc k) w.if-k-eq0.is)
+        ] in
+        way.value-is ∙ v ∙ sym fs
+    | inr way ↦ way.value-is ∙ sym (frac_none _ (was_none _ _ _ a way.if-at.is))
+    ]
+
+pub sign_length-returns {𝓁} : sign_length-returns-goal {𝓁}
+sign_length-returns known =
+    let a = known.at.ensures.value in
+    elim known.after-if-at.branch [
+    | inl way ↦ way.value-is ∙ elim way.after-if-at-2.branch [
+        | inl w ↦ sym (sign_plus _ _ (was_some _ _ _ a w.if-at.is))
+        | inr w ↦ sym (sign_minus _ _ (was_none _ _ _ a w.if-at.is)
+            (was_some _ _ _ w.at-else-at.ensures.value w.if-at-else-at.is))
+        ]
+    | inr way ↦ way.value-is ∙ sym (sign_none _ (was_none _ _ _ a way.if-at.is)
+        (was_none _ _ _ way.at-else-at.ensures.value way.if-at-else-at.is))
+    ]
+
+pub exp_length-returns {𝓁} : exp_length-returns-goal {𝓁}
+exp_length-returns known =
+    let t = known.args.text.now in
+    let p = known.args.pos in
+    let a = known.at.ensures.value in
+    elim known.after-if-at.branch [
+    | inl way ↦
+        let q = way.rest.result in
+        let to_rest : drop (p + 1) t ≡ drop q t = ap (λ x. drop x t) (sym way.rest.is) in
+        let head : exp_length (drop p t) ≡ exp_body (drop q t) = elim way.after-if-at-2.branch [
+        | inl w ↦ exp_lower _ _ (was_some _ _ _ a w.if-at.is ∙ ap some to_rest)
+        | inr w ↦ exp_upper _ _ (was_none _ _ _ a w.if-at.is)
+            (was_some _ _ _ w.at-else-at.ensures.value w.if-at-else-at.is ∙ ap some to_rest)
+        ] in
+        let sl = way.sign_length-s.result in
+        let d = way.digits-d.result in
+        let body = exp_body_is t q sl d (sym way.sign_length-s.ensures.value) (sym way.digits-d.ensures.value) in
+        let v : way.if-d-eq0.value ≡ cond (eqb d 0) 0 (suc (sl + d)) = elim way.if-d-eq0.branch [
+        | inl w ↦ w.value-is ∙ sym (zero_cond d 0 (suc (sl + d)) w.if-d-eq0.is)
+        | inr w ↦ let one : 1 + sl + d ≡ suc (sl + d) = omega in
+            w.value-is ∙ one ∙ sym (nonzero_cond d 0 (suc (sl + d)) w.if-d-eq0.is)
+        ] in
+        way.value-is ∙ v ∙ sym body ∙ sym head
+    | inr way ↦ way.value-is ∙ sym (exp_none _ (was_none _ _ _ a way.if-at.is)
+        (was_none _ _ _ way.at-else-at.ensures.value way.if-at-else-at.is))
+    ]
+
+pub number-returns-then-i-eq0 {𝓁} : number-returns-then-i-eq0-goal {𝓁}
+number-returns-then-i-eq0 known =
+    let t = known.args.text.now in
+    let p = known.args.pos in
+    let a = known.at.ensures.value in
+    let m = known.if-at.minus in
+    let hm : Option-elim (after [ 45 ] (drop p t)) 0 (λ r. 1) ≡ m = elim known.if-at.branch [
+    | inl way ↦ minus_yes _ _ (was_some _ _ _ a way.if-at.is) ∙ sym way.minus-is
+    | inr way ↦ minus_no _ (was_none _ _ _ a way.if-at.is) ∙ sym way.minus-is
+    ] in
+    number_no_int t p m known.p1.result hm known.p1.is (sym known.int_length-i.ensures.value ∙ known.if-i-eq0.is)
+
+pub number-returns {𝓁} : number-returns-goal {𝓁}
+number-returns known =
+    let t = known.args.text.now in
+    let p = known.args.pos in
+    let a = known.at.ensures.value in
+    let m = known.if-at.minus in
+    let hm : Option-elim (after [ 45 ] (drop p t)) 0 (λ r. 1) ≡ m = elim known.if-at.branch [
+    | inl way ↦ minus_yes _ _ (was_some _ _ _ a way.if-at.is) ∙ sym way.minus-is
+    | inr way ↦ minus_no _ (was_none _ _ _ a way.if-at.is) ∙ sym way.minus-is
+    ] in
+    let i = known.int_length-i.result in
+    let f = known.frac_length-f.result in
+    let e = known.exp_length-e.result in
+    let p₃ = known.p3.result in
+    let parts = number_parts t p m known.p1.result i known.p2.result f p₃ e hm known.p1.is
+      (sym known.int_length-i.ensures.value) known.p2.is (sym known.frac_length-f.ensures.value) known.p3.is
+      (sym known.exp_length-e.ensures.value) in
+    let nz = nonzero_cond i none (some (take (m + i + f + e) (drop p t), drop (p₃ + e) t)) known.if-i-eq0.is in
+    let n : m + i + f + e ≡ known.end.result - p =
+      omega only (known.p1.is, known.p2.is, known.p3.is, known.end.is) in
+    let last : p₃ + e ≡ known.end.result = sym known.end.is in
+    let same : some (take (m + i + f + e) (drop p t), drop (p₃ + e) t) ≡ some (known.copy.result, drop known.end.result t) =
+      rw (n, last, ← known.copy.ensures.value) refl in
+    (parts ∙ nz ∙ same, omega only (known.exp_length-e.ensures.fits, known.end.is))

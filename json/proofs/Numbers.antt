@@ -1,0 +1,120 @@
+-- The Spec's number, a part at a time.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use eqb
+from native.List use drop, take, drop-drop
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, Option-elim, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from vespr.Json use
+    after, drop_n, exp_length, frac_length, int_length, is_digit, number_at, sign_length, take_n
+from vespr.Tokenizer use run
+
+pub drop_n_eq : (n : ℕ) (s : List ℕ) → drop_n n s ≡ drop n s
+unfolding drop_n
+drop_n_eq zero s = refl
+drop_n_eq (suc n) [] = refl
+drop_n_eq (suc n) (c ∷ cs) = drop_n_eq n cs
+
+pub take_n_eq : (n : ℕ) (s : List ℕ) → take_n n s ≡ take n s
+unfolding take_n
+take_n_eq zero s = refl
+take_n_eq (suc n) [] = refl
+take_n_eq (suc n) (c ∷ cs) = ap (λ r. c ∷ r) (take_n_eq n cs)
+
+pub drop_n_drop : (k p : ℕ) (t : List ℕ) → drop_n k (drop p t) ≡ drop (p + k) t
+drop_n_drop k p t = drop_n_eq k (drop p t) ∙ drop-drop k p t
+
+-- What a test at a position gave.
+pub was_some : {A : Type 0} (o : Option A) (b : Bool) (x : A) → o ≡ cond b (some x) none → b ≡ true → o ≡ some x
+was_some o b x e h = rw h at e
+
+pub was_none : {A : Type 0} (o : Option A) (b : Bool) (x : A) → o ≡ cond b (some x) none → b ≡ false → o ≡ none
+was_none o b x e h = rw h at e
+
+pub int_zero : (s r : List ℕ) → after [ 48 ] s ≡ some r → int_length s ≡ 1
+unfolding std.Option.Option-elim
+int_zero s r h = rw h refl
+
+pub int_digits : (s : List ℕ) → after [ 48 ] s ≡ none → int_length s ≡ run is_digit s
+unfolding std.Option.Option-elim
+int_digits s h = rw h refl
+
+pub frac_none : (s : List ℕ) → after [ 46 ] s ≡ none → frac_length s ≡ 0
+unfolding std.Option.Option-elim
+frac_none s h = rw h refl
+
+pub frac_some : (s r : List ℕ) (k : ℕ) → after [ 46 ] s ≡ some r → run is_digit r ≡ k
+    → frac_length s ≡ cond (eqb k 0) 0 (suc k)
+unfolding std.Option.Option-elim
+frac_some s r k h d = rw (h, d) refl
+
+pub sign_plus : (s r : List ℕ) → after [ 43 ] s ≡ some r → sign_length s ≡ 1
+unfolding std.Option.Option-elim
+sign_plus s r h = rw h refl
+
+pub sign_minus : (s r : List ℕ) → after [ 43 ] s ≡ none → after [ 45 ] s ≡ some r → sign_length s ≡ 1
+unfolding std.Option.Option-elim
+sign_minus s r h m = rw (h, m) refl
+
+pub sign_none : (s : List ℕ) → after [ 43 ] s ≡ none → after [ 45 ] s ≡ none → sign_length s ≡ 0
+unfolding std.Option.Option-elim
+sign_none s h m = rw (h, m) refl
+
+-- An exponent after its e or E: a sign, then digits.
+abbrev pub exp_body : List ℕ → ℕ
+exp_body rest =
+    cond (eqb (run is_digit (drop_n (sign_length rest) rest)) 0) 0
+      (suc (sign_length rest + run is_digit (drop_n (sign_length rest) rest)))
+
+pub exp_lower : (s r : List ℕ) → after [ 101 ] s ≡ some r → exp_length s ≡ exp_body r
+unfolding std.Option.Option-elim
+exp_lower s r h = rw h refl
+
+pub exp_upper : (s r : List ℕ) → after [ 101 ] s ≡ none → after [ 69 ] s ≡ some r → exp_length s ≡ exp_body r
+unfolding std.Option.Option-elim
+exp_upper s r h u = rw (h, u) refl
+
+pub exp_none : (s : List ℕ) → after [ 101 ] s ≡ none → after [ 69 ] s ≡ none → exp_length s ≡ 0
+unfolding std.Option.Option-elim
+exp_none s h u = rw (h, u) refl
+
+pub exp_body_is : (t : List ℕ) (q sl d : ℕ) → sign_length (drop q t) ≡ sl
+    → run is_digit (drop (q + sl) t) ≡ d → exp_body (drop q t) ≡ cond (eqb d 0) 0 (suc (sl + d))
+exp_body_is t q sl d hs hd = rw (hs, drop_n_drop sl q t, hd) refl
+
+-- The whole number, from its parts.
+pub number_parts : (t : List ℕ) (p m p₁ i p₂ f p₃ e : ℕ)
+    → Option-elim (after [ 45 ] (drop p t)) 0 (λ r. 1) ≡ m
+    → p₁ ≡ p + m → int_length (drop p₁ t) ≡ i
+    → p₂ ≡ p₁ + i → frac_length (drop p₂ t) ≡ f
+    → p₃ ≡ p₂ + f → exp_length (drop p₃ t) ≡ e
+    → number_at (drop p t) ≡ cond (eqb i 0) none (some (take (m + i + f + e) (drop p t), drop (p₃ + e) t))
+number_parts t p m p₁ i p₂ f p₃ e hm h₁ hi h₂ hf h₃ he =
+    let n₁ = drop_n_drop m p t ∙ ap (λ q. drop q t) (sym h₁) in
+    let n₂ = drop_n_drop i p₁ t ∙ ap (λ q. drop q t) (sym h₂) in
+    let n₃ = drop_n_drop f p₂ t ∙ ap (λ q. drop q t) (sym h₃) in
+    let whole : p + (m + i + f + e) ≡ p₃ + e = omega only (h₁, h₂, h₃) in
+    let n₄ = drop_n_drop (m + i + f + e) p t ∙ ap (λ q. drop q t) whole in
+    rw (hm, n₁, hi, n₂, hf, n₃, he, take_n_eq, n₄) refl
+
+pub zero_cond : {A : Type 0} (k : ℕ) (a b : A) → k ≡ 0 → cond (eqb k 0) a b ≡ a
+zero_cond k a b h = rw h refl
+
+pub nonzero_cond : {A : Type 0} (k : ℕ) (a b : A) → ¬ (k ≡ 0) → cond (eqb k 0) a b ≡ b
+nonzero_cond k a b h = grind_qf
+
+pub minus_yes : (s r : List ℕ) → after [ 45 ] s ≡ some r → ◌≡◌ {A = ℕ} (Option-elim (after [ 45 ] s) 0 (λ x. 1)) 1
+unfolding std.Option.Option-elim
+minus_yes s r h = rw h refl
+
+pub minus_no : (s : List ℕ) → after [ 45 ] s ≡ none → ◌≡◌ {A = ℕ} (Option-elim (after [ 45 ] s) 0 (λ x. 1)) 0
+unfolding std.Option.Option-elim
+minus_no s h = rw h refl
+
+pub number_no_int : (t : List ℕ) (p m p₁ : ℕ)
+    → Option-elim (after [ 45 ] (drop p t)) 0 (λ r. 1) ≡ m
+    → p₁ ≡ p + m → int_length (drop p₁ t) ≡ 0 → number_at (drop p t) ≡ none
+number_no_int t p m p₁ hm h₁ hi =
+    let n₁ = drop_n_drop m p t ∙ ap (λ q. drop q t) (sym h₁) in
+    rw (hm, n₁, hi) refl

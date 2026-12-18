@@ -231,3 +231,75 @@ pub fn copy(text: &[u32], start: usize, end: usize) -> Vec<u32>
     }
     out
 }
+
+/// The length of a number's integer part at pos: 0, or digits; 0 if there is none.
+#[total]
+pub fn int_length(text: &[u32], pos: usize) -> usize
+    requires { pos ≤ length text.now }
+    ensures { result ≡ spec.int_length (drop pos text.now) }
+    ensures fits { pos + result ≤ length text.now }
+{
+    if at(text, pos, 48) { 1 } else { digits(text, pos) }
+}
+
+/// The length of a fraction at pos: a point and digits, or nothing.
+#[total]
+pub fn frac_length(text: &[u32], pos: usize) -> usize
+    requires { pos ≤ length text.now }
+    ensures { result ≡ spec.frac_length (drop pos text.now) }
+    ensures fits { pos + result ≤ length text.now }
+{
+    if at(text, pos, 46) {
+        let k = digits(text, pos + 1);
+        if k == 0 { 0 } else { k + 1 }
+    } else {
+        0
+    }
+}
+
+/// The length of a sign at pos: 1 for + or -, else 0.
+#[total]
+pub fn sign_length(text: &[u32], pos: usize) -> usize
+    requires { pos ≤ length text.now }
+    ensures { result ≡ spec.sign_length (drop pos text.now) }
+    ensures fits { pos + result ≤ length text.now }
+{
+    if at(text, pos, 43) || at(text, pos, 45) { 1 } else { 0 }
+}
+
+/// The length of an exponent at pos: e or E, a sign and digits, or nothing.
+#[total]
+pub fn exp_length(text: &[u32], pos: usize) -> usize
+    requires { pos ≤ length text.now }
+    ensures { result ≡ spec.exp_length (drop pos text.now) }
+    ensures fits { pos + result ≤ length text.now }
+{
+    if at(text, pos, 101) || at(text, pos, 69) {
+        let rest = pos + 1;
+        let s = sign_length(text, rest);
+        let d = digits(text, rest + s);
+        if d == 0 { 0 } else { 1 + s + d }
+    } else {
+        0
+    }
+}
+
+/// The number at pos, as the text it is written with, and the position after it.
+#[total]
+pub fn number(text: &[u32], pos: usize) -> Option<(Vec<u32>, usize)>
+    requires { pos ≤ length text.now }
+    ensures { specs.Parsed text.now (spec.number_at (drop pos text.now)) result }
+{
+    let minus = if at(text, pos, 45) { 1 } else { 0 };
+    let p1 = pos + minus;
+    let i = int_length(text, p1);
+    if i == 0 {
+        return None;
+    }
+    let p2 = p1 + i;
+    let f = frac_length(text, p2);
+    let p3 = p2 + f;
+    let e = exp_length(text, p3);
+    let end = p3 + e;
+    Some((copy(text, pos, end), end))
+}
