@@ -84,10 +84,15 @@ DotFits a ao sa b bo sb n =
     AllFinite a × AllFinite b × (dot_size a ao sa b bo sb n ≤ limit) × (n < 4194304)
       × ((i : ℕ) → i < n → (ao + i * sa < length a) × (bo + i * sb < length b))
 
+-- The tolerance of a sum of k terms with one tiny to spare, which a scaling by a power of two
+-- may use for its underflow.
+abbrev pub tol1 : ℕ → ℝ → ℝ
+tol1 k s = whole 2 *ℝ whole (k + 2) *ℝ unit *ℝ s +ℝ whole (k + 1) *ℝ tiny
+
 -- r is finite and within the tolerance of a sum of n terms of the exact dot product.
 abbrev pub NearDot : (a : List Float) (ao sa : ℕ) (b : List Float) (bo sb n : ℕ) (r : Float) → Type 0
 NearDot a ao sa b bo sb n r =
-    IsFinite r × Near (sum_tol n (dot_size a ao sa b bo sb n)) (real r) (dot_upto a ao sa b bo sb n)
+    IsFinite r × Near (tol1 n (dot_size a ao sa b bo sb n)) (real r) (dot_upto a ao sa b bo sb n)
 
 -- ---- Sums of two vectors, and the first best entry
 

@@ -4,7 +4,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
 from native.List use length
 from Rattle.kernels.crate.given use dense-given, dense_one-given, dot-given, add-given, first_best-given
-from Rattle.kernels.specs use BestUpto, IsFinite, NearAddUpto, NearDenseUpto, dot_size, dot_upto, real, size_upto, tol, value_upto
+from Rattle.kernels.specs use tol1, BestUpto, IsFinite, NearAddUpto, NearDenseUpto, dot_size, dot_upto, real, size_upto, tol, value_upto
 from std.Path use ◌≡◌
 from Rattle.lemmas.specs.Prelude use ℝ_field, ◌-◌ as ◌-ℝ◌, ◌≤±◌
 
@@ -33,7 +33,7 @@ dot = record {
   loop-i = λ now.
     (now.i ≤ now.n) × IsFinite now.acc
       × (real now.acc -ℝ dot_upto now.a.now now.ao now.sa now.b.now now.bo now.sb now.i
-          ≤± tol now.i (dot_size now.a.now now.ao now.sa now.b.now now.bo now.sb now.i));
+          ≤± tol1 now.i (dot_size now.a.now now.ao now.sa now.b.now now.bo now.sb now.i));
   loop-i-measure = λ now. now.n - now.i;
 }
 

@@ -2,7 +2,7 @@
 
 from Prim.Native.Nat use ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
 from Rattle.kernels.specs use
-    AllFinite, DenseFits, DotFits, IsFinite, NearDenseOne, NearDenseUpto, NearDot, at, dot_size, dot_upto, limit, mat, real, size_upto, tol, value_upto, vec,
+    AllFinite, DenseFits, DotFits, IsFinite, tol1, NearDenseOne, NearDenseUpto, NearDot, at, dot_size, dot_upto, limit, mat, real, size_upto, tol, value_upto, vec,
     zero as float_zero
 from Rattle.lemmas.specs.Floats use Rounds, huge, mul_add_rounds, rounding_error
 from Rattle.lemmas.specs.Prelude use
@@ -35,6 +35,29 @@ zero_real = refl
 mod _ where
   unfolding follows
 
+  -- accumulate, with the tiny part of the tolerance counted apart: E ≤ D tinies so far.
+  pub accumulate1 : (D W E F u t s z a p r P S : ℝ)
+      → (𝟘 ≤ u) × (𝟘 ≤ t) × (𝟘 ≤ s) × (𝟘 ≤ D) × (whole 2 * D * u ≤ 𝟙) × (u ≤ 𝟙) × (W ≡ D + 𝟙)
+      → (𝟘 ≤ E) × (E ≤ D) × (F ≡ E + 𝟙)
+      → (P ≡ p + z) × (S ≡ s + abs z)
+      → a - p ≤± whole 2 * D * u * s + E * t
+      → r - (z + a) ≤± u * (s + abs z + (whole 2 * D * u * s + E * t) + t / 8)
+      → r - P ≤± whole 2 * W * u * S + F * t
+  accumulate1 D W E F u t s z a p r P S (pu, pt, ps, pD, small, below, next) (pE, ED, nextE) (newP, newS) before step =
+      let size = ≤±-abs z in
+      let pz : 𝟘 ≤ abs z = linear (size.0 & size.1) (reify atom) in
+      let ut : 𝟘 ≤ u * t = linear (pu ✕ pt) (reify atom) in
+      let facts =
+        before.0 & before.1 & step.0 & step.1 & size.0 & size.1
+          & pu & pt & ps & pD & pz & small & below & pE & ED
+          & small ✕ (pu ✕ ps) & small ✕ pt & below ✕ pt & (pD ✕ pu) ✕ pz & pu ✕ pz & ED ✕ ut
+          & pE ✕ ut in
+      subst (λ V. r - P ≤± whole 2 * V * u * S + F * t) (sym next)
+        (subst (λ G. r - P ≤± whole 2 * (D + 𝟙) * u * S + G * t) (sym nextE)
+          (subst (λ Q. r - Q ≤± whole 2 * (D + 𝟙) * u * S + (E + 𝟙) * t) (sym newP)
+            (subst (λ Q. r - (p + z) ≤± whole 2 * (D + 𝟙) * u * Q + (E + 𝟙) * t) (sym newS)
+              (linear facts (reify atom), linear facts (reify atom)))))
+
   -- One fused multiply-add: the running value p, within the tolerance of i terms of size s,
   -- takes the term x·w and stays within the tolerance of i + 1 terms of size S = s + |x·w|.
   pub fma_step : (i : ℕ) (x w acc r : Float) (p s S : ℝ)
@@ -43,34 +66,39 @@ mod _ where
       → p ≤± s
       → S ≡ s + abs (real x * real w)
       → S ≤ limit
-      → real acc - p ≤± tol i s
+      → real acc - p ≤± tol1 i s
       → (is_nan (mul_add binary32 x w acc) ≡ false → r ≡ mul_add binary32 x w acc)
-      → IsFinite r × (real r - (p + real x * real w) ≤± tol (suc i) S)
+      → IsFinite r × (real r - (p + real x * real w) ≤± tol1 (suc i) S)
   fma_step i x w acc r p s S fx fw facc count within newS bound close result =
       let rounds = mul_add_rounds binary32 x w fx fw acc facc in
       let z : ℝ = real x * real w in
-      let T : ℝ = tol i s in
+      let T : ℝ = tol1 i s in
       let zabs = ≤±-abs z in
       let pz = abs_nonneg z in
       let (small, below, pu) = few (i +ℕ 2) omega in
       let wn = whole_mono ℝ (i +ℕ 2) 4194305 omega in
       let pD = whole_nonneg ℝ (i +ℕ 2) in
+      let pE = whole_nonneg ℝ (i +ℕ 1) in
+      let ED = whole_mono ℝ (i +ℕ 1) (i +ℕ 2) omega in
       let pt : 𝟘 ≤ tiny = linear tt (reify atom) in
       let ps : 𝟘 ≤ s = linear (within.0 & within.1) (reify atom) in
       let size : ℝ = s + abs z + T in
       let facts =
         close.0 & close.1 & within.0 & within.1 & zabs.0 & zabs.1 & pz & small & below & pu
-          & wn & pD & pt & ps & bound & of_≡ newS & small ✕ ps & wn ✕ pt in
+          & wn & pD & pE & ED & pt & ps & bound & of_≡ newS & small ✕ ps & wn ✕ pt & ED ✕ pt in
       let fits : (z + real acc ≤± size) × (size ≤ whole 2 * huge) =
         ((linear facts (reify atom), linear facts (reify atom)), linear facts (reify atom)) in
       let (finite, err) = rounding_error rounds size fits in
       let same : r ≡ mul_add binary32 x w acc = result (finite_not_nan _ finite) in
       let shift : suc i +ℕ 2 ≡ suc (i +ℕ 2) = omega in
       let next : whole (suc i +ℕ 2) ≡ whole (i +ℕ 2) + 𝟙 = ap whole shift ∙ whole-suc _ in
+      let shiftE : suc i +ℕ 1 ≡ suc (i +ℕ 1) = omega in
+      let nextE : whole (suc i +ℕ 1) ≡ whole (i +ℕ 1) + 𝟙 = ap whole shiftE ∙ whole-suc _ in
       let step = subst (λ q. real q - (z + real acc) ≤± unit * (size + tiny / 8)) (sym same) err in
       (subst IsFinite (sym same) finite,
-        accumulate (whole (i +ℕ 2)) (whole (suc i +ℕ 2)) unit tiny s z (real acc) p (real r) (p + z) S
-          (pu, pt, ps, pD, small, below, next) (refl, newS) close step)
+        accumulate1 (whole (i +ℕ 2)) (whole (suc i +ℕ 2)) (whole (i +ℕ 1)) (whole (suc i +ℕ 1))
+          unit tiny s z (real acc) p (real r) (p + z) S
+          (pu, pt, ps, pD, small, below, next) (pE, ED, nextE) (refl, newS) close step)
 
   -- A strided dot product so far is within the sum of the sizes of its terms.
   pub dot_within : (a : List Float) (ao sa : ℕ) (b : List Float) (bo sb k : ℕ)
@@ -86,13 +114,14 @@ mod _ where
   -- Before the loop: nothing summed.
   pub dot_start : (a : List Float) (ao sa : ℕ) (b : List Float) (bo sb n : ℕ)
       → (0 ≤ℕ n) × IsFinite float_zero
-        × (real float_zero - dot_upto a ao sa b bo sb 0 ≤± tol 0 (dot_size a ao sa b bo sb 0))
+        × (real float_zero - dot_upto a ao sa b bo sb 0 ≤± tol1 0 (dot_size a ao sa b bo sb 0))
   unfolding sum
   dot_start a ao sa b bo sb n =
       let pt : 𝟘 ≤ tiny = linear tt (reify atom) in
       let (small, below, pu) = few 2 omega in
       let zr = of_≡ zero_real in
-      (omega, tt, (linear (pt & pu & zr) (reify atom), linear (pt & pu & zr) (reify atom)))
+      let one = whole_nonneg ℝ 1 in
+      (omega, tt, (linear (pt & pu & zr & one ✕ pt) (reify atom), linear (pt & pu & zr & one ✕ pt) (reify atom)))
 
   -- One trip of the loop.
   pub dot_step : (a : List Float) (ao sa : ℕ) (b : List Float) (bo sb n i i' : ℕ) (acc va vb r : Float)
@@ -102,10 +131,10 @@ mod _ where
       → get_elem? a (ao +ℕ i *ℕ sa) ≡ some va
       → get_elem? b (bo +ℕ i *ℕ sb) ≡ some vb
       → IsFinite acc
-      → real acc - dot_upto a ao sa b bo sb i ≤± tol i (dot_size a ao sa b bo sb i)
+      → real acc - dot_upto a ao sa b bo sb i ≤± tol1 i (dot_size a ao sa b bo sb i)
       → (is_nan (mul_add binary32 va vb acc) ≡ false → r ≡ mul_add binary32 va vb acc)
       → (i' ≤ℕ n) × IsFinite r
-        × (real r - dot_upto a ao sa b bo sb i' ≤± tol i' (dot_size a ao sa b bo sb i'))
+        × (real r - dot_upto a ao sa b bo sb i' ≤± tol1 i' (dot_size a ao sa b bo sb i'))
   unfolding sum
   dot_step a ao sa b bo sb n i i' acc va vb r ii (fa, fb, bound, count, inside) lt ga gb facc close result =
       let ka : ℕ = ao +ℕ i *ℕ sa in
@@ -132,17 +161,15 @@ mod _ where
       let one : i +ℕ 1 ≡ suc i = omega in
       let next_i : i' ≡ suc i = ii ∙ one in
       subst (λ q. (q ≤ℕ n) × IsFinite r
-                    × (real r - dot_upto a ao sa b bo sb q ≤± tol q (dot_size a ao sa b bo sb q)))
+                    × (real r - dot_upto a ao sa b bo sb q ≤± tol1 q (dot_size a ao sa b bo sb q)))
         (sym next_i) (omega, step.0, step.1)
 
   -- After the loop: all n terms.
   pub dot_end : (a : List Float) (ao sa : ℕ) (b : List Float) (bo sb n i : ℕ) (acc : Float)
       → i ≤ℕ n → n ≤ℕ i
       → IsFinite acc
-      → real acc - dot_upto a ao sa b bo sb i ≤± tol i (dot_size a ao sa b bo sb i)
+      → real acc - dot_upto a ao sa b bo sb i ≤± tol1 i (dot_size a ao sa b bo sb i)
       → NearDot a ao sa b bo sb n acc
   dot_end a ao sa b bo sb n i acc le ge facc close =
       let all : i ≡ n = omega in
-      (facc,
-        subst (λ e. real acc - dot_upto a ao sa b bo sb n ≤± e) (tol-is-sum_tol n (dot_size a ao sa b bo sb n))
-          (subst (λ q. real acc - dot_upto a ao sa b bo sb q ≤± tol q (dot_size a ao sa b bo sb q)) all close))
+      (facc, subst (λ q. real acc - dot_upto a ao sa b bo sb q ≤± tol1 q (dot_size a ao sa b bo sb q)) all close)
