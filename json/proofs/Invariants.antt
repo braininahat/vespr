@@ -1,0 +1,20 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
+from native.List use drop, length
+use Rattle.json.crate.given as given
+from Rattle.json.crate.given use skip_ws-given
+from Rattle.json.crate.proofs.Sizes use size
+from std.Path use ◌≡◌
+use vespr.Json as spec
+
+abbrev pub Json-impl-Drop-drop-size {𝓁} : given.Json-impl-Drop-drop-size-type {𝓁}
+Json-impl-Drop-drop-size = size
+
+abbrev pub skip_ws {𝓁} : skip_ws-given {𝓁, _}
+skip_ws = record {
+  loop-p = λ now. (now.pos ≤ now.p) × (now.p ≤ length now.text.now)
+      × (spec.skip_ws (drop now.p now.text.now) ≡ spec.skip_ws (drop now.pos now.text.now));
+  loop-p-measure = λ now. length now.text - now.p;
+}

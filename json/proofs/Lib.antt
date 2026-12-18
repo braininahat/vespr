@@ -1,0 +1,11 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub mod Sizes
+pub mod Text
+pub mod Drops
+pub mod Skips
+pub from Rattle.json.crate.proofs.Drops use
+    Json-impl-Drop-drop-drop-value-field-0-ends, Json-impl-Drop-drop-drop-value-field-0-ends-2
+pub from Rattle.json.crate.proofs.Skips use
+    skip_ws-returns-else-is_ws-clause-skips, skip_ws-loop-p-preserved, skip_ws-returns-clause-skips
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic

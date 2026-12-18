@@ -1,0 +1,29 @@
+-- Facts about reading a text from a position: what `drop` leaves, and the Spec's first steps.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.List use drop, get_elem?, length, drop_of_length-le
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from vespr.Json use is_ws, skip_ws
+
+-- What is left after p, when the code point at p is c.
+pub drop_at : (t : List ℕ) (p c : ℕ) → get_elem? t p ≡ some c → drop p t ≡ c ∷ drop (p + 1) t
+drop_at [] p c e = absurd (cc only e)
+drop_at (x ∷ xs) zero c e = let s : x ≡ c = cc only e in λ k. s k ∷ xs
+drop_at (x ∷ xs) (suc p) c e =
+    let next : suc p + 1 ≡ suc (p + 1) = omega in
+    rw next (drop_at xs p c e)
+
+pub drop_end : (t : List ℕ) (p : ℕ) → length t ≤ p → drop p t ≡ []
+drop_end t p h = drop_of_length-le t h
+
+pub skip_ws_more : (t : List ℕ) (p c : ℕ) → get_elem? t p ≡ some c → is_ws c ≡ true
+    → skip_ws (drop p t) ≡ skip_ws (drop (p + 1) t)
+unfolding skip_ws
+skip_ws_more t p c e w = rw (drop_at t p c e) (rw w refl)
+
+pub skip_ws_stop : (t : List ℕ) (p c : ℕ) → get_elem? t p ≡ some c → is_ws c ≡ false
+    → skip_ws (drop p t) ≡ drop p t
+unfolding skip_ws
+skip_ws_stop t p c e w = rw (drop_at t p c e) (rw w refl)

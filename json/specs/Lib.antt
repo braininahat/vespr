@@ -1,0 +1,13 @@
+-- What the JSON crate's values stand for in the Spec.
+from Prim.Native.Nat use ℕ
+from std.List use List, [], ◌∷◌
+from vespr.Json use Json, Members, Values, member_then, no_members, no_values, value_then
+
+-- An array's values, and an object's members, as the Spec lists them.
+abbrev pub values : List Json → Values
+values [] = no_values
+values (j ∷ js) = value_then j (values js)
+
+abbrev pub members : List (List ℕ × Json) → Members
+members [] = no_members
+members (m ∷ ms) = member_then m.0 m.1 (members ms)

@@ -1,0 +1,41 @@
+-- How big a JSON value is: each call that takes one apart sees a smaller part.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.json.specs use members, values
+from native.List use get_elem?
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ap, ◌≡◌
+from vespr.Json use
+    Json, Members, Values, array, boolean, member_then, no_members, no_values, null, number, object,
+    string, value_then
+
+unfoldable mutual
+  pub size : Json → ℕ
+  size null = 0
+  size (boolean b) = 0
+  size (number t) = 0
+  size (string t) = 0
+  size (array vs) = suc (values_size vs)
+  size (object ms) = suc (members_size ms)
+
+  pub values_size : Values → ℕ
+  values_size no_values = 0
+  values_size (value_then j vs) = suc (size j + values_size vs)
+
+  pub members_size : Members → ℕ
+  members_size no_members = 0
+  members_size (member_then k j ms) = suc (size j + members_size ms)
+
+pub value_smaller : (vs : List Json) (i : ℕ) (x : Json)
+    → get_elem? vs i ≡ some x → size x < values_size (values vs)
+unfolding size
+value_smaller [] i x e = absurd (cc only e)
+value_smaller (j ∷ js) zero x e = let s : j ≡ x = cc only e in let t = ap size s in omega only t
+value_smaller (j ∷ js) (suc i) x e = let h = value_smaller js i x e in omega only h
+
+pub member_smaller : (ms : List (List ℕ × Json)) (i : ℕ) (x : List ℕ × Json)
+    → get_elem? ms i ≡ some x → size x.1 < members_size (members ms)
+unfolding size
+member_smaller [] i x e = absurd (cc only e)
+member_smaller (m ∷ ms) zero x e = let s : m ≡ x = cc only e in let t = ap (λ (y : List ℕ × Json). size y.1) s in omega only t
+member_smaller (m ∷ ms) (suc i) x e = let h = member_smaller ms i x e in omega only h

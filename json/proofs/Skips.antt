@@ -1,0 +1,33 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Skips ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌<◌, ◌≤◌
+from Rattle.json.crate.needs use
+    skip_ws-returns-else-is_ws-clause-skips-goal, skip_ws-loop-p-preserved-goal,
+    skip_ws-returns-clause-skips-goal
+from vespr.Json use skip_ws
+from native.List use drop
+from Rattle.json.crate.proofs.Text use drop_end, skip_ws_more, skip_ws_stop
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+pub skip_ws-returns-else-is_ws-clause-skips {𝓁} : skip_ws-returns-else-is_ws-clause-skips-goal {𝓁}
+skip_ws-returns-else-is_ws-clause-skips known =
+    let inv = known.loop-p.invariant in
+    sym (skip_ws_stop known.args.text.now known.loop-p.p known.element-text.value known.element-text.is
+      (sym known.is_ws.ensures.value ∙ known.if-is_ws.is)) ∙ inv.2
+
+pub skip_ws-loop-p-preserved {𝓁} : skip_ws-loop-p-preserved-goal {𝓁}
+skip_ws-loop-p-preserved known =
+    let inv = known.loop-p.invariant in
+    let more = skip_ws_more known.args.text.now known.loop-p.p known.element-text.value known.element-text.is
+      (sym known.is_ws.ensures.value ∙ known.if-is_ws.is) in
+    let at = known.p.is in
+    (omega, omega, subst (λ q. skip_ws (drop q known.args.text.now) ≡ skip_ws (drop known.args.pos known.args.text.now)) (sym at) (sym more ∙ inv.2))
+
+pub skip_ws-returns-clause-skips {𝓁} : skip_ws-returns-clause-skips-goal {𝓁}
+unfolding skip_ws
+skip_ws-returns-clause-skips known =
+    let inv = known.loop-p.invariant in
+    let t = known.args.text.now in
+    let e = drop_end t known.loop-p.p (omega only (known.loop-p-test.is, known.len.ensures.value)) in
+    e ∙ sym (ap skip_ws e) ∙ inv.2

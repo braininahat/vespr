@@ -1,0 +1,28 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Drops ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌<◌, ◌≤◌
+from Rattle.json.crate.needs use
+    Json-impl-Drop-drop-drop-value-field-0-ends-goal, Json-impl-Drop-drop-drop-value-field-0-ends-2-goal
+from Rattle.json.crate.proofs.Sizes use member_smaller, size, value_smaller
+from std.Path use ap, ◌≡◌
+
+pub Json-impl-Drop-drop-drop-value-field-0-ends {𝓁} : Json-impl-Drop-drop-drop-value-field-0-ends-goal {𝓁}
+unfolding size
+Json-impl-Drop-drop-drop-value-field-0-ends known _ limit within =
+    let whole = ap size known.in-Array.is in
+    ( λ index x found.
+        (record {}, let s = value_smaller known.in-Array.field-0 index x found in omega only (s, whole, within))
+    , (λ _ _ _. record {}, (λ _ _ _ _. record {}, (λ _ _ _. record {}, (λ _ _ _ _ _. record {}, record {}))))
+    , λ _. record {}
+    )
+
+pub Json-impl-Drop-drop-drop-value-field-0-ends-2 {𝓁} : Json-impl-Drop-drop-drop-value-field-0-ends-2-goal {𝓁}
+unfolding size
+Json-impl-Drop-drop-drop-value-field-0-ends-2 known _ limit within =
+    let whole = ap size known.in-Object.is in
+    ( λ index x found. record { lower =
+        (record { lower = (λ _ _ _. record {}, (λ _ _ _. record {}, (λ _ _ _ _. record {}, (λ _ _ _. record {}, (λ _ _ _ _ _. record {}, record {})))), λ _. record {}) }, (record {}, let s = member_smaller known.in-Object.field-0 index x found in omega only (s, whole, within))) }
+    , (λ _ _ _. record {}, (λ _ _ _ _. record {}, (λ _ _ _. record {}, (λ _ _ _ _ _. record {}, record {}))))
+    , λ _. record {}
+    )

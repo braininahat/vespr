@@ -1,0 +1,55 @@
+//! JSON text (RFC 8259) and UTF-8, read as the Spec's vespr.Json and vespr.Tokenizer say.
+
+#![targets("x86_64-linux")]
+
+use core::marker::Model;
+
+ghost { use vespr.Json as spec };
+
+/// A JSON value. Numbers keep the text they were written with; strings and keys are code points.
+#[derive(Drop)]
+#[total]
+pub enum Json {
+    Null,
+    Boolean(bool),
+    Number(Vec<u32>),
+    String(Vec<u32>),
+    Array(Vec<Json>),
+    Object(Vec<(Vec<u32>, Json)>),
+}
+
+impl Model for Json {
+    ghost Value = { spec.Json };
+    ghost Null = { spec.null };
+    ghost Boolean = { λ b. spec.boolean b };
+    ghost Number = { λ t. spec.number t };
+    ghost String = { λ t. spec.string t };
+    ghost Array = { λ vs. spec.array (specs.values vs) };
+    ghost Object = { λ ms. spec.object (specs.members ms) };
+}
+
+/// Space, tab, line feed or carriage return.
+#[total]
+pub fn is_ws(c: u32) -> bool
+    ensures { result ≡ spec.is_ws c }
+{
+    c == 32 || c == 9 || c == 10 || c == 13
+}
+
+/// Skips whitespace.
+#[total]
+pub fn skip_ws(text: &[u32], pos: usize) -> usize
+    requires { pos ≤ length text.now }
+    ensures { pos ≤ result × result ≤ length text.now }
+    ensures skips { drop result text.now ≡ spec.skip_ws (drop pos text.now) }
+{
+    let mut p = pos;
+    while p < text.len() {
+        if is_ws(text[p]) {
+            p += 1;
+        } else {
+            return p;
+        }
+    }
+    p
+}
