@@ -19,6 +19,7 @@ pub mod Numbering
 pub mod ValueGoals
 pub mod ArrayGoals
 pub mod ObjectGoals
+pub mod ParseGoals
 pub from Rattle.json.crate.proofs.Drops use
     Json-impl-Drop-drop-drop-value-field-0-ends, Json-impl-Drop-drop-drop-value-field-0-ends-2
 pub from Rattle.json.crate.proofs.Skips use
@@ -54,4 +55,5 @@ pub from Rattle.json.crate.proofs.ObjectGoals use
     object-returns-then-fuel-eq0, object-returns-then-at, object-loop-g-init, object-returns-then-not-at,
     object-returns-else-chars, object-returns-then-not-at-2, object-returns-else-value,
     object-returns-then-at-2, object-returns-then-not-at-3, object-loop-g-preserved, object-returns
+pub from Rattle.json.crate.proofs.ParseGoals use parse-returns-else-value, parse-returns
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic

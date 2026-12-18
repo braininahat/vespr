@@ -7,9 +7,11 @@ from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 from vespr.Json use
     Json, Members, Values, after, array, boolean, chars, elements, elements_open, member_then, members,
-    members_open, no_members, no_values, null, number, number_at, object, skip_ws, string, then, value,
+    members_open, no_members, no_values, null, number, number_at, object, parse, skip_ws, string, then, value,
     value_then
-from std.Bool use false, true
+from std.Bool use cond, false, true
+from native.Bool use eqb
+from Prim.Native.Nat use ◌*◌
 
 pub parsed_same : {A : Type 0} (t : List ℕ) (x y : Option (A × List ℕ)) (r : Option (A × ℕ))
     → x ≡ y → Parsed t y r → Parsed t x r
@@ -158,3 +160,14 @@ pub members_bad : (g : ℕ) (s r r₁ r₂ r₃ key : List ℕ) (x : Json) → a
     → after [ 125 ] r₃ ≡ none → after [ 44 ] r₃ ≡ none → members (suc g) s ≡ none
 unfolding members std.Option.Option-elim
 members_bad g s r r₁ r₂ r₃ key x h k c v e m = rw (h, k, c, v, e, m) refl
+
+-- A whole text
+
+pub parse_none : (s : List ℕ) → value (3 * suc (length s)) s ≡ none → parse s ≡ none
+unfolding std.Option.Option-elim
+parse_none s h = rw h refl
+
+pub parse_some : (s r : List ℕ) (j : Json) → value (3 * suc (length s)) s ≡ some (j, r)
+    → parse s ≡ cond (eqb (length r) 0) (some j) none
+unfolding std.Option.Option-elim after
+parse_some s r j h = rw h refl
