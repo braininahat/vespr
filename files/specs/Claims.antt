@@ -1,0 +1,210 @@
+-- The claims. What a program that reads some whole files and its whole standard input, and then writes to standard
+-- output, claims of its system calls. Calls for memory and threads aren't among them.
+--
+-- `Safe` is for `main`'s `always io`, and `Exits` for its `ensures io`. The rest is what they are made of,
+-- and what this crate's functions say of their own calls.
+
+from Prim.Native.Nat use ℕ, ◌<◌
+pub from Rattle.std.specs.System.Fs.Clauses use IsOpen, IsPath
+pub from Rattle.std.specs.System.Io use Exchange, bytes_in, bytes_out, is_transfer
+from RattleGenerated.Prelude use None, Option, Some
+from RattleGuarantees.Calls use is_named
+from RattleIntegers.Integer use negsuc, pos
+from RattleLanguage.Options use all
+from native.Bool use eqb, ltb
+from native.List use length
+from std.Bool use Bool, false, true, ◌&&◌, ◌||◌
+from std.List use List, Mem, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+-- ---- One call
+
+-- A `close` of this descriptor.
+abbrev pub is_close : (descriptor : ℕ) → Exchange → Bool
+is_close descriptor call =
+    is_named "close" call.request.name
+    && elim call.request.arguments as (λ _. Bool) [ [ own ] ↦ eqb own descriptor | _ ↦ false ]
+
+-- It gave a count of at least 1.
+abbrev pub gave_some : Exchange → Bool
+gave_some call = elim call.result [ pos count ↦ ltb 0 count | negsuc _ ↦ false ]
+
+-- It gave no error.
+abbrev pub succeeded : Exchange → Bool
+succeeded call = elim call.result [ pos _ ↦ true | negsuc _ ↦ false ]
+
+-- `IsPath`, as a test.
+abbrev pub is_path : List ℕ → Bool
+is_path text = all (ltb 0) text && ltb (length text) 4096
+
+-- Some call failed.
+abbrev pub Failed : List Exchange → Type 0
+Failed calls = (call : Exchange) × Mem call calls × (code : ℕ) × (call.result ≡ negsuc code)
+
+-- ---- (a) Safety: what it may do at any time
+
+-- An `openat` of one of these paths, from the working directory, to read. A path has no zero byte; the call
+-- is given it with one at the end.
+abbrev pub OpensOneOf : (paths : List (List ℕ)) → Exchange → Type 0
+OpensOneOf paths call = (path : List ℕ) × Mem path paths × IsOpen (path ++ [ 0 ]) call
+
+-- An earlier call opened one of the paths and gave this descriptor.
+abbrev pub Opened : (paths : List (List ℕ)) (before : List Exchange) (descriptor : ℕ) → Type 0
+Opened paths before descriptor =
+    (call : Exchange) × Mem call before × OpensOneOf paths call × (call.result ≡ pos descriptor)
+
+-- The call that may follow these: it opens one of the paths to read, reads standard input or a descriptor
+-- that such an open gave, writes standard output or standard error, or closes such a descriptor.
+pub data IsAllowed (paths : List (List ℕ)) (before : List Exchange) (call : Exchange) : Type 0 where
+  opens : OpensOneOf paths call → IsAllowed paths before call
+  reads_input : is_transfer "read" 0 call ≡ true → IsAllowed paths before call
+  reads_file : (descriptor : ℕ)
+      → Opened paths before descriptor
+      → is_transfer "read" descriptor call ≡ true
+      → IsAllowed paths before call
+  writes : (is_transfer "write" 1 call || is_transfer "write" 2 call) ≡ true → IsAllowed paths before call
+  closes : (descriptor : ℕ)
+      → Opened paths before descriptor
+      → is_close descriptor call ≡ true
+      → IsAllowed paths before call
+
+-- Each call was allowed, given the ones before it.
+pub data Safe (paths : List (List ℕ)) : List Exchange → Type 0 where
+  nothing_yet : Safe paths []
+  one_more : (before after : List Exchange) (call : Exchange)
+      → Safe paths before
+      → IsAllowed paths before call
+      → before ++ [ call ] ≡ after
+      → Safe paths after
+
+-- ---- Parts of a run
+
+-- These reads of the descriptor got these bytes, in their order. Each got some, but the last, which got
+-- none, so it found the end.
+pub record ReadsWhole (descriptor : ℕ) (calls : List Exchange) (bytes : List ℕ) : Type 0 where
+  pub earlier : List Exchange
+  pub last : Exchange
+  pub ends : earlier ++ [ last ] ≡ calls
+  pub only_reads : all (is_transfer "read" descriptor) calls ≡ true
+  pub each_got_some : all gave_some earlier ≡ true
+  pub found_end : last.result ≡ pos 0
+  pub got : bytes_in descriptor calls ≡ bytes
+
+-- It opened the path to read, read all of that file, and closed it. The close may have failed.
+pub record ReadsFile (path : List ℕ) (calls : List Exchange) (bytes : List ℕ) : Type 0 where
+  pub opening : Exchange
+  pub descriptor : ℕ
+  pub reads : List Exchange
+  pub closing : Exchange
+  pub shape : opening ∷ (reads ++ [ closing ]) ≡ calls
+  pub opens : IsOpen (path ++ [ 0 ]) opening
+  pub gave : opening.result ≡ pos descriptor
+  pub read : ReadsWhole descriptor reads bytes
+  pub closes : is_close descriptor closing ≡ true
+
+-- These writes to the descriptor wrote these bytes, in their order, and none failed.
+pub record Wrote (descriptor : ℕ) (calls : List Exchange) (bytes : List ℕ) : Type 0 where
+  pub only_writes : all (is_transfer "write" descriptor) calls ≡ true
+  pub none_failed : all succeeded calls ≡ true
+  pub wrote : bytes_out descriptor calls ≡ bytes
+
+-- It read each file whole, in order, and got these contents.
+abbrev pub ReadsFiles : (paths : List (List ℕ)) (calls : List Exchange) (contents : List (List ℕ)) → Type 0
+ReadsFiles [] calls [] = [] ≡ calls
+ReadsFiles (path ∷ paths) calls (bytes ∷ contents) =
+    (first rest : List Exchange) × (first ++ rest ≡ calls) × ReadsFile path first bytes
+    × ReadsFiles paths rest contents
+ReadsFiles _ _ _ = ⊥
+
+-- It read the files whole, and then standard input whole.
+pub record ReadAll (paths : List (List ℕ)) (calls : List Exchange) (contents : List (List ℕ))
+    (input : List ℕ) : Type 0 where
+  pub files : List Exchange
+  pub stdin : List Exchange
+  pub shape : files ++ stdin ≡ calls
+  pub read_files : ReadsFiles paths files contents
+  pub read_input : ReadsWhole 0 stdin input
+
+-- That, then it wrote `out` to standard output, and made no other call.
+pub record Served (paths : List (List ℕ)) (calls : List Exchange) (contents : List (List ℕ))
+    (input out : List ℕ) : Type 0 where
+  pub reading : List Exchange
+  pub writing : List Exchange
+  pub shape : reading ++ writing ≡ calls
+  pub read : ReadAll paths reading contents input
+  pub wrote : Wrote 1 writing out
+
+-- A path that Linux won't take: it has a zero byte, or 4096 bytes or more.
+abbrev pub HasBadPath : (paths : List (List ℕ)) → Type 0
+HasBadPath paths = (path : List ℕ) × Mem path paths × ¬ IsPath path
+
+-- ---- (b) The exit
+
+-- Status 0: it read the files and standard input whole, then wrote `out`, and `Answers` allows that.
+-- Any other: a call failed, or the arguments were `Unusable` or named a bad path, or it first read the
+-- files and standard input whole and `Refuses` holds of what it got.
+mod _ {κ} (paths : List (List ℕ)) (Unusable : Type 0)
+    (Answers : (contents : List (List ℕ)) (input out : List ℕ) → Type κ)
+    (Refuses : (contents : List (List ℕ)) (input : List ℕ) → Type κ) where
+  abbrev pub Refused : (calls : List Exchange) → Type κ
+  Refused calls =
+      (contents : List (List ℕ)) × (input : List ℕ) × (front back : List Exchange)
+      × (front ++ back ≡ calls) × ReadAll paths front contents input × Refuses contents input
+
+  abbrev pub Exits : (status : ℕ) (calls : List Exchange) → Type κ
+  Exits status calls =
+      ((status ≡ 0)
+        × (contents : List (List ℕ)) × (input out : List ℕ)
+        × Served paths calls contents input out × Answers contents input out)
+      ⊎ ((0 < status)
+        × (Failed calls ⊎ Unusable ⊎ HasBadPath paths ⊎ Refused calls))
+
+-- ---- What each of this crate's functions does, at any time and when it returns
+
+-- Since `old`, it has only read the descriptor.
+abbrev pub Reading : (descriptor : ℕ) (old now : List Exchange) → Type 0
+Reading descriptor old now =
+    (calls : List Exchange) × (old ++ calls ≡ now) × (all (is_transfer "read" descriptor) calls ≡ true)
+
+-- Since `old`, it has only written to the descriptor.
+abbrev pub Writing : (descriptor : ℕ) (old now : List Exchange) → Type 0
+Writing descriptor old now =
+    (calls : List Exchange) × (old ++ calls ≡ now) × (all (is_transfer "write" descriptor) calls ≡ true)
+
+-- The calls so far of a visit to a file: none, or an open of the path to read, and then, if it gave a
+-- descriptor, reads and closes of that.
+abbrev pub InFile : (path : List ℕ) (calls : List Exchange) → Type 0
+InFile path calls =
+    ([] ≡ calls)
+    ⊎ ((opening : Exchange) × (rest : List Exchange) × (opening ∷ rest ≡ calls)
+      × IsOpen (path ++ [ 0 ]) opening
+      × (([] ≡ rest)
+        ⊎ ((descriptor : ℕ) × (opening.result ≡ pos descriptor)
+          × (all (λ call. is_transfer "read" descriptor call || is_close descriptor call) rest ≡ true))))
+
+abbrev pub Visiting : (path : List ℕ) (old now : List Exchange) → Type 0
+Visiting path old now = (calls : List Exchange) × (old ++ calls ≡ now) × InFile path calls
+
+-- What `read_rest` did: it read the descriptor to its end, or a read failed.
+abbrev pub ReadRest : (descriptor : ℕ) (old new : List Exchange) → Option (List ℕ) → Type 0
+ReadRest descriptor old new result =
+    (calls : List Exchange) × (old ++ calls ≡ new)
+    × (all (is_transfer "read" descriptor) calls ≡ true)
+    × elim result [ Some bytes ↦ ReadsWhole descriptor calls bytes | None ↦ Failed calls ]
+
+-- What `read_file` did: it read the file whole, or a call failed, or it made none since the path was bad.
+abbrev pub Visited : (path : List ℕ) (old new : List Exchange) → Option (List ℕ) → Type 0
+Visited path old new result =
+    (calls : List Exchange) × (old ++ calls ≡ new) × InFile path calls
+    × elim result [
+      | Some bytes ↦ ReadsFile path calls bytes
+      | None ↦ Failed calls ⊎ (([] ≡ calls) × ¬ IsPath path)
+    ]
+
+-- What `write_all` did: it wrote all the bytes, or a write failed.
+abbrev pub WroteAll : (descriptor : ℕ) (bytes : List ℕ) (old new : List Exchange) → Bool → Type 0
+WroteAll descriptor bytes old new result =
+    (calls : List Exchange) × (old ++ calls ≡ new)
+    × (all (is_transfer "write" descriptor) calls ≡ true)
+    × elim result [ true ↦ Wrote descriptor calls bytes | false ↦ Failed calls ]

@@ -1,0 +1,112 @@
+//! Reading whole files and standard input, and writing standard output or standard error, with contracts
+//! about each system call.
+//!
+//! Each function's `always io` claims only what its own calls have been since it began (`specs.Reading`,
+//! `specs.Visiting`, `specs.Writing`), so any `main` can use it. `specs.Lemmas` shows that such calls keep
+//! `specs.Safe` true, and its `ensures io` gives the part of `specs.Exits` that the calls make up.
+
+#![never_panics]
+#![targets("x86_64-linux")]
+
+use std::io;
+use std::os::linux;
+
+ghost { from Rattle.std.specs.System.Io use Own };
+
+/// The working directory, for `openat`.
+const AT_FDCWD: u32 = 0xffff_ff9c;
+
+/// `O_RDONLY | O_NOCTTY | O_CLOEXEC`
+const READING: u32 = 0x8_0100;
+
+/// Each read has at least so much room.
+const ROOM: usize = 1 << 20;
+
+/// The buffer grows by at least so much, and by at least as much as it holds, so each byte is copied a
+/// bounded number of times on average.
+const LEAST_GROWTH: usize = 1 << 24;
+
+/// Reads the descriptor to its end. `None` if a read fails.
+pub fn read_rest(descriptor: u32) -> Option<Vec<u8>>
+    always io { Own (specs.Reading descriptor io.old) io.log }
+    ensures io { specs.ReadRest descriptor io.old io.new result }
+{
+    let mut buffer = Vec::zeroed(2 * ROOM);
+    let mut filled = 0;
+    loop {
+        if buffer.len() - filled < ROOM {
+            buffer.extend_zeroed(filled.max(LEAST_GROWTH));
+            continue;
+        }
+        let Ok(count) = io::read(descriptor, &mut buffer[filled..]) else {
+            return None
+        };
+        if count == 0 {
+            buffer.truncate(filled);
+            return Some(buffer);
+        }
+        filled += count;
+    }
+}
+
+/// Reads standard input to its end.
+pub fn read_input() -> Option<Vec<u8>>
+    always io { Own (specs.Reading 0 io.old) io.log }
+    ensures io { specs.ReadRest 0 io.old io.new result }
+{
+    read_rest(0)
+}
+
+/// Whether Linux takes it as a path: no zero byte, and fewer than 4096 bytes.
+pub fn is_path(text: &[u8]) -> bool
+    ensures { result ≡ specs.is_path text.now }
+{
+    if text.len() >= 4096 {
+        return false;
+    }
+    let mut rest = text;
+    while let [first, others @ ..] = rest {
+        if *first == 0 {
+            return false;
+        }
+        rest = others;
+    }
+    true
+}
+
+/// Opens the file at `path` to read, reads it to its end, and closes it. `None` if the path is bad or a
+/// call fails, except the close.
+pub fn read_file(path: &[u8]) -> Option<Vec<u8>>
+    always io { Own (specs.Visiting path.now io.old) io.log }
+    ensures io { specs.Visited path.now io.old io.new result }
+{
+    if !is_path(path) {
+        return None;
+    }
+    let mut name = Vec::with_capacity(path.len() + 1);
+    name.extend_from_slice(path);
+    name.push(0);
+    let answer = linux::openat(AT_FDCWD, name.as_slice(), READING, 0);
+    if answer < 0 {
+        return None;
+    }
+    let descriptor = answer as u32;
+    let bytes = read_rest(descriptor);
+    unsafe { linux::close(descriptor) };
+    bytes
+}
+
+/// Writes all the bytes to the descriptor. `false` if a write fails.
+pub fn write_all(descriptor: u32, bytes: &[u8]) -> bool
+    always io { Own (specs.Writing descriptor io.old) io.log }
+    ensures io { specs.WroteAll descriptor bytes.now io.old io.new result }
+{
+    let mut rest = bytes;
+    while !rest.is_empty() {
+        let Ok(count) = io::write(descriptor, rest) else {
+            return false
+        };
+        rest = &rest[count..];
+    }
+    true
+}
