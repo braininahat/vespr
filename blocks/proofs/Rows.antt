@@ -7,7 +7,7 @@ from std.Option use some, some-injective
 from std.List use []
 from Rattle.kernels.specs use AllFinite, IsFinite, real, vec, zero
 from Rattle.blocks.specs use
-    CopiedUpto, HeadFacts, HeadsUpto, Kept, MixedUpto, OnlyRow, RowsFit, SameOutside, cache_size, qkv_bound, row
+    CopiedUpto, HeadFacts, HeadsUpto, Kept, MixedUpto, OnlyRow, RowsFit, SameOutside, cache_size, mixed_bound, qkv_bound, row
 from vespr.Faithful use Near, sum_tol
 from reals.Field.Sum use sum
 from Rattle.blocks.crate.proofs.Sizes use Fits
@@ -107,3 +107,9 @@ heads_next c l pos h scores weights scores' weights' mixed mixed' h12 (lm, ls, l
 -- An element that the code read.
 pub elem_is : (xs : List Float) (j : ℕ) (v : Float) → j <ℕ length xs → get_elem? xs j ≡ some v → get_or xs j zero ≡ v
 elem_is xs j v lt e = some-injective _ _ (sym (get_elem?-eq-get_or xs zero lt) ∙ e)
+
+-- After the twelve heads, mixed fits.
+pub mixed_fits : (c : List Float) (l pos h : ℕ) (scores weights : List (List Float)) (mixed : List Float)
+    → h ≡ 12 → HeadsUpto c l pos h scores weights mixed → Fits mixed_bound 768 mixed
+mixed_fits c l pos h scores weights mixed e (lm, ls, lw, upto, facts) =
+    (lm, λ k hk. (upto k omega).0, λ j hj. (upto j omega).1)
