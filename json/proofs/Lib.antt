@@ -4,8 +4,14 @@ pub mod Sizes
 pub mod Text
 pub mod Drops
 pub mod Skips
+pub mod Words
 pub from Rattle.json.crate.proofs.Drops use
     Json-impl-Drop-drop-drop-value-field-0-ends, Json-impl-Drop-drop-drop-value-field-0-ends-2
 pub from Rattle.json.crate.proofs.Skips use
     skip_ws-returns-else-is_ws-clause-skips, skip_ws-loop-p-preserved, skip_ws-returns-clause-skips
+pub from Rattle.json.crate.proofs.Words use
+    at-returns, lit-loop-i-init, lit-returns-then-text-word, lit-loop-i-preserved, lit-returns,
+    lit-returns-clause-inside, hex4-returns-then-len-lt4, hex4-returns-else-hex_digit,
+    hex4-returns-else-hex_digit-2, hex4-returns-else-hex_digit-3, hex4-returns-else-hex_digit-4,
+    hex4-returns
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic

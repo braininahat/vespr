@@ -1,5 +1,8 @@
 -- What the JSON crate's values stand for in the Spec.
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use ℕ, ◌≤◌
+from native.List use drop, length
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
 from std.List use List, [], ◌∷◌
 from vespr.Json use Json, Members, Values, member_then, no_members, no_values, value_then
 
@@ -11,3 +14,9 @@ values (j ∷ js) = value_then j (values js)
 abbrev pub members : List (List ℕ × Json) → Members
 members [] = no_members
 members (m ∷ ms) = member_then m.0 m.1 (members ms)
+
+-- The Spec reads a text from some position on, and gives what it read and the rest of the text.
+-- The code gives the position where that rest begins: r is s, read so.
+abbrev pub Parsed : {A : Type 0} → List ℕ → Option (A × List ℕ) → Option (A × ℕ) → Type 0
+Parsed text s none = s ≡ none
+Parsed text s (some r) = (s ≡ some (r.0, drop r.1 text)) × (r.1 ≤ length text)
