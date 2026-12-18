@@ -2,9 +2,12 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Sizes
 pub mod Text
+pub mod Parsing
+pub mod Escapes
 pub mod Drops
 pub mod Skips
 pub mod Words
+pub mod Escaping
 pub from Rattle.json.crate.proofs.Drops use
     Json-impl-Drop-drop-drop-value-field-0-ends, Json-impl-Drop-drop-drop-value-field-0-ends-2
 pub from Rattle.json.crate.proofs.Skips use
@@ -14,4 +17,10 @@ pub from Rattle.json.crate.proofs.Words use
     lit-returns-clause-inside, hex4-returns-then-len-lt4, hex4-returns-else-hex_digit,
     hex4-returns-else-hex_digit-2, hex4-returns-else-hex_digit-3, hex4-returns-else-hex_digit-4,
     hex4-returns
+pub from Rattle.json.crate.proofs.Escaping use
+    escape-returns-then-c-eq34, escape-returns-then-c-eq92, escape-returns-then-c-eq47,
+    escape-returns-then-c-eq98, escape-returns-then-c-eq102, escape-returns-then-c-eq110,
+    escape-returns-then-c-eq114, escape-returns-then-c-eq116, escape-returns-then-c-ne117,
+    escape-returns-else-hex4, escape-returns-then-hi-ge57344, escape-returns-then-hi-ge56320,
+    escape-returns-then-not-lit, escape-returns-else-hex4-2, escape-returns
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic

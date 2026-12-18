@@ -115,3 +115,59 @@ pub fn hex4(text: &[u32], pos: usize) -> Option<(u32, usize)>
     let Some(d) = hex_digit(text[pos + 3]) else { return None };
     Some((((a * 16 + b) * 16 + c) * 16 + d, pos + 4))
 }
+
+/// The code point of an escape, the backslash already read: pos is just after it.
+#[total]
+pub fn escape(text: &[u32], pos: usize) -> Option<(u32, usize)>
+    requires { pos ≤ length text.now }
+    ensures { specs.Parsed text.now (spec.escape (drop pos text.now)) result }
+{
+    if pos >= text.len() {
+        return None;
+    }
+    let c = text[pos];
+    let next = pos + 1;
+    if c == 34 {
+        return Some((34, next));
+    }
+    if c == 92 {
+        return Some((92, next));
+    }
+    if c == 47 {
+        return Some((47, next));
+    }
+    if c == 98 {
+        return Some((8, next));
+    }
+    if c == 102 {
+        return Some((12, next));
+    }
+    if c == 110 {
+        return Some((10, next));
+    }
+    if c == 114 {
+        return Some((13, next));
+    }
+    if c == 116 {
+        return Some((9, next));
+    }
+    if c != 117 {
+        return None;
+    }
+    let Some((hi, q)) = hex4(text, next) else { return None };
+    if hi < 55296 || hi >= 57344 {
+        return Some((hi, q));
+    }
+    if hi >= 56320 {
+        return None;
+    }
+    if !lit(text, q, &[92, 117]) {
+        return None;
+    }
+    let Some((lo, r)) = hex4(text, q + 2) else { return None };
+    if 56320 <= lo && lo < 57344 {
+        Some((65536 + (hi - 55296) * 1024 + (lo - 56320), r))
+    } else {
+        None
+    }
+}

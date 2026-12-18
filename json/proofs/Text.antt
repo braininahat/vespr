@@ -21,16 +21,20 @@ drop_in t p h = drop_at t p (get_or t p 0) (get_elem?-eq-get_or t 0 h)
 pub drop_end : (t : List ℕ) (p : ℕ) → length t ≤ p → drop p t ≡ []
 drop_end t p h = drop_of_length-le t h
 
+pub in_range : (t : List ℕ) (p c : ℕ) → get_elem? t p ≡ some c → p < length t
+in_range [] p c e = absurd (cc only e)
+in_range (x ∷ xs) zero c e = omega
+in_range (x ∷ xs) (suc p) c e = let h = in_range xs p c e in omega
+
 pub got : (t : List ℕ) (p c : ℕ) → get_elem? t p ≡ some c → get_or t p 0 ≡ c
 got t p c e =
     let h : p < length t = in_range t p c e in
     let both : some (get_or t p 0) ≡ some c = sym (get_elem?-eq-get_or t 0 h) ∙ e in
     cc only both
-  where
-    in_range : (t : List ℕ) (p c : ℕ) → get_elem? t p ≡ some c → p < length t
-    in_range [] p c e = absurd (cc only e)
-    in_range (x ∷ xs) zero c e = omega
-    in_range (x ∷ xs) (suc p) c e = let h = in_range xs p c e in omega
+
+-- The same, with the next position named.
+pub drop_next : (t : List ℕ) (p c n : ℕ) → get_elem? t p ≡ some c → n ≡ p + 1 → drop p t ≡ c ∷ drop n t
+drop_next t p c n e h = rw h (drop_at t p c e)
 
 pub at_index : (t : List ℕ) (p q : ℕ) → p ≡ q → drop p t ≡ drop q t
 at_index t p q e = ap (λ r. drop r t) e

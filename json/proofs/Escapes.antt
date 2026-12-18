@@ -1,0 +1,48 @@
+-- The Spec's escapes, a case at a time.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.List use drop, get_elem?, length
+from std.Logic use ◌⊎◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from vespr.Json use after, escape, hex4, then
+
+pub esc_other : (c : ℕ) (r : List ℕ) → ¬ (c ≡ 34) → ¬ (c ≡ 92) → ¬ (c ≡ 47) → ¬ (c ≡ 98)
+    → ¬ (c ≡ 102) → ¬ (c ≡ 110) → ¬ (c ≡ 114) → ¬ (c ≡ 116) → ¬ (c ≡ 117) → escape (c ∷ r) ≡ none
+esc_other c r n1 n2 n3 n4 n5 n6 n7 n8 n9 = grind_qf
+
+pub esc_u_none : (r : List ℕ) → hex4 r ≡ none → escape (117 ∷ r) ≡ none
+unfolding std.Option.Option-elim
+esc_u_none r h = rw h refl
+
+pub esc_u_single : (r s : List ℕ) (hi : ℕ) → hex4 r ≡ some (hi, s) → (hi < 55296) ⊎ (57344 ≤ hi)
+    → escape (117 ∷ r) ≡ some (hi, s)
+unfolding std.Option.Option-elim
+esc_u_single r s hi h w = rw h grind_qf
+
+pub esc_u_low_first : (r s : List ℕ) (hi : ℕ) → hex4 r ≡ some (hi, s) → 55296 ≤ hi → hi < 57344
+    → 56320 ≤ hi → escape (117 ∷ r) ≡ none
+unfolding std.Option.Option-elim
+esc_u_low_first r s hi h a b c = rw h grind_qf
+
+pub esc_u_unpaired : (r s : List ℕ) (hi : ℕ) → hex4 r ≡ some (hi, s) → 55296 ≤ hi → hi < 56320
+    → after [ 92, 117 ] s ≡ none → escape (117 ∷ r) ≡ none
+unfolding std.Option.Option-elim
+esc_u_unpaired r s hi h a b u = rw h grind_qf
+
+pub esc_u_no_low : (r s s₂ : List ℕ) (hi : ℕ) → hex4 r ≡ some (hi, s) → 55296 ≤ hi → hi < 56320
+    → after [ 92, 117 ] s ≡ some s₂ → hex4 s₂ ≡ none → escape (117 ∷ r) ≡ none
+unfolding std.Option.Option-elim
+esc_u_no_low r s s₂ hi h a b u l = rw h grind_qf
+
+pub esc_u_pair : (r s s₂ s₃ : List ℕ) (hi lo : ℕ) → hex4 r ≡ some (hi, s) → 55296 ≤ hi → hi < 56320
+    → after [ 92, 117 ] s ≡ some s₂ → hex4 s₂ ≡ some (lo, s₃) → 56320 ≤ lo → lo < 57344
+    → escape (117 ∷ r) ≡ some (65536 + (hi - 55296) * 1024 + (lo - 56320), s₃)
+unfolding std.Option.Option-elim
+esc_u_pair r s s₂ s₃ hi lo h a b u l c d = rw h grind_qf
+
+pub esc_u_bad_low : (r s s₂ s₃ : List ℕ) (hi lo : ℕ) → hex4 r ≡ some (hi, s) → 55296 ≤ hi → hi < 56320
+    → after [ 92, 117 ] s ≡ some s₂ → hex4 s₂ ≡ some (lo, s₃) → (lo < 56320) ⊎ (57344 ≤ lo)
+    → escape (117 ∷ r) ≡ none
+unfolding std.Option.Option-elim
+esc_u_bad_low r s s₂ s₃ hi lo h a b u l w = rw h grind_qf
