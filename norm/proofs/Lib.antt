@@ -8,6 +8,8 @@ pub mod Wide
 pub mod Root
 pub mod Variance
 pub mod Spread
+pub mod Entry
+pub mod Normed
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
 from Rattle.norm.crate.proofs.Assemble use assemble, upto_next
@@ -38,7 +40,10 @@ from Rattle.norm.crate.needs use
     mean_of-cast-result-goal, mean_of-not_nan_div-result-goal, mean_of-returns-goal,
     spread-loop-i-init-goal, spread-not_nan_sub-d-goal, spread-loop-i-preserved-goal,
     spread-cast-result-goal, spread-not_nan_div-result-goal, spread-not_nan_add-result-goal,
-    spread-returns-goal
+    spread-returns-goal,
+    normed-not_nan_sub-result-goal, normed-not_nan_div-result-goal, normed-not_nan_mul-result-goal,
+    normed-not_nan_add-result-goal, normed-returns-goal
+from Rattle.norm.crate.proofs.Normed use normed_elems
 from Rattle.norm.crate.proofs.Spread use spread_end, spread_step, sub_finite
 from Rattle.norm.crate.proofs.MeanOf use mean_end, mean_step, sum_start
 from Rattle.norm.crate.proofs.Basics use finite_notnan
@@ -241,3 +246,40 @@ spread-returns known =
     let fin = spread_end known.args.x.now known.args.mean known.loop-i.squares known.sqrt.result known.loop-i.i known.len-n.result
         known.requires.fits known.requires.near all lv inv.1 inv.2 in
     fin.2 known.sqrt.ensures.value
+
+-- ---- normed
+
+pub normed-not_nan_sub-result {𝓁} : normed-not_nan_sub-result-goal {𝓁}
+normed-not_nan_sub-result known =
+    let all = normed_elems known.args.x.now known.args.g.now known.args.b.now known.args.mean known.args.sigma
+        known.args.j known.element-x.value known.element-g.value known.requires.unnamed-1 known.requires.fits
+        known.requires.near known.element-x.is known.element-g.is in
+    finite_notnan _ all.0
+
+pub normed-not_nan_div-result {𝓁} : normed-not_nan_div-result-goal {𝓁}
+normed-not_nan_div-result known =
+    let all = normed_elems known.args.x.now known.args.g.now known.args.b.now known.args.mean known.args.sigma
+        known.args.j known.element-x.value known.element-g.value known.requires.unnamed-1 known.requires.fits
+        known.requires.near known.element-x.is known.element-g.is in
+    finite_notnan _ all.1
+
+pub normed-not_nan_mul-result {𝓁} : normed-not_nan_mul-result-goal {𝓁}
+normed-not_nan_mul-result known =
+    let all = normed_elems known.args.x.now known.args.g.now known.args.b.now known.args.mean known.args.sigma
+        known.args.j known.element-x.value known.element-g.value known.requires.unnamed-1 known.requires.fits
+        known.requires.near known.element-x.is known.element-g.is in
+    finite_notnan _ all.2
+
+pub normed-not_nan_add-result {𝓁} : normed-not_nan_add-result-goal {𝓁}
+normed-not_nan_add-result known =
+    let all = normed_elems known.args.x.now known.args.g.now known.args.b.now known.args.mean known.args.sigma
+        known.args.j known.element-x.value known.element-g.value known.requires.unnamed-1 known.requires.fits
+        known.requires.near known.element-x.is known.element-g.is in
+    finite_notnan _ (all.3 known.element-b.value known.element-b.is).0
+
+pub normed-returns {𝓁} : normed-returns-goal {𝓁}
+normed-returns known =
+    let all = normed_elems known.args.x.now known.args.g.now known.args.b.now known.args.mean known.args.sigma
+        known.args.j known.element-x.value known.element-g.value known.requires.unnamed-1 known.requires.fits
+        known.requires.near known.element-x.is known.element-g.is in
+    all.3 known.element-b.value known.element-b.is
