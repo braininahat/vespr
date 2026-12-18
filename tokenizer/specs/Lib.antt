@@ -39,6 +39,7 @@ Fits n o = (p : ℕ × ℕ) → o ≡ some p → suc p.1 < n
 abbrev pub spelled : Vocab → Option ℕ → Option Bytes
 spelled V o = Option-elim o none λ k. some (get_or V k ([], 0)).0
 
+-- Such a place is in the vocabulary.
 abbrev pub Fits1 : ℕ → Option ℕ → Type 0
 Fits1 n o = (k : ℕ) → o ≡ some k → k < n
 

@@ -2,8 +2,8 @@
 //! the pre-split, UTF-8 and byte-pair merging, and token ids back to bytes.
 //!
 //! The code follows the Spec's list functions closely, with linear look-ups. A symbol of a word
-//! keeps its bytes as `u32`, since the Spec's UTF-8 of a code point past U+1FFFFF has a first
-//! "byte" of 256 or more, which then matches no table entry.
+//! keeps its bytes as `u32`, since the Spec's UTF-8 of a code point from 0x400000 on has a first
+//! "byte" of 256 or more (no table entry has one, so such a piece gets no ids).
 
 #![targets("x86_64-linux")]
 
