@@ -27,6 +27,9 @@ where
 /// Row by row: y starts as the bias, then row i of w adds x[i] w[i·m + first + q] to every y[q].
 /// Each output gets the same fused multiply-adds in the same order as `dense_one`, so the same
 /// floats, but w is read in order and the sums are independent of each other.
+///
+/// Eight rows at a time while eight are left: each entry of y is read and written once for eight
+/// terms instead of once for each, then the rows left over one at a time.
 #[total]
 pub fn dense_cols<level l>(x: &[f32], w: &[f32], b: &[f32], first: usize, y: &mut [f32])
 where
@@ -46,6 +49,37 @@ where
         j += 1;
     }
     let mut i = 0;
+    while i + 8 <= n {
+        let x0 = x[i];
+        let x1 = x[i + 1];
+        let x2 = x[i + 2];
+        let x3 = x[i + 3];
+        let x4 = x[i + 4];
+        let x5 = x[i + 5];
+        let x6 = x[i + 6];
+        let x7 = x[i + 7];
+        let r0 = i * m + first;
+        let r1 = (i + 1) * m + first;
+        let r2 = (i + 2) * m + first;
+        let r3 = (i + 3) * m + first;
+        let r4 = (i + 4) * m + first;
+        let r5 = (i + 5) * m + first;
+        let r6 = (i + 6) * m + first;
+        let r7 = (i + 7) * m + first;
+        let mut k = 0;
+        while k < c {
+            let a0 = x0.mul_add(w[r0 + k], y[k]);
+            let a1 = x1.mul_add(w[r1 + k], a0);
+            let a2 = x2.mul_add(w[r2 + k], a1);
+            let a3 = x3.mul_add(w[r3 + k], a2);
+            let a4 = x4.mul_add(w[r4 + k], a3);
+            let a5 = x5.mul_add(w[r5 + k], a4);
+            let a6 = x6.mul_add(w[r6 + k], a5);
+            y[k] = x7.mul_add(w[r7 + k], a6);
+            k += 1;
+        }
+        i += 8;
+    }
     while i < n {
         let xi = x[i];
         let row = i * m + first;

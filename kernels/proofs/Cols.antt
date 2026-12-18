@@ -150,3 +150,78 @@ at_put_step xs ws bs ys part m f L at i i' r ii lt len li done near got =
     let e : f +ℕ at +ℕ i ≡ f +ℕ (at +ℕ i) = omega in
     let d : NearDenseOne xs ws bs m (f +ℕ (at +ℕ i)) r = subst (λ o. NearDenseOne xs ws bs m o r) e d0 in
     at_put xs ws bs ys m f L (at +ℕ i) (at +ℕ i') r omega lt len done d
+
+-- ---- Eight rows at a time
+
+-- A float that holds output j's bias and first i terms, within the tolerance of i terms.
+abbrev pub AccAt : (xs ws bs : List Float) (m j i : ℕ) (a : Float) → Type 0
+AccAt xs ws bs m j i a =
+    IsFinite a × (real a - value_upto xs ws bs m j i ≤± tol i (size_upto xs ws bs m j i))
+
+-- Entry k of ys, before row i's term is added, holds output f + k's first i terms.
+pub col_get : (xs ws bs : List Float) (m f c i k : ℕ) (ys : List Float) (vy : Float)
+    → k <ℕ c → length ys ≡ c
+    → get_elem? ys k ≡ some vy
+    → ((q : ℕ) → k ≤ℕ q → q <ℕ c → PartialAt xs ws bs m f q i ys)
+    → AccAt xs ws bs m (f +ℕ k) i vy
+col_get xs ws bs m f c i k ys vy lt len gy rest =
+    let lk : k <ℕ length ys = omega in
+    let ey : get_or ys k float_zero ≡ vy =
+      some-injective _ _ (sym (get_elem?-eq-get_or ys float_zero lk) ∙ gy) in
+    let here = rest k omega lt in
+    (subst IsFinite ey here.0,
+      subst (λ v. real v - value_upto xs ws bs m (f +ℕ k) i ≤± tol i (size_upto xs ws bs m (f +ℕ k) i))
+        ey here.1)
+
+-- One term: the float of row i, whose columns from f start at o, added to output f + k's sum.
+pub hop : (xs ws bs : List Float) (m f k i i' o : ℕ) (acc vx vw r : Float)
+    → i' ≡ i +ℕ 1
+    → DenseFits xs ws bs m (f +ℕ k)
+    → i <ℕ length xs
+    → get_elem? xs i ≡ some vx
+    → o ≡ i *ℕ m +ℕ f
+    → get_elem? ws (o +ℕ k) ≡ some vw
+    → AccAt xs ws bs m (f +ℕ k) i acc
+    → (is_nan (mul_add binary32 vx vw acc) ≡ false → r ≡ mul_add binary32 vx vw acc)
+    → AccAt xs ws bs m (f +ℕ k) i' r
+hop xs ws bs m f k i i' o acc vx vw r ii fits li gx ro gw a result =
+    let e : o +ℕ k ≡ i *ℕ m +ℕ (f +ℕ k) = omega in
+    let gw' : get_elem? ws (i *ℕ m +ℕ (f +ℕ k)) ≡ some vw = subst (λ p. get_elem? ws p ≡ some vw) e gw in
+    let s = dense_step xs ws bs m (f +ℕ k) i i' acc vx vw r ii fits li gx gw' a.0 a.1 result in
+    (s.1, s.2)
+
+-- Entry k becomes r, which holds output f + k's first i2 terms: the entries before it have i2
+-- terms, the ones after it still i.
+pub col_put : (xs ws bs : List Float) (m f c i i2 k k' : ℕ) (ys : List Float) (r : Float)
+    → k' ≡ k +ℕ 1 → k <ℕ c → length ys ≡ c
+    → ((q : ℕ) → q <ℕ k → PartialAt xs ws bs m f q i2 ys)
+    → ((q : ℕ) → k ≤ℕ q → q <ℕ c → PartialAt xs ws bs m f q i ys)
+    → AccAt xs ws bs m (f +ℕ k) i2 r
+    → ((q : ℕ) → q <ℕ k' → PartialAt xs ws bs m f q i2 (set ys k r))
+      × ((q : ℕ) → k' ≤ℕ q → q <ℕ c → PartialAt xs ws bs m f q i (set ys k r))
+col_put xs ws bs m f c i i2 k k' ys r kk lt len done rest acc =
+    let lk : k <ℕ length ys = omega in
+    let new = at_here xs ws bs m f k i2 ys r lk acc in
+    (λ q hq.
+        let cases : (q ≡ k) ⊎ (q <ℕ k) = omega in
+        elim cases
+          [ inl same ↦ subst (λ p. PartialAt xs ws bs m f p i2 (set ys k r)) (sym same) new
+          | inr less ↦ at_set xs ws bs m f q i2 k ys r (inl less) (done q less) ],
+      λ q h1 h2.
+        let after : k <ℕ q = omega in
+        at_set xs ws bs m f q i k ys r (inr after) (rest q omega h2))
+
+-- Column f + k of row i lies in w, which has n rows of m.
+pub w_in_range : (n m i f k o L : ℕ) → L ≡ n *ℕ m → i <ℕ n → f +ℕ k <ℕ m → o ≡ i *ℕ m +ℕ f
+    → o +ℕ k <ℕ L
+w_in_range n m i f k o L ln lt fk oe = grind
+
+-- Column f + k of row i + t lies in w, for the facts that dense_cols has: n, m and c are the
+-- lengths of x, b and y, and rows i to i + 7 exist.
+pub w_row : (i t n m c f k o L N M C : ℕ)
+    → L ≡ N *ℕ M → f +ℕ C ≤ℕ M → c ≡ C → n ≡ N → m ≡ M
+    → i +ℕ 8 ≤ℕ n → t <ℕ 8 → k <ℕ c → o ≡ (i +ℕ t) *ℕ m +ℕ f
+    → o +ℕ k <ℕ L
+w_row i t n m c f k o L N M C ln room cl nl ml top lt kt oe =
+    let oe' : o ≡ (i +ℕ t) *ℕ M +ℕ f = subst (λ q. o ≡ (i +ℕ t) *ℕ q +ℕ f) ml oe in
+    w_in_range N M (i +ℕ t) f k o L ln omega omega oe'

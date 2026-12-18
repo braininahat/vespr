@@ -35,9 +35,19 @@ dense_cols = record {
   loop-i-measure = λ now. now.n - now.i;
   loop-k = λ now.
     (now.k ≤ now.c)
-      × ((q : ℕ) → q < now.k → PartialAt now.x.now now.w.now now.b.now now.m now.first q (now.i + 1) now.y.old)
+      × ((q : ℕ) → q < now.k → PartialAt now.x.now now.w.now now.b.now now.m now.first q (now.i + 8) now.y.old)
       × ((q : ℕ) → now.k ≤ q → q < now.c → PartialAt now.x.now now.w.now now.b.now now.m now.first q now.i now.y.old);
   loop-k-measure = λ now. now.c - now.k;
+  loop-i-2 = λ now.
+    (now.i ≤ now.n) × (now.c ≡ length now.args.y.old) × (now.n ≡ length now.x.now)
+      × (now.m ≡ length now.b.now)
+      × ((q : ℕ) → q < now.c → PartialAt now.x.now now.w.now now.b.now now.m now.first q now.i now.y.old);
+  loop-i-2-measure = λ now. now.n - now.i;
+  loop-k-2 = λ now.
+    (now.k ≤ now.c)
+      × ((q : ℕ) → q < now.k → PartialAt now.x.now now.w.now now.b.now now.m now.first q (now.i + 1) now.y.old)
+      × ((q : ℕ) → now.k ≤ q → q < now.c → PartialAt now.x.now now.w.now now.b.now now.m now.first q now.i now.y.old);
+  loop-k-2-measure = λ now. now.c - now.k;
 }
 
 -- After i trips, y holds the outputs from first up to at + i: the part's first i entries are in.

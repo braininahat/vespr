@@ -24,10 +24,14 @@ from Rattle.kernels.crate.proofs.Rows use acc_done, acc_next, acc_start, rows_pu
 from Rattle.kernels.crate.needs use
     dense_one-loop-i-init-goal, dense_one-loop-i-preserved-goal, dense_one-returns-goal,
     dense_cols-loop-j-preserved-goal, dense_cols-loop-k-preserved-goal, dense_cols-returns-clause-near-goal,
+    dense_cols-loop-k-2-preserved-goal, dense_cols-in_bounds-w-2-goal, dense_cols-in_bounds-w-3-goal,
+    dense_cols-in_bounds-w-4-goal, dense_cols-in_bounds-w-5-goal, dense_cols-in_bounds-w-6-goal,
+    dense_cols-in_bounds-w-7-goal, dense_cols-in_bounds-w-8-goal,
     put_cols-loop-i-preserved-goal, dense_put-put_cols-requires-clause-done-goal, dense_put-returns-clause-near-goal
 from Rattle.kernels.specs use NearDenseAt, PartialAt
 from Rattle.kernels.crate.proofs.Dense use dense_start, dense_step, dense_end
-from Rattle.kernels.crate.proofs.Cols use at_end, at_none, at_put_step, at_zero, bias_at_step, col_step
+from Rattle.kernels.crate.proofs.Cols use
+    at_end, at_none, at_put_step, at_zero, bias_at_step, col_step, col_get, col_put, hop, w_row
 from Rattle.kernels.crate.proofs.Dot use dot_end, dot_start, dot_step, zero_bits
 from Rattle.kernels.crate.needs use
     dot-loop-i-init-goal, dot-in_bounds-a-goal, dot-in_bounds-b-goal, dot-overflow_mul-i-goal,
@@ -93,6 +97,7 @@ dense_cols-loop-j-preserved known =
       bias_at_step xs ws bs m f j known.j.result known.loop-j.y known.element-b.value jj ly fits
         known.element-b.is inv.4)
 
+-- Eight rows at a time: entry k gains the terms of rows i to i + 7, one fused multiply-add each.
 pub dense_cols-loop-k-preserved {𝓁} : dense_cols-loop-k-preserved-goal {𝓁}
 dense_cols-loop-k-preserved known =
     let iinv = known.loop-i.invariant in
@@ -116,18 +121,124 @@ dense_cols-loop-k-preserved known =
     let hb : f + k < length bs = omega in
     let fits : DenseFits xs ws bs m (f + k) =
       subst (λ q. DenseFits xs ws bs q (f + k)) (sym ml) (known.requires.fits (f + k) hb) in
-    let li : i < length xs = subst (λ q. i < q) iinv.2 known.loop-i-test.is in
+    let top : i + 8 ≤ length xs = subst (λ q. i + 8 ≤ q) iinv.2 known.loop-i-test.is in
+    let a = col_get xs ws bs m f c i k known.loop-k.y known.element-y.value lt len known.element-y.is kinv.2 in
+    let h0 = hop xs ws bs m f k i (i + 1) known.r0.result known.element-y.value known.element-x.value
+      known.element-w.value known.mul_add-a0.result refl fits omega known.element-x.is known.r0.is
+      known.element-w.is a known.mul_add-a0.ensures.number in
+    let h1 = hop xs ws bs m f k (i + 1) (i + 2) known.r1.result known.mul_add-a0.result known.element-x-2.value
+      known.element-w-2.value known.mul_add-a1.result omega fits omega known.element-x-2.is known.r1.is
+      known.element-w-2.is h0 known.mul_add-a1.ensures.number in
+    let h2 = hop xs ws bs m f k (i + 2) (i + 3) known.r2.result known.mul_add-a1.result known.element-x-3.value
+      known.element-w-3.value known.mul_add-a2.result omega fits omega known.element-x-3.is known.r2.is
+      known.element-w-3.is h1 known.mul_add-a2.ensures.number in
+    let h3 = hop xs ws bs m f k (i + 3) (i + 4) known.r3.result known.mul_add-a2.result known.element-x-4.value
+      known.element-w-4.value known.mul_add-a3.result omega fits omega known.element-x-4.is known.r3.is
+      known.element-w-4.is h2 known.mul_add-a3.ensures.number in
+    let h4 = hop xs ws bs m f k (i + 4) (i + 5) known.r4.result known.mul_add-a3.result known.element-x-5.value
+      known.element-w-5.value known.mul_add-a4.result omega fits omega known.element-x-5.is known.r4.is
+      known.element-w-5.is h3 known.mul_add-a4.ensures.number in
+    let h5 = hop xs ws bs m f k (i + 5) (i + 6) known.r5.result known.mul_add-a4.result known.element-x-6.value
+      known.element-w-6.value known.mul_add-a5.result omega fits omega known.element-x-6.is known.r5.is
+      known.element-w-6.is h4 known.mul_add-a5.ensures.number in
+    let h6 = hop xs ws bs m f k (i + 6) (i + 7) known.r6.result known.mul_add-a5.result known.element-x-7.value
+      known.element-w-7.value known.mul_add-a6.result omega fits omega known.element-x-7.is known.r6.is
+      known.element-w-7.is h5 known.mul_add-a6.ensures.number in
+    let h7 = hop xs ws bs m f k (i + 7) (i + 8) known.r7.result known.mul_add-a6.result known.element-x-8.value
+      known.element-w-8.value known.mul_add-y.result omega fits omega known.element-x-8.is known.r7.is
+      known.element-w-8.is h6 known.mul_add-y.ensures.number in
+    let both = col_put xs ws bs m f c i (i + 8) k known.k.result known.loop-k.y known.mul_add-y.result kk lt len
+      kinv.1 kinv.2 h7 in
+    (step, both.0, both.1)
+
+-- The columns of rows i + 1 to i + 7 lie in w. The default tactic proves some of these goals but
+-- not always the same ones, so each is answered here.
+pub dense_cols-in_bounds-w-2 {𝓁} : dense_cols-in_bounds-w-2-goal {𝓁}
+dense_cols-in_bounds-w-2 known =
+    w_row known.loop-i.i 1 known.len-n.result known.len-m.result known.len-c.result known.args.first
+      known.loop-k.k known.r1.result (length known.args.w.now) (length known.args.x.now) (length known.args.b.now)
+      (length known.args.y.old) known.requires.unnamed-1.0 known.requires.unnamed-1.1 known.loop-i.invariant.1
+      known.loop-i.invariant.2 known.loop-i.invariant.3 known.loop-i-test.is omega known.loop-k-test.is known.r1.is
+
+pub dense_cols-in_bounds-w-3 {𝓁} : dense_cols-in_bounds-w-3-goal {𝓁}
+dense_cols-in_bounds-w-3 known =
+    w_row known.loop-i.i 2 known.len-n.result known.len-m.result known.len-c.result known.args.first
+      known.loop-k.k known.r2.result (length known.args.w.now) (length known.args.x.now) (length known.args.b.now)
+      (length known.args.y.old) known.requires.unnamed-1.0 known.requires.unnamed-1.1 known.loop-i.invariant.1
+      known.loop-i.invariant.2 known.loop-i.invariant.3 known.loop-i-test.is omega known.loop-k-test.is known.r2.is
+
+pub dense_cols-in_bounds-w-4 {𝓁} : dense_cols-in_bounds-w-4-goal {𝓁}
+dense_cols-in_bounds-w-4 known =
+    w_row known.loop-i.i 3 known.len-n.result known.len-m.result known.len-c.result known.args.first
+      known.loop-k.k known.r3.result (length known.args.w.now) (length known.args.x.now) (length known.args.b.now)
+      (length known.args.y.old) known.requires.unnamed-1.0 known.requires.unnamed-1.1 known.loop-i.invariant.1
+      known.loop-i.invariant.2 known.loop-i.invariant.3 known.loop-i-test.is omega known.loop-k-test.is known.r3.is
+
+pub dense_cols-in_bounds-w-5 {𝓁} : dense_cols-in_bounds-w-5-goal {𝓁}
+dense_cols-in_bounds-w-5 known =
+    w_row known.loop-i.i 4 known.len-n.result known.len-m.result known.len-c.result known.args.first
+      known.loop-k.k known.r4.result (length known.args.w.now) (length known.args.x.now) (length known.args.b.now)
+      (length known.args.y.old) known.requires.unnamed-1.0 known.requires.unnamed-1.1 known.loop-i.invariant.1
+      known.loop-i.invariant.2 known.loop-i.invariant.3 known.loop-i-test.is omega known.loop-k-test.is known.r4.is
+
+pub dense_cols-in_bounds-w-6 {𝓁} : dense_cols-in_bounds-w-6-goal {𝓁}
+dense_cols-in_bounds-w-6 known =
+    w_row known.loop-i.i 5 known.len-n.result known.len-m.result known.len-c.result known.args.first
+      known.loop-k.k known.r5.result (length known.args.w.now) (length known.args.x.now) (length known.args.b.now)
+      (length known.args.y.old) known.requires.unnamed-1.0 known.requires.unnamed-1.1 known.loop-i.invariant.1
+      known.loop-i.invariant.2 known.loop-i.invariant.3 known.loop-i-test.is omega known.loop-k-test.is known.r5.is
+
+pub dense_cols-in_bounds-w-7 {𝓁} : dense_cols-in_bounds-w-7-goal {𝓁}
+dense_cols-in_bounds-w-7 known =
+    w_row known.loop-i.i 6 known.len-n.result known.len-m.result known.len-c.result known.args.first
+      known.loop-k.k known.r6.result (length known.args.w.now) (length known.args.x.now) (length known.args.b.now)
+      (length known.args.y.old) known.requires.unnamed-1.0 known.requires.unnamed-1.1 known.loop-i.invariant.1
+      known.loop-i.invariant.2 known.loop-i.invariant.3 known.loop-i-test.is omega known.loop-k-test.is known.r6.is
+
+pub dense_cols-in_bounds-w-8 {𝓁} : dense_cols-in_bounds-w-8-goal {𝓁}
+dense_cols-in_bounds-w-8 known =
+    w_row known.loop-i.i 7 known.len-n.result known.len-m.result known.len-c.result known.args.first
+      known.loop-k.k known.r7.result (length known.args.w.now) (length known.args.x.now) (length known.args.b.now)
+      (length known.args.y.old) known.requires.unnamed-1.0 known.requires.unnamed-1.1 known.loop-i.invariant.1
+      known.loop-i.invariant.2 known.loop-i.invariant.3 known.loop-i-test.is omega known.loop-k-test.is known.r7.is
+
+-- The rows left over, one at a time: entry k gains the term of row i.
+pub dense_cols-loop-k-2-preserved {𝓁} : dense_cols-loop-k-2-preserved-goal {𝓁}
+dense_cols-loop-k-2-preserved known =
+    let iinv = known.loop-i-2.invariant in
+    let kinv = known.loop-k-2.invariant in
+    let lt = known.loop-k-2-test.is in
+    let kk = known.k.is in
+    let xs = known.args.x.now in
+    let ws = known.args.w.now in
+    let bs = known.args.b.now in
+    let f = known.args.first in
+    let m = known.len-m.result in
+    let c = known.len-c.result in
+    let i = known.loop-i-2.i in
+    let k = known.loop-k-2.k in
+    let len : length known.loop-k-2.y ≡ c =
+      known.loop-k-2.y-keeps_length ∙ known.loop-i-2.y-keeps_length ∙ known.loop-i.y-keeps_length
+        ∙ known.loop-j.y-keeps_length ∙ sym iinv.1 in
+    let step : known.k.result ≤ c = omega in
+    let room = known.requires.unnamed-1.1 in
+    let ml = iinv.3 in
+    let yl = iinv.1 in
+    let hb : f + k < length bs = omega in
+    let fits : DenseFits xs ws bs m (f + k) =
+      subst (λ q. DenseFits xs ws bs q (f + k)) (sym ml) (known.requires.fits (f + k) hb) in
+    let li : i < length xs = subst (λ q. i < q) iinv.2 known.loop-i-2-test.is in
     let gw = subst (λ r. get_elem? ws (r + k) ≡ some known.element-w.value) known.row.is known.element-w.is in
-    let both = col_step xs ws bs m f c i k known.k.result known.loop-k.y known.element-x.value
-      known.element-w.value known.element-y.value known.mul_add-y.result kk lt len fits li
-      known.element-x.is gw known.element-y.is kinv.1 kinv.2 known.mul_add-y.ensures.number in
+    let both = col_step xs ws bs m f c i k known.k.result known.loop-k-2.y known.element-x.value
+      known.element-w.value known.element-y.value known.mul_add-y-2.result kk lt len fits li
+      known.element-x.is gw known.element-y.is kinv.1 kinv.2 known.mul_add-y-2.ensures.number in
     (step, both.0, both.1)
 
 pub dense_cols-returns-clause-near {𝓁} : dense_cols-returns-clause-near-goal {𝓁}
 dense_cols-returns-clause-near known =
-    let inv = known.loop-i.invariant in
+    let inv = known.loop-i-2.invariant in
     let low = inv.0 in
-    let high = known.loop-i-test.is in
+    let high = known.loop-i-2-test.is in
     let nx = inv.2 in
     let xs = known.args.x.now in
     let ws = known.args.w.now in
@@ -135,13 +246,13 @@ dense_cols-returns-clause-near known =
     let f = known.args.first in
     let L = length known.args.y.old in
     let M = length bs in
-    let all : known.loop-i.i ≡ length xs = omega in
-    let done : (q : ℕ) → q < L → PartialAt xs ws bs M f q known.loop-i.i known.loop-i.y =
-      subst (λ C. (q : ℕ) → q < C → PartialAt xs ws bs M f q known.loop-i.i known.loop-i.y) inv.1
-        (subst (λ N. (q : ℕ) → q < known.len-c.result → PartialAt xs ws bs N f q known.loop-i.i known.loop-i.y)
+    let all : known.loop-i-2.i ≡ length xs = omega in
+    let done : (q : ℕ) → q < L → PartialAt xs ws bs M f q known.loop-i-2.i known.loop-i-2.y =
+      subst (λ C. (q : ℕ) → q < C → PartialAt xs ws bs M f q known.loop-i-2.i known.loop-i-2.y) inv.1
+        (subst (λ N. (q : ℕ) → q < known.len-c.result → PartialAt xs ws bs N f q known.loop-i-2.i known.loop-i-2.y)
           inv.3 inv.4) in
     subst (λ Y. NearDenseAt xs ws bs M f L Y) (sym known.end-y)
-      (at_end xs ws bs M f L known.loop-i.i known.loop-i.y all done)
+      (at_end xs ws bs M f L known.loop-i-2.i known.loop-i-2.y all done)
 
 -- ---- put_cols
 

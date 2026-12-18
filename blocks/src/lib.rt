@@ -12,8 +12,10 @@ use norm::layer_norm;
 use softmax::softmax;
 use std::thread;
 
-/// Threads that compute a large dense layer: one for each performance core.
-const THREADS: usize = 7;
+/// Threads that compute a large dense layer: six of the seven performance cores. Each fork costs
+/// a thread's start on the way to the last share, and six threads already read the weights about
+/// as fast as memory gives them, so a seventh cost more than it saved.
+const THREADS: usize = 6;
 
 /// Outputs first to first + count − 1 of a dense layer, on this thread.
 #[total]
