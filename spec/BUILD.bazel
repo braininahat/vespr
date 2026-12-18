@@ -1,0 +1,7 @@
+load("@rattle//bazel:antt.bzl", "antt_library")
+
+# The Spec. Building it checks every module; spec_test passes if that does.
+antt_library(
+    name = "spec",
+    deps = ["@rattle//antt:reals"],
+)

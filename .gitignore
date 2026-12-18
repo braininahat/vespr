@@ -1,5 +1,7 @@
-weights/
-.venv/
-__pycache__/
-/bench/out/
+/bazel-*
 bazel-*
+/bench/out/
+__pycache__/
+user.bazelrc
+.venv/
+weights/

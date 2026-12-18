@@ -1,9 +1,9 @@
 {
   "name": "vespr",
   "mounts": {
-    "std": "../../rattle/antt/lib",
-    "native": "../../rattle/antt/lib/native",
-    "reals": "../../rattle/antt/lib/reals"
+    "std": "../antt/lib",
+    "native": "../antt/lib/native",
+    "reals": "../antt/lib/reals"
   },
   "native-extensions": ["nat"]
 }

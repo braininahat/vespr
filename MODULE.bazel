@@ -1,0 +1,12 @@
+"""Vespr: GPT-2 small, written in Rattle and proved against the Spec in spec/.
+
+Rattle is not in a registry yet, so it is checked out next to this repository
+(../rattle, from https://github.com/anthropics/rattle) and its compiler built there."""
+
+module(name = "vespr")
+
+bazel_dep(name = "rattle")
+local_path_override(
+    module_name = "rattle",
+    path = "../rattle/rattle",
+)
