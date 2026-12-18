@@ -1,0 +1,71 @@
+-- What the tables crate's results mean, and the words that its contracts use.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, ltb
+from native.List use drop, length, take
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.Path use ◌≡◌
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, Option-elim, none, some
+from vespr.Json use then
+from vespr.Tokenizer use Bytes, IsText, Merges
+from vespr.Tokenizer use Tables as SpecTables
+from vespr.Files use TablesOf, byte_char, halves, lines, token_bytes
+from Rattle.tokenizer.types use Tables
+from Rattle.tokenizer.specs use tables
+
+-- The tables that `load` gives are those that the two files hold; and when it gives none, the
+-- files hold no tables.
+abbrev pub Loaded : Bytes → Bytes → Option Tables → Type 0
+Loaded v m (some t) = TablesOf v m (tables t)
+Loaded v m none = (T : SpecTables) → TablesOf v m T → ⊥
+
+-- What a file reads as by f: some text that the bytes are, and what f reads in it; or f reads
+-- nothing in any text that the bytes are.
+abbrev pub Read : {A : Type 0} → (List ℕ → Option A) → List ℕ → Option A → Type 0
+Read f bytes (some x) = (t : List ℕ) × IsText bytes t × (f t ≡ some x)
+Read f bytes none = (t : List ℕ) → IsText bytes t → f t ≡ none
+
+-- The byte that a character may stand for, which the code then checks.
+abbrev pub cand : ℕ → Option ℕ
+cand c = cond (ltb c 256) (some c) (cond (ltb c 289) (some (c - 256)) (cond (ltb c 323) (some (c - 162)) (cond (eqb c 323) (some 173) none)))
+
+abbrev pub checked : ℕ → Option ℕ
+checked c = Option-elim (cand c) none λ b. cond (eqb (byte_char b) c) (some b) none
+
+-- Lines: the first line p in front of the lines that follow.
+abbrev pub prepend : List ℕ → List (List ℕ) → List (List ℕ)
+prepend p [] = [ p ]
+prepend p (l ∷ ls) = (p ++ l) ∷ ls
+
+-- The lines after a first line of length k.
+abbrev pub after_line : List ℕ → ℕ → List (List ℕ)
+after_line s k = cond (ltb k (length s)) (lines (drop (k + 1) s)) []
+
+abbrev pub FirstLine : List ℕ → ℕ → Type 0
+FirstLine s k = lines s ≡ take k s ∷ after_line s k
+
+abbrev pub no_space : List ℕ → Bool
+no_space [] = true
+no_space (d ∷ ds) = cond (eqb d 32) false (no_space ds)
+
+abbrev pub len0 : List ℕ → ℕ
+len0 [] = 0
+len0 (x ∷ xs) = suc (len0 xs)
+
+-- One line of merges.txt, in front of the merges R of the lines after it.
+abbrev pub ml_step : List ℕ → Option Merges → Option Merges
+ml_step [] R = R
+ml_step (c ∷ cs) R =
+    then (halves (c ∷ cs)) λ h.
+    then (token_bytes h.0) λ a. then (token_bytes h.1) λ b.
+    cond (ltb 0 (len0 a) && ltb 0 (len0 b)) (then R λ rest. some ((a, b) ∷ rest)) none
+
+-- What the code reads in a line: nothing (none), no pair (some none), or a pair.
+abbrev pub LineGives : List ℕ → Option (Option (Bytes × Bytes)) → Type 0
+LineGives l none = (R : Option Merges) → ml_step l R ≡ none
+LineGives l (some none) = (R : Option Merges) → ml_step l R ≡ R
+LineGives l (some (some p)) = (R : Option Merges) → ml_step l R ≡ then R λ rest. some (p ∷ rest)
+
+-- The pair that a line splits into, after the text p before it.
+abbrev pub pre : List ℕ → Option (List ℕ × List ℕ) → Option (List ℕ × List ℕ)
+pre p o = then o λ h. some (p ++ h.0, h.1)

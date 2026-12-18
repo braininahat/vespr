@@ -1,0 +1,229 @@
+//! GPT-2's vocab.json and merges.txt, read into the tokenizer's tables as the Spec's
+//! `vespr.Files` reads them: `load` gives the tables that the two files hold, or none if they hold
+//! none.
+//!
+//! Each pass is linear in a file's size: the vocabulary is the object's members in order, and
+//! merges.txt is read one line at a time.
+
+#![targets("x86_64-linux")]
+
+use json::Json;
+use tokenizer::Tables;
+
+ghost {
+    from vespr.Files use
+        byte_char as spec_byte_char, char_byte as spec_char_byte, merges_of, printable as spec_printable,
+        token_bytes as spec_token_bytes, vocab_entries as spec_vocab_entries, vocab_of
+};
+ghost { from Rattle.json.specs use members };
+
+// ---- Characters and bytes
+
+/// Whether byte b stands for itself in GPT-2's text.
+#[total]
+fn printable(b: u32) -> bool
+    ensures { result ≡ spec_printable b }
+{
+    (33 <= b && b <= 126) || (161 <= b && b <= 172) || (174 <= b && b <= 255)
+}
+
+/// The character that stands for byte b.
+#[total]
+fn byte_char(b: u32) -> u32
+    requires { b < 256 }
+    ensures { result ≡ spec_byte_char b }
+{
+    if printable(b) {
+        b
+    } else if b < 33 {
+        256 + b
+    } else if b < 161 {
+        256 + b - 94
+    } else {
+        323
+    }
+}
+
+/// The byte that character c stands for, if any: the one byte that might, checked.
+#[total]
+fn char_byte(c: u32) -> Option<u8>
+    ensures { result ≡ spec_char_byte c }
+{
+    let b: u32 = if c < 256 {
+        c
+    } else if c < 289 {
+        c - 256
+    } else if c < 323 {
+        c - 162
+    } else if c == 323 {
+        173
+    } else {
+        return None;
+    };
+    if byte_char(b) == c { Some(b as u8) } else { None }
+}
+
+/// The bytes that a token's text stands for, a character for each byte.
+#[total]
+fn token_bytes(text: &[u32]) -> Option<Vec<u8>>
+    ensures { result ≡ spec_token_bytes text.now }
+{
+    let mut out: Vec<u8> = Vec::new();
+    let mut i = 0;
+    while i < text.len() {
+        match char_byte(text[i]) {
+            None => {
+                return None;
+            }
+            Some(b) => {
+                out.push(b);
+            }
+        }
+        i += 1;
+    }
+    Some(out)
+}
+
+// ---- vocab.json
+
+/// The vocabulary that an object's members give: each key's bytes, with its id below 2³².
+#[total]
+fn vocab_entries(ms: &[(Vec<u32>, Json)]) -> Option<Vec<(Vec<u8>, u32)>>
+    ensures { result ≡ spec_vocab_entries (members ms.now) }
+{
+    let mut out: Vec<(Vec<u8>, u32)> = Vec::new();
+    let mut i = 0;
+    while i < ms.len() {
+        let m = &ms[i];
+        let Some(b) = token_bytes(m.0.as_slice()) else { return None };
+        let Some(id) = json::as_nat_below(&m.1, 4294967296) else { return None };
+        out.push((b, id as u32));
+        i += 1;
+    }
+    Some(out)
+}
+
+/// The vocabulary that vocab.json holds.
+#[total]
+fn read_vocab(file: &[u8]) -> Option<Vec<(Vec<u8>, u32)>>
+    ensures { specs.Read vocab_of file.now result }
+{
+    let Some(text) = json::utf8(file) else { return None };
+    let Some(j) = json::parse(text.as_slice()) else { return None };
+    let Some(ms) = json::as_object(&j) else { return None };
+    vocab_entries(ms)
+}
+
+// ---- merges.txt
+
+/// Whether a text has no space.
+#[total]
+fn no_space(s: &[u32]) -> bool
+    ensures { result ≡ specs.no_space s.now }
+{
+    let mut i = 0;
+    while i < s.len() {
+        if s[i] == 32 {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// The length of the first line: up to the first line feed, or the whole text.
+#[total]
+fn line_length(s: &[u32]) -> usize
+    ensures fits { result ≤ length s.now }
+    ensures value { specs.FirstLine s.now result }
+{
+    let mut i = 0;
+    while i < s.len() && s[i] != 10 {
+        i += 1;
+    }
+    i
+}
+
+/// One line of merges.txt: the pair it gives, nothing if it is empty, or none if it is no pair.
+#[total]
+fn merge_line(line: &[u32]) -> Option<Option<(Vec<u8>, Vec<u8>)>>
+    ensures { specs.LineGives line.now result }
+{
+    let n = line.len();
+    if n == 0 {
+        return Some(None);
+    }
+    let mut i = 0;
+    while i < n && line[i] != 32 {
+        i += 1;
+    }
+    if i == n {
+        return None;
+    }
+    if !no_space(&line[i + 1..]) {
+        return None;
+    }
+    let Some(a) = token_bytes(&line[..i]) else { return None };
+    let Some(b) = token_bytes(&line[i + 1..]) else { return None };
+    if a.len() == 0 || b.len() == 0 {
+        return None;
+    }
+    Some(Some((a, b)))
+}
+
+/// The merges that merges.txt's text gives, in order.
+#[total]
+fn merges(text: &[u32]) -> Option<Vec<(Vec<u8>, Vec<u8>)>>
+    ensures { result ≡ merges_of text.now }
+{
+    let n = text.len();
+    let mut pos = 0;
+    if n > 0 && text[0] == 35 {
+        let k = line_length(text);
+        if k == n {
+            return Some(Vec::new());
+        }
+        pos = k + 1;
+    }
+    let mut out: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+    while pos <= n {
+        let rest = &text[pos..];
+        let k = line_length(rest);
+        match merge_line(&rest[..k]) {
+            None => {
+                return None;
+            }
+            Some(None) => {}
+            Some(Some(p)) => {
+                out.push(p);
+            }
+        }
+        if k == rest.len() {
+            return Some(out);
+        }
+        pos = pos + k + 1;
+    }
+    None
+}
+
+/// The merges that merges.txt holds.
+#[total]
+fn read_merges(file: &[u8]) -> Option<Vec<(Vec<u8>, Vec<u8>)>>
+    ensures { specs.Read merges_of file.now result }
+{
+    let Some(text) = json::utf8(file) else { return None };
+    merges(text.as_slice())
+}
+
+// ---- Both files
+
+/// The tokenizer's tables from vocab.json and merges.txt: the tables that the two files hold, or
+/// none if they hold none.
+#[total]
+pub fn load(vocab_file: &[u8], merges_file: &[u8]) -> Option<Tables>
+    ensures { specs.Loaded vocab_file.now merges_file.now result }
+{
+    let Some(vocab) = read_vocab(vocab_file) else { return None };
+    let Some(merges) = read_merges(merges_file) else { return None };
+    Some(Tables::new(vocab, merges))
+}

@@ -1,0 +1,19 @@
+load("@rattle//bazel:proofs.bzl", "rattle_logic")
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_logic(
+    name = "logic",
+    libraries = {"//spec": "vespr"},
+)
+
+# vocab.json and merges.txt, read into the tokenizer's tables as the Spec's vespr.Files reads them.
+rattle_library(
+    name = "tables",
+    logic = ":logic",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//json",
+        "//tokenizer",
+        "@rattle//library/std",
+    ],
+)
