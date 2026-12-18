@@ -1,0 +1,36 @@
+from RattleGenerated.Prelude use ThisTarget, inl, inr
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub mod Sums
+pub mod Top
+
+from Rattle.softmax.crate.needs use softmax-loop-k-init-goal, softmax-loop-k-preserved-goal
+from Rattle.softmax.crate.proofs.Top use top_keep, top_start, top_up
+from Rattle.softmax.specs use TopUpto
+from native.List use length
+from std.Path use subst, sym, ◌∙◌, ◌≡◌
+from Prim.Native.Nat use ◌<◌, ◌≤◌
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub softmax-loop-k-init {𝓁} : softmax-loop-k-init-goal {𝓁}
+softmax-loop-k-init known =
+    let fits = known.requires.fits in
+    let pos = fits.1 in
+    (omega, omega, top_start known.args.s.now known.element-s.value fits known.element-s.is)
+
+pub softmax-loop-k-preserved {𝓁} : softmax-loop-k-preserved-goal {𝓁}
+softmax-loop-k-preserved known =
+    let inv = known.loop-k.invariant in
+    let one = inv.0 in
+    let lt = subst (λ L. known.loop-k.k < L) known.len-n.ensures.value known.loop-k-test.is in
+    let kk = known.k.is in
+    let ss = known.args.s.now in
+    (omega, omega,
+      elim known.if-s-top.branch
+        [ inl way ↦
+            subst (λ t. TopUpto ss known.k.result t) (sym way.top-is)
+              (top_up ss known.loop-k.k known.k.result known.loop-k.top known.element-s-2.value kk
+                known.requires.fits known.element-s-2.is inv.2 way.if-s-top.is)
+        | inr way ↦
+            subst (λ t. TopUpto ss known.k.result t) (sym way.top-is)
+              (top_keep ss known.loop-k.k known.k.result known.loop-k.top known.element-s-2.value kk
+                known.requires.fits known.element-s-2.is inv.2 way.if-s-top.is) ])

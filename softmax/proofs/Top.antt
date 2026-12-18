@@ -1,0 +1,63 @@
+-- The first loop: top is the largest score so far, and one of them.
+
+from Prim.Native.Nat use ◌+◌ as ◌+ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
+from Rattle.softmax.specs use SoftmaxFits, TopUpto
+from Rattle.kernels.specs use IsFinite, real, vec, zero
+from Rattle.lemmas.specs.Prelude use
+    Float, inl, inr, lt, ℕ, ℝ, ℝ_field, ≤_of_not-≤, ≤_refl, ≤_trans, subst, sym, ◌∙◌, ◌≡◌, ◌≤◌,
+    ◌⊎◌, false, true
+from Rattle.lemmas.specs.Floats use lt_false, lt_true
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, length
+from std.List use List
+from std.Option use some, some-injective
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+
+-- What an element access gives.
+pub element : (xs : List Float) (i : ℕ) (v : Float)
+    → get_elem? xs i ≡ some v → (i <ℕ length xs) × (get_or xs i zero ≡ v)
+element xs i v h =
+    let lt = at_bound xs i h in (lt, some-injective _ _ (sym (get_elem?-eq-get_or xs zero lt) ∙ h))
+
+pub top_start : (ss : List Float) (v : Float) → SoftmaxFits ss → get_elem? ss 0 ≡ some v
+    → TopUpto ss 1 v
+top_start ss v fits h =
+    let (lt, eq) = element ss 0 v h in
+    (subst IsFinite eq (fits.0 0 lt), (0, omega, eq),
+      λ j hj.
+        let z : j ≡ 0 = omega in
+        subst (λ c. vec ss c ≤ real v) (sym z)
+          (subst (λ w. real w ≤ real v) (sym eq) (≤_refl (real v))))
+
+-- A larger score becomes the top.
+pub top_up : (ss : List Float) (k k' : ℕ) (top v : Float) → k' ≡ k +ℕ 1
+    → SoftmaxFits ss → get_elem? ss k ≡ some v → TopUpto ss k top → lt top v ≡ true
+    → TopUpto ss k' v
+top_up ss k k' top v kk fits h (ftop, _, below) larger =
+    let (lt, eq) = element ss k v h in
+    let fv : IsFinite v = subst IsFinite eq (fits.0 k lt) in
+    let order : real top ≤ real v = ≤_of_not-≤ _ _ (lt_true top v ftop fv larger) in
+    (fv, (k, omega, eq),
+      λ j hj.
+        let cases : (j <ℕ k) ⊎ (j ≡ k) = omega in
+        elim cases
+          [ inl less ↦ ≤_trans _ _ _ (below j less) order
+          | inr same ↦
+              subst (λ c. vec ss c ≤ real v) (sym same)
+                (subst (λ w. real w ≤ real v) (sym eq) (≤_refl (real v))) ])
+
+-- A score that isn't larger leaves the top.
+pub top_keep : (ss : List Float) (k k' : ℕ) (top v : Float) → k' ≡ k +ℕ 1
+    → SoftmaxFits ss → get_elem? ss k ≡ some v → TopUpto ss k top → lt top v ≡ false
+    → TopUpto ss k' top
+top_keep ss k k' top v kk fits h (ftop, (m, mk, mtop), below) smaller =
+    let (lt, eq) = element ss k v h in
+    let fv : IsFinite v = subst IsFinite eq (fits.0 k lt) in
+    let order : real v ≤ real top = lt_false top v ftop fv smaller in
+    (ftop, (m, omega, mtop),
+      λ j hj.
+        let cases : (j <ℕ k) ⊎ (j ≡ k) = omega in
+        elim cases
+          [ inl less ↦ below j less
+          | inr same ↦
+              subst (λ c. vec ss c ≤ real top) (sym same)
+                (subst (λ w. real w ≤ real top) (sym eq) order) ])
