@@ -1,0 +1,191 @@
+-- The answers for vocab.json: characters to bytes, the members to the vocabulary, and reading it.
+from RattleGenerated.Prelude use ThisTarget
+mod VocabGoals ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use inl, inr
+from Rattle.tables.crate.needs use
+    char_byte-returns-else-candidate-goal, char_byte-returns-goal,
+    token_bytes-loop-i-init-goal, token_bytes-returns-in-None-goal, token_bytes-loop-i-preserved-goal,
+    token_bytes-returns-goal,
+    vocab_entries-loop-i-init-goal, vocab_entries-returns-else-token_bytes-goal,
+    vocab_entries-returns-else-as_nat_below-goal, vocab_entries-cast-id-goal,
+    vocab_entries-loop-i-preserved-goal, vocab_entries-returns-goal,
+    read_vocab-returns-else-parse-goal, read_vocab-returns-else-as_object-goal, read_vocab-returns-goal,
+    read_merges-returns-goal
+from native.List use drop, length
+from std.List use List, map
+from std.Option use Option, Option-elim, none, some
+from std.Path use ◌≡◌, refl, ap, sym, ◌∙◌, subst
+from vespr.Json use parse, then
+from vespr.Tokenizer use IsText, all_some
+from vespr.Files use byte_char, char_byte, merges_of, token_bytes, vocab_entries, vocab_of
+from Rattle.json.specs use members, object_of
+from Rattle.tables.specs use after, cand
+from Rattle.tables.crate.proofs.Chars use cand_hit, cand_miss, cand_none
+from Rattle.tables.crate.proofs.Lists use
+    after-nil, all-end, all-hit, all-miss, below-lt, ve-end, ve-hit, ve-id, ve-key
+from Rattle.tables.crate.proofs.Reads use decoded-some, read-ok, vocab-noparse, vocab-parse
+
+-- ---- char_byte
+
+pub char_byte-returns-else-candidate {𝓁} : char_byte-returns-else-candidate-goal {𝓁}
+char_byte-returns-else-candidate known =
+    let e : cand known.args.c ≡ none = sym known.candidate-b.ensures.value ∙ known.in-None.is in
+    sym (cand_none known.args.c e)
+
+pub char_byte-returns {𝓁} : char_byte-returns-goal {𝓁}
+char_byte-returns known =
+    let c = known.args.c in
+    let b = known.in-Some.field-0 in
+    let cb : cand c ≡ some b = sym known.candidate-b.ensures.value ∙ known.in-Some.is in
+    let bc : known.byte_char.result ≡ byte_char b = known.byte_char.ensures.value in
+    elim known.if-byte_char-c.branch [
+    | inl way ↦ way.value-is ∙ sym (cand_hit c b cb (sym bc ∙ way.if-byte_char-c.is))
+    | inr way ↦ way.value-is ∙ sym (cand_miss c b cb (λ z. way.if-byte_char-c.is (bc ∙ z)))
+    ]
+
+-- ---- token_bytes
+
+pub token_bytes-loop-i-init {𝓁} : token_bytes-loop-i-init-goal {𝓁}
+token_bytes-loop-i-init known =
+    let X = all_some (map char_byte known.args.text.now) in
+    (omega, sym (ap (λ o. after o X) known.new-out.ensures.value ∙ after-nil X))
+
+pub token_bytes-returns-in-None {𝓁} : token_bytes-returns-in-None-goal {𝓁}
+token_bytes-returns-in-None known =
+    let x = known.element-text.value in
+    let n : char_byte x ≡ none = sym known.char_byte.ensures.value ∙ known.in-None.is in
+    sym (known.loop-i.invariant.1 ∙ all-miss char_byte known.args.text.now known.loop-i.i x known.loop-i.out
+      known.element-text.is n)
+
+pub token_bytes-loop-i-preserved {𝓁} : token_bytes-loop-i-preserved-goal {𝓁}
+token_bytes-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let w = known.args.text.now in
+    let i = known.loop-i.i in
+    let x = known.element-text.value in
+    let y = known.in-Some.field-0 in
+    let s : char_byte x ≡ some y = sym known.char_byte.ensures.value ∙ known.in-Some.is in
+    let G = all_some (map char_byte (drop (i + 1) w)) in
+    let step : token_bytes w ≡ after known.borrow-push.new G =
+      inv.1 ∙ all-hit char_byte w i x y known.loop-i.out known.element-text.is s
+        ∙ ap (λ o. after o G) (sym known.push.ensures.value) in
+    let t = known.loop-i-test.is in
+    let l = known.len.ensures.value in
+    let si = known.i.is in
+    (omega,
+      subst (λ k. token_bytes w ≡ after known.borrow-push.new (all_some (map char_byte (drop k w)))) (sym si) step)
+
+pub token_bytes-returns {𝓁} : token_bytes-returns-goal {𝓁}
+token_bytes-returns known =
+    let inv = known.loop-i.invariant in
+    let t = known.loop-i-test.is in
+    let l = known.len.ensures.value in
+    let h : length known.args.text.now ≤ known.loop-i.i = omega in
+    sym (inv.1 ∙ all-end char_byte known.args.text.now known.loop-i.i known.loop-i.out h)
+
+-- ---- vocab_entries
+
+pub vocab_entries-loop-i-init {𝓁} : vocab_entries-loop-i-init-goal {𝓁}
+vocab_entries-loop-i-init known =
+    let X = vocab_entries (members known.args.ms.now) in
+    (omega, sym (ap (λ o. after o X) known.new-out.ensures.value ∙ after-nil X))
+
+pub vocab_entries-returns-else-token_bytes {𝓁} : vocab_entries-returns-else-token_bytes-goal {𝓁}
+vocab_entries-returns-else-token_bytes known =
+    let m = known.element-ms.value in
+    let n : token_bytes m.0 ≡ none =
+      subst (λ z. token_bytes z ≡ none) known.as_slice.ensures.value (sym known.token_bytes-b.ensures.value ∙ known.in-None.is) in
+    sym (known.loop-i.invariant.1 ∙ ve-key known.args.ms.now known.loop-i.i m known.loop-i.out known.element-ms.is n)
+
+pub vocab_entries-returns-else-as_nat_below {𝓁} : vocab_entries-returns-else-as_nat_below-goal {𝓁}
+vocab_entries-returns-else-as_nat_below known =
+    let m = known.element-ms.value in
+    let b = known.in-Some.field-0 in
+    let tb : token_bytes m.0 ≡ some b =
+      subst (λ z. token_bytes z ≡ some b) known.as_slice.ensures.value (sym known.token_bytes-b.ensures.value ∙ known.in-Some.is) in
+    let n = sym known.as_nat_below-id.ensures.value ∙ known.in-None-as_nat_below.is in
+    sym (known.loop-i.invariant.1 ∙ ve-id known.args.ms.now known.loop-i.i m known.loop-i.out b known.element-ms.is tb n)
+
+pub vocab_entries-cast-id {𝓁} : vocab_entries-cast-id-goal {𝓁}
+vocab_entries-cast-id known =
+    let n = sym known.as_nat_below-id.ensures.value ∙ known.in-Some-as_nat_below.is in
+    below-lt _ known.in-Some-as_nat_below.field-0 n
+
+pub vocab_entries-loop-i-preserved {𝓁} : vocab_entries-loop-i-preserved-goal {𝓁}
+vocab_entries-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let ms = known.args.ms.now in
+    let i = known.loop-i.i in
+    let m = known.element-ms.value in
+    let b = known.in-Some.field-0 in
+    let id = known.in-Some-as_nat_below.field-0 in
+    let tb : token_bytes m.0 ≡ some b =
+      subst (λ z. token_bytes z ≡ some b) known.as_slice.ensures.value (sym known.token_bytes-b.ensures.value ∙ known.in-Some.is) in
+    let n = sym known.as_nat_below-id.ensures.value ∙ known.in-Some-as_nat_below.is in
+    let G = vocab_entries (members (drop (i + 1) ms)) in
+    let step : vocab_entries (members ms) ≡ after known.borrow-push.new G =
+      inv.1 ∙ ve-hit ms i m known.loop-i.out b id known.element-ms.is tb n
+        ∙ ap (λ o. after o G) (sym known.push.ensures.value) in
+    let t = known.loop-i-test.is in
+    let l = known.len.ensures.value in
+    let si = known.i.is in
+    (omega,
+      subst (λ k. vocab_entries (members ms) ≡ after known.borrow-push.new (vocab_entries (members (drop k ms)))) (sym si) step)
+
+pub vocab_entries-returns {𝓁} : vocab_entries-returns-goal {𝓁}
+vocab_entries-returns known =
+    let inv = known.loop-i.invariant in
+    let t = known.loop-i-test.is in
+    let l = known.len.ensures.value in
+    let h : length known.args.ms.now ≤ known.loop-i.i = omega in
+    sym (inv.1 ∙ ve-end known.args.ms.now known.loop-i.i known.loop-i.out h)
+
+-- ---- Reading the files
+
+pub read_vocab-returns-else-parse {𝓁} : read_vocab-returns-else-parse-goal {𝓁}
+read_vocab-returns-else-parse known =
+    let t = known.as_slice.result.now in
+    let it0 = decoded-some known.args.file.now known.utf8-text.result known.in-Some.field-0
+      known.utf8-text.ensures.value known.in-Some.is in
+    let it : IsText known.args.file.now t = subst (λ z. IsText known.args.file.now z) (sym known.as_slice.ensures.value) it0 in
+    let pn : parse t ≡ none = sym known.parse-j.ensures.value ∙ known.in-None-parse.is in
+    read-ok vocab_of known.args.file.now t it none (sym (vocab-noparse t pn))
+
+pub read_vocab-returns-else-as_object {𝓁} : read_vocab-returns-else-as_object-goal {𝓁}
+unfolding Option-elim
+read_vocab-returns-else-as_object known =
+    let t = known.as_slice.result.now in
+    let it0 = decoded-some known.args.file.now known.utf8-text.result known.in-Some.field-0
+      known.utf8-text.ensures.value known.in-Some.is in
+    let it : IsText known.args.file.now t = subst (λ z. IsText known.args.file.now z) (sym known.as_slice.ensures.value) it0 in
+    let j = known.in-Some-parse.field-0 in
+    let pj : parse t ≡ some j = sym known.parse-j.ensures.value ∙ known.in-Some-parse.is in
+    let e = known.as_object-ms.ensures.value in
+    let on : none ≡ object_of j = rw (known.in-None-as_object.is) at e in
+    let v : vocab_of t ≡ none = vocab-parse t j pj ∙ rw (sym on) refl in
+    read-ok vocab_of known.args.file.now t it none (sym v)
+
+pub read_vocab-returns {𝓁} : read_vocab-returns-goal {𝓁}
+unfolding Option-elim
+read_vocab-returns known =
+    let t = known.as_slice.result.now in
+    let it0 = decoded-some known.args.file.now known.utf8-text.result known.in-Some.field-0
+      known.utf8-text.ensures.value known.in-Some.is in
+    let it : IsText known.args.file.now t = subst (λ z. IsText known.args.file.now z) (sym known.as_slice.ensures.value) it0 in
+    let j = known.in-Some-parse.field-0 in
+    let pj : parse t ≡ some j = sym known.parse-j.ensures.value ∙ known.in-Some-parse.is in
+    let e = known.as_object-ms.ensures.value in
+    let ms = known.in-Some-as_object.field-0 in
+    let om : some (members ms.now) ≡ object_of j = rw (known.in-Some-as_object.is) at e in
+    let v : vocab_of t ≡ vocab_entries (members ms.now) = vocab-parse t j pj ∙ rw (sym om) refl in
+    read-ok vocab_of known.args.file.now t it known.vocab_entries.result (known.vocab_entries.ensures.value ∙ sym v)
+
+pub read_merges-returns {𝓁} : read_merges-returns-goal {𝓁}
+read_merges-returns known =
+    let t = known.as_slice.result.now in
+    let it0 = decoded-some known.args.file.now known.utf8-text.result known.in-Some.field-0
+      known.utf8-text.ensures.value known.in-Some.is in
+    let it : IsText known.args.file.now t = subst (λ z. IsText known.args.file.now z) (sym known.as_slice.ensures.value) it0 in
+    read-ok merges_of known.args.file.now t it known.merges.result known.merges.ensures.value

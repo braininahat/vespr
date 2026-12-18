@@ -1,0 +1,38 @@
+-- What a file reads as: its text is fixed by its bytes, so a reading of one text is the reading.
+from Prim.Native.Nat use ℕ
+from std.List use List
+from std.Option use Option, Option-elim, none, some
+from std.Path use ◌≡◌, refl, ap, sym, ◌∙◌, subst
+from vespr.Json use Json, array, boolean, null, number, object, parse, string, then
+from vespr.Tokenizer use IsText
+from vespr.Files use vocab_entries, vocab_of
+from Rattle.json.specs use Decoded, decode1, object_of
+from Rattle.tables.crate.proofs.Utf8 use complete, decode_nil
+from Rattle.tables.specs use Read
+from Rattle.tables.crate.proofs.Unique use same_read
+
+pub read-ok : {A : Type 0} (f : List ℕ → Option A) (bytes t : List ℕ) → IsText bytes t
+    → (r : Option A) → r ≡ f t → Read f bytes r
+read-ok f bytes t it none e = same_read decode1 complete decode_nil f bytes t it (sym e)
+read-ok f bytes t it (some x) e = (t, it, sym e)
+
+pub decoded-some : (bytes : List ℕ) (o : Option (List ℕ)) (t : List ℕ) → Decoded bytes o → o ≡ some t
+    → IsText bytes t
+decoded-some bytes o t d e = subst (λ z. Decoded bytes z) e d
+
+object-go : (j : Json) → elim j [ object ms ↦ vocab_entries ms | _ ↦ none ] ≡ then (object_of j) vocab_entries
+unfolding Option-elim
+object-go null = refl
+object-go (boolean b) = refl
+object-go (number t) = refl
+object-go (string t) = refl
+object-go (array vs) = refl
+object-go (object ms) = refl
+
+pub vocab-parse : (t : List ℕ) (j : Json) → parse t ≡ some j → vocab_of t ≡ then (object_of j) vocab_entries
+unfolding Option-elim
+vocab-parse t j e = rw (e) (object-go j)
+
+pub vocab-noparse : (t : List ℕ) → parse t ≡ none → vocab_of t ≡ none
+unfolding Option-elim
+vocab-noparse t e = rw (e) refl

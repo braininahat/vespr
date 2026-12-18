@@ -1,6 +1,6 @@
 -- Facts about lists and the Spec's list functions, one step of a loop at a time.
 from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from native.Bool use eqb, ltb
+from native.Bool use eqb, ltb, ltb-eq-true_iff
 from native.List use drop, get_elem?, length, take, drop_of_length-le
 from native.Numerals use add-one
 from std.Bool use Bool, false, true, cond
@@ -117,3 +117,11 @@ pub get_elem?-lt {ℓ} : {A : Type ℓ} (l : List A) (i : ℕ) (v : A) → get_e
 get_elem?-lt [] i v h = grind
 get_elem?-lt (x ∷ xs) zero v h = omega
 get_elem?-lt (x ∷ xs) (suc i) v h = let r = get_elem?-lt xs i v h in omega
+
+pub below-lt : (o : Option ℕ) (id : ℕ) → below 4294967296 o ≡ some id → id < 4294967296
+unfolding Option-elim
+below-lt none id e = grind
+below-lt (some k) id e =
+    let c = cond-some (ltb k 4294967296) k id e in
+    let l : k < 4294967296 = (ltb-eq-true_iff k 4294967296).0 c.0 in
+    subst (λ j. j < 4294967296) c.1 l

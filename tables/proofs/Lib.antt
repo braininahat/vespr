@@ -2,6 +2,15 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Chars
 pub mod Lists
+pub mod Utf8
 pub mod Unique
 pub mod Lines
+pub mod Reads
+pub mod VocabGoals
+pub from Rattle.tables.crate.proofs.VocabGoals use
+    char_byte-returns-else-candidate, char_byte-returns,
+    token_bytes-loop-i-init, token_bytes-returns-in-None, token_bytes-loop-i-preserved, token_bytes-returns,
+    vocab_entries-loop-i-init, vocab_entries-returns-else-token_bytes, vocab_entries-returns-else-as_nat_below,
+    vocab_entries-cast-id, vocab_entries-loop-i-preserved, vocab_entries-returns,
+    read_vocab-returns-else-parse, read_vocab-returns-else-as_object, read_vocab-returns, read_merges-returns
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
