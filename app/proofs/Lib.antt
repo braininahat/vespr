@@ -5,4 +5,5 @@ pub mod Unique
 pub mod Helpers
 pub mod Answer
 pub mod Main
+mod Guarantee
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
