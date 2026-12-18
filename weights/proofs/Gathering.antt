@@ -1,0 +1,41 @@
+-- The answers for `block`, `blocks` and `body`.
+from RattleGenerated.Prelude use ThisTarget
+mod Gathering ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from Rattle.weights.crate.needs use block-returns-2-goal
+from Rattle.weights.crate.proofs.Blocks use block_some, got_named
+from Rattle.json.specs use members
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub block-returns-2 {𝓁} : block-returns-2-goal {𝓁}
+block-returns-2 known =
+    let h = members known.args.hd.now in
+    let bytes = known.args.bytes.now in
+    let g0 = got_named h bytes _ _ (768 ∷ []) 768 known.tensor-ln_1_g.result (some known.in-Some.field-0)
+      known.tensor-ln_1_g.ensures.value known.in-Some.is (known.as_slice.ensures.value ∙ known.layer_name-ln_1_g_name.ensures.value) in
+    let g1 = got_named h bytes _ _ (768 ∷ []) 768 known.tensor-ln_1_b.result (some known.in-Some-tensor.field-0)
+      known.tensor-ln_1_b.ensures.value known.in-Some-tensor.is (known.as_slice-2.ensures.value ∙ known.layer_name-ln_1_b_name.ensures.value) in
+    let g2 = got_named h bytes _ _ (768 ∷ 2304 ∷ []) 1769472 known.tensor-attn_w.result (some known.in-Some-tensor-2.field-0)
+      known.tensor-attn_w.ensures.value known.in-Some-tensor-2.is (known.as_slice-3.ensures.value ∙ known.layer_name-attn_w_name.ensures.value) in
+    let g3 = got_named h bytes _ _ (2304 ∷ []) 2304 known.tensor-attn_b.result (some known.in-Some-tensor-3.field-0)
+      known.tensor-attn_b.ensures.value known.in-Some-tensor-3.is (known.as_slice-4.ensures.value ∙ known.layer_name-attn_b_name.ensures.value) in
+    let g4 = got_named h bytes _ _ (768 ∷ 768 ∷ []) 589824 known.tensor-proj_w.result (some known.in-Some-tensor-4.field-0)
+      known.tensor-proj_w.ensures.value known.in-Some-tensor-4.is (known.as_slice-5.ensures.value ∙ known.layer_name-proj_w_name.ensures.value) in
+    let g5 = got_named h bytes _ _ (768 ∷ []) 768 known.tensor-proj_b.result (some known.in-Some-tensor-5.field-0)
+      known.tensor-proj_b.ensures.value known.in-Some-tensor-5.is (known.as_slice-6.ensures.value ∙ known.layer_name-proj_b_name.ensures.value) in
+    let g6 = got_named h bytes _ _ (768 ∷ []) 768 known.tensor-ln_2_g.result (some known.in-Some-tensor-6.field-0)
+      known.tensor-ln_2_g.ensures.value known.in-Some-tensor-6.is (known.as_slice-7.ensures.value ∙ known.layer_name-ln_2_g_name.ensures.value) in
+    let g7 = got_named h bytes _ _ (768 ∷ []) 768 known.tensor-ln_2_b.result (some known.in-Some-tensor-7.field-0)
+      known.tensor-ln_2_b.ensures.value known.in-Some-tensor-7.is (known.as_slice-8.ensures.value ∙ known.layer_name-ln_2_b_name.ensures.value) in
+    let g8 = got_named h bytes _ _ (768 ∷ 3072 ∷ []) 2359296 known.tensor-fc_w.result (some known.in-Some-tensor-8.field-0)
+      known.tensor-fc_w.ensures.value known.in-Some-tensor-8.is (known.as_slice-9.ensures.value ∙ known.layer_name-fc_w_name.ensures.value) in
+    let g9 = got_named h bytes _ _ (3072 ∷ []) 3072 known.tensor-fc_b.result (some known.in-Some-tensor-9.field-0)
+      known.tensor-fc_b.ensures.value known.in-Some-tensor-9.is (known.as_slice-10.ensures.value ∙ known.layer_name-fc_b_name.ensures.value) in
+    let g10 = got_named h bytes _ _ (3072 ∷ 768 ∷ []) 2359296 known.tensor-out_w.result (some known.in-Some-tensor-10.field-0)
+      known.tensor-out_w.ensures.value known.in-Some-tensor-10.is (known.as_slice-11.ensures.value ∙ known.layer_name-out_w_name.ensures.value) in
+    let g11 = got_named h bytes _ _ (768 ∷ []) 768 known.tensor-out_b.result (some known.in-Some-tensor-11.field-0)
+      known.tensor-out_b.ensures.value known.in-Some-tensor-11.is (known.as_slice-12.ensures.value ∙ known.layer_name-out_b_name.ensures.value) in
+    block_some h bytes known.args.l _ g0 g1 g2 g3 g4 g5 g6 g7 g8 g9 g10 g11

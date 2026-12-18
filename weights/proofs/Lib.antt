@@ -23,3 +23,24 @@ pub from Rattle.weights.crate.proofs.Reading use
 pub mod Tensors
 pub mod Picking
 pub from Rattle.weights.crate.proofs.Picking use tensor-returns-else-locate, tensor-returns
+pub mod Counts
+pub from Rattle.weights.crate.proofs.Counts use
+    block-tensor-ln_1_g-requires,
+    block-tensor-ln_1_b-requires,
+    block-tensor-attn_w-requires,
+    block-tensor-attn_b-requires,
+    block-tensor-proj_w-requires,
+    block-tensor-proj_b-requires,
+    block-tensor-ln_2_g-requires,
+    block-tensor-ln_2_b-requires,
+    block-tensor-fc_w-requires,
+    block-tensor-fc_b-requires,
+    block-tensor-out_w-requires,
+    block-tensor-out_b-requires,
+    body-tensor-wte-requires,
+    body-tensor-wpe-requires,
+    body-tensor-ln_f_g-requires,
+    body-tensor-ln_f_b-requires
+pub mod Blocks
+pub mod Gathering
+pub from Rattle.weights.crate.proofs.Gathering use block-returns-2
