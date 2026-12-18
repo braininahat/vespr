@@ -1,0 +1,80 @@
+-- The stage lemmas for the code's calls, whose arguments the code reaches through slices.
+from Prim.Native.Nat use ℕ, ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌<◌ as ◌<ℕ◌, ◌^◌ as ◌^ℕ◌
+from Rattle.lemmas.specs.Prelude use ap, subst, sym, whole, ℝ, ℝ_field, ◌∙◌, ◌≡◌, ◌≤◌, List, ◌*◌, ◌+◌, 𝟙, Float
+from native.List use length
+from Rattle.kernels.specs use AddFits, DenseFitsAll, NearAddAll, NearDenseAll, limit
+from Rattle.layout.specs use Moderate
+from Rattle.norm.specs use NormFits, NearNormAll, NormBounded
+from Rattle.gelu.specs use GeluFits, NearGeluAll
+from vespr.Faithful use sum_tol, tiny, unit
+from Rattle.blocks.crate.proofs.Sizes use Fits, add_in, add_out, dense_in, dense_out, gelu_in, gelu_out, norm_in, norm_out, normed_bound
+
+pub along3 : (P : List Float → List Float → List Float → Type 0) (a a' b b' c c' : List Float)
+    → a ≡ a' → b ≡ b' → c ≡ c' → P a' b' c' → P a b c
+along3 P a a' b b' c c' ea eb ec h =
+    subst (λ z. P z b c) (sym ea) (subst (λ z. P a' z c) (sym eb) (subst (λ z. P a' b' z) (sym ec) h))
+
+pub along4 : (P : List Float → List Float → List Float → List Float → Type 0) (a a' b b' c c' d d' : List Float)
+    → a ≡ a' → b ≡ b' → c ≡ c' → d ≡ d' → P a' b' c' d' → P a b c d
+along4 P a a' b b' c c' d d' ea eb ec ed h =
+    subst (λ z. P z b c d) (sym ea)
+      (subst (λ z. P a' z c d) (sym eb) (subst (λ z. P a' b' z d) (sym ec) (subst (λ z. P a' b' c' z) (sym ed) h)))
+
+pub norm_call_in : (xs gs bs x g b : List Float) (B : ℝ) → xs ≡ x → gs ≡ g → bs ≡ b
+    → Fits B 768 x → B ≤ whole (2 ^ℕ 52) → Moderate 768 g → Moderate 768 b → NormFits xs gs bs
+norm_call_in xs gs bs x g b B ex eg eb fx big mg mb =
+    along3 NormFits xs x gs g bs b ex eg eb (norm_in x g b B fx big mg mb)
+
+pub norm_call_out : (xs gs bs ys x g b y : List Float) → xs ≡ x → gs ≡ g → bs ≡ b → y ≡ ys → length ys ≡ 768
+    → NearNormAll xs gs bs ys → NormBounded gs bs ys → Moderate 768 g → Moderate 768 b
+    → Fits normed_bound 768 y × NearNormAll x g b y
+norm_call_out xs gs bs ys x g b y ex eg eb ey len near bounded mg mb =
+    let near' : NearNormAll x g b y = along4 NearNormAll x xs g gs b bs y ys (sym ex) (sym eg) (sym eb) ey near in
+    let bounded' : NormBounded g b y = along3 NormBounded g gs b bs y ys (sym eg) (sym eb) ey bounded in
+    (norm_out x g b y (ap length ey ∙ len) near' bounded' mg mb, near')
+
+pub dense_call_in : (xs ws bs x w b : List Float) (n m mm : ℕ) (Bx : ℝ) → xs ≡ x → ws ≡ w → bs ≡ b → mm ≡ m
+    → Fits Bx n x → Moderate (n *ℕ m) w → Moderate m b
+    → n <ℕ 4194304 → ((i j : ℕ) → i <ℕ n → j <ℕ m → i *ℕ m +ℕ j <ℕ n *ℕ m)
+    → whole n * (Bx * whole 32) + whole 32 ≤ limit
+    → DenseFitsAll xs ws bs mm
+dense_call_in xs ws bs x w b n m mm Bx ex ew eb em fx mw mb few idx big =
+    subst (λ k. DenseFitsAll xs ws bs k) (sym em)
+      (along3 (λ p q r. DenseFitsAll p q r m) xs x ws w bs b ex ew eb (dense_in x w b n m Bx fx mw mb few idx big))
+
+pub dense_call_out : (xs ws bs ys x w b y : List Float) (n m mm : ℕ) (Bx Y : ℝ)
+    → xs ≡ x → ws ≡ w → bs ≡ b → y ≡ ys → mm ≡ m → length ys ≡ m
+    → NearDenseAll xs ws bs mm ys
+    → Fits Bx n x → Moderate (n *ℕ m) w → Moderate m b
+    → ((i j : ℕ) → i <ℕ n → j <ℕ m → i *ℕ m +ℕ j <ℕ n *ℕ m)
+    → (whole n * (Bx * whole 32) + whole 32) + sum_tol n (whole n * (Bx * whole 32) + whole 32) ≤ Y
+    → Fits Y m y × NearDenseAll x w b m y
+dense_call_out xs ws bs ys x w b y n m mm Bx Y ex ew eb ey em len near fx mw mb idx big =
+    let near' : NearDenseAll x w b m y =
+      along4 (λ p q r s. NearDenseAll p q r m s) x xs w ws b bs y ys (sym ex) (sym ew) (sym eb) ey
+        (subst (λ k. NearDenseAll xs ws bs k ys) em near) in
+    (dense_out x w b y n m Bx Y near' (ap length ey ∙ len) fx mw mb idx big, near')
+
+pub add_call_in : (xs ys x y : List Float) (m mm : ℕ) (A B : ℝ) → xs ≡ x → ys ≡ y → mm ≡ m
+    → Fits A m x → Fits B m y → A ≤ limit → B ≤ limit → AddFits xs 0 ys 0 mm
+add_call_in xs ys x y m mm A B ex ey em fx fy ha hb =
+    subst (λ k. AddFits xs 0 ys 0 k) (sym em)
+      (subst (λ p. AddFits p 0 ys 0 m) (sym ex) (subst (λ q. AddFits x 0 q 0 m) (sym ey) (add_in x y m A B fx fy ha hb)))
+
+pub add_call_out : (xs ys zs x y z : List Float) (m : ℕ) (A B C : ℝ) → xs ≡ x → ys ≡ y → z ≡ zs → length zs ≡ m
+    → NearAddAll xs 0 ys 0 zs → Fits A m x → Fits B m y → (A + B) * (𝟙 + whole 2 * unit) + tiny ≤ C
+    → Fits C m z × NearAddAll x 0 y 0 z
+add_call_out xs ys zs x y z m A B C ex ey ez len near fx fy big =
+    let near' : NearAddAll x 0 y 0 z = along3 (λ p q r. NearAddAll p 0 q 0 r) x xs y ys z zs (sym ex) (sym ey) ez near in
+    (add_out x y z m A B C near' (ap length ez ∙ len) fx fy big, near')
+
+pub gelu_call_in : (xs x : List Float) (m : ℕ) (B : ℝ) → xs ≡ x → Fits B m x → m <ℕ 16777216 → B ≤ whole (2 ^ℕ 52)
+    → GeluFits xs
+gelu_call_in xs x m B ex fx few big = subst GeluFits (sym ex) (gelu_in x m B fx few big)
+
+pub gelu_call_out : (xs ys x y : List Float) (m : ℕ) (B C : ℝ) → xs ≡ x → y ≡ ys → length ys ≡ m
+    → NearGeluAll xs ys → Fits B m x → B * (𝟙 + whole 32 * unit) + tiny ≤ C
+    → Fits C m y × NearGeluAll x y
+gelu_call_out xs ys x y m B C ex ey len near fx big =
+    let near' : NearGeluAll x y = subst (λ p. NearGeluAll p y) ex (subst (λ q. NearGeluAll xs q) (sym ey) near) in
+    (gelu_out x y m B C near' (ap length ey ∙ len) fx big, near')

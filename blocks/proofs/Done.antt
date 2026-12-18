@@ -1,0 +1,67 @@
+-- A block's facts, from what each call ensured.
+from Prim.Native.Nat use ℕ, suc, ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
+from Rattle.lemmas.specs.Prelude use
+    Float, abs, ap, refl, subst, subst₂, sym, ℝ, ℝ_field, ◌∙◌, ◌≡◌, ◌≤◌, List, ◌*◌, ◌+◌
+from native.List use get_or, length
+from std.List use []
+from reals.Field.Sum use sum
+from Rattle.kernels.specs use NearAddAll, NearDenseAll, mat, real, vec, zero
+from Rattle.norm.specs use NearNormAll
+from Rattle.gelu.specs use NearGeluAll
+from Rattle.layout.types use Block
+from Rattle.layout.specs use block_meaning
+from Rattle.blocks.specs use BlockDone, HeadFacts, row
+from compose.Blocks use BlockFacts, Stages
+from vespr.Faithful use Near, NearGelu, NearDense, NearNorm, NearSoftmax, sum_tol
+from vespr.Gpt2 use gpt2_small
+from vespr.Linear use Vector, dense
+from Rattle.blocks.crate.proofs.Sizes use add_near, dense_near
+from Rattle.blocks.crate.proofs.Heads use HeadFactsOf, head_facts_is
+
+pub block_done : (b : Block) (cache x y normed qkv mixed attended middle normed_2 widened activated narrowed : List Float)
+    (scores weights : List (List Float)) (l pos : ℕ)
+    → length x ≡ 768 → length normed ≡ 768 → length mixed ≡ 768 → length middle ≡ 768
+    → length normed_2 ≡ 768 → length widened ≡ 3072 → length activated ≡ 3072 → length y ≡ 768
+    → NearNormAll x b.ln_1_g b.ln_1_b normed
+    → NearDenseAll normed b.attn_w b.attn_b 2304 qkv
+    → ((j : ℕ) → j <ℕ 2304 → row cache l pos j ≡ vec qkv j)
+    → ((h : ℕ) → h <ℕ 12 → HeadFacts cache l pos h scores weights mixed)
+    → NearDenseAll mixed b.proj_w b.proj_b 768 attended
+    → NearAddAll x 0 attended 0 middle
+    → NearNormAll middle b.ln_2_g b.ln_2_b normed_2
+    → NearDenseAll normed_2 b.fc_w b.fc_b 3072 widened
+    → NearGeluAll widened activated
+    → NearDenseAll activated b.out_w b.out_b 768 narrowed
+    → NearAddAll middle 0 narrowed 0 y
+    → BlockDone b cache l pos x y
+block_done b cache x y normed qkv mixed attended middle normed_2 widened activated narrowed scores weights l pos
+    lx ln lm lmid ln2 lw la ly n1 d1 rows heads d2 a1 n2 d3 ge d4 a2 =
+    let s : Stages = record {
+      normed = vec normed; score = λ h. vec (get_or scores h []); weight = λ h. vec (get_or weights h []);
+      mixed = vec mixed; attended = vec attended; middle = vec middle; normed_2 = vec normed_2;
+      widened = vec widened; activated = vec activated; narrowed = vec narrowed } in
+    let B = block_meaning b in
+    let sp : pos +ℕ 1 ≡ suc pos = omega in
+    let qkv_near : NearDense 768 2304 B.attn_w B.attn_b (vec normed) (row cache l pos) = λ j hj.
+      subst (λ v. Near (sum_tol 768 (sum (λ i. abs (vec normed i * B.attn_w i j)) 768 + abs (B.attn_b j))) v
+          (dense 768 B.attn_w B.attn_b (vec normed) j))
+        (sym (rows j hj)) (dense_near normed b.attn_w b.attn_b qkv 768 2304 d1 ln j hj) in
+    let facts : BlockFacts gpt2_small B (row cache l) pos (vec x) (vec y) s =
+      (subst (λ k. NearNorm k B.ln_1_g B.ln_1_b (vec x) (vec normed)) lx n1.1,
+        qkv_near,
+        λ h u hh hu. (heads h hh).0 u hu,
+        λ h hh. subst (λ k. NearSoftmax k (s.score h) (s.weight h)) sp (heads h hh).1,
+        λ h i hh hi.
+          let p : Vector = vec (get_or weights h []) in
+          let value : ℕ → ℝ = λ u. row cache l u (2 *ℕ 768 +ℕ (h *ℕ 64 +ℕ i)) in
+          subst (λ k. Near (sum_tol k (sum (λ u. abs (p u * value u)) k)) (vec mixed (h *ℕ 64 +ℕ i))
+              (sum (λ u. p u * value u) k))
+            sp ((heads h hh).2 i hi),
+        dense_near mixed b.proj_w b.proj_b attended 768 768 d2 lm,
+        add_near x attended middle 768 a1 lmid,
+        subst (λ k. NearNorm k B.ln_2_g B.ln_2_b (vec middle) (vec normed_2)) lmid n2.1,
+        dense_near normed_2 b.fc_w b.fc_b widened 768 3072 d3 ln2,
+        subst (λ k. NearGelu k (vec widened) (vec activated)) lw ge.1,
+        dense_near activated b.out_w b.out_b narrowed 3072 768 d4 la,
+        add_near middle narrowed y 768 a2 ly) in
+    (s, facts)

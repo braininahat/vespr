@@ -3,19 +3,32 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Scale
 pub mod GeluSize
 pub mod Heads
+pub mod Sizes
+pub mod Rows
+pub mod Done
+pub mod Calls
 
 from Rattle.blocks.crate.needs use
+    block-layer_norm-requires-clause-fits-goal, block-dense-requires-clause-fits-goal,
+    block-loop-j-preserved-goal, block-head-requires-clause-cache-goal, block-loop-h-preserved-goal,
+    block-returns-clause-cache-goal,
     head-dot-requires-clause-fits-goal, head-loop-u-preserved-goal, head-dot-mixed-requires-clause-fits-goal,
     head-loop-i-preserved-goal, head-returns-clause-kept-goal, head-returns-clause-facts-goal
 from Rattle.blocks.crate.proofs.Heads use
     head_facts, mix_fits, mix_next, mix_ok, pushed_at, pushed_kept, score_fits, score_ok, scores_next
-from Rattle.blocks.specs use Kept, ScoresUpto
+from Rattle.blocks.crate.proofs.Sizes use Fits, normed_bound, qkv_sizes, stream_small
+from Rattle.blocks.crate.proofs.Calls use dense_call_in, dense_call_out, norm_call_in, norm_call_out
+from Rattle.blocks.crate.proofs.Rows use copied_fit, copy_step, heads_next
+from Rattle.blocks.specs use stream_bound, qkv_bound, Kept, MixUpto, ScoresUpto
+from Rattle.kernels.specs use vec
+from vespr.Faithful use NearSoftmax
+from std.List use []
 from Rattle.blocks.crate.proofs.Scale use eighth
 from RattleIeee.Arithmetic use mul
 from Rattle.lemmas.specs.Prelude use Float, binary32
-from native.List use length, length-set, set
+from native.List use get_or, length, length-set, set
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
-from std.Path use subst, sym, ◌∙◌, ◌≡◌, ap
+from std.Path use subst, subst₂, sym, ◌∙◌, ◌≡◌, ap
 from Prim.Native.Nat use ◌*◌, ◌+◌, ◌<◌, ◌≤◌
 
 pub head-dot-requires-clause-fits {𝓁} : head-dot-requires-clause-fits-goal {𝓁}
@@ -50,3 +63,62 @@ head-loop-u-preserved known =
       (step, length-set _ _ _ ∙ inv.1,
         subst (λ w. ScoresUpto known.args.cache.now known.args.l known.args.pos known.args.h w (set known.loop-u.s known.loop-u.u rr))
           (sym uu) (scores_next _ _ _ _ _ _ _ lt inv.2 ok))
+
+pub head-returns-clause-kept {𝓁} : head-returns-clause-kept-goal {𝓁}
+head-returns-clause-kept known =
+    (subst (λ z. Kept known.args.scores.old z) (sym known.push.ensures.value) (pushed_kept _ _),
+      subst (λ z. Kept known.args.weights.old z) (sym known.push-2.ensures.value) (pushed_kept _ _))
+
+pub head-returns-clause-facts {𝓁} : head-returns-clause-facts-goal {𝓁}
+head-returns-clause-facts known =
+    let r = known.requires in
+    let cache = known.args.cache.now in
+    let l = known.args.l in
+    let pos = known.args.pos in
+    let h = known.args.h in
+    let uinv = known.loop-u.invariant in
+    let utest = known.loop-u-test.is in
+    let n = known.n.is in
+    let inv = known.loop-i.invariant in
+    let itest = known.loop-i-test.is in
+    let s = known.loop-u.s in
+    let p = known.borrow-as_mut_slice.new in
+    let all_u : known.loop-u.u ≡ pos + 1 = omega in
+    let scores_ok : ScoresUpto cache l pos h (pos + 1) s = subst (λ k. ScoresUpto cache l pos h k s) all_u uinv.2 in
+    let all_i : known.loop-i.i ≡ 64 = omega in
+    let mix : MixUpto cache l pos h p 64 known.args.mixed.new =
+      subst₂ (λ k m. MixUpto cache l pos h p k m) all_i (sym known.end-mixed) inv.3 in
+    let pe : p ≡ known.borrow.new = known.as_mut_slice.ensures.after ∙ known.end-value in
+    let se : known.as_slice.result.now ≡ s = known.as_slice.ensures.value in
+    let ls : length s ≡ pos + 1 = uinv.1 ∙ n in
+    let near = known.softmax.ensures.near.1 in
+    let soft : NearSoftmax (pos + 1) (vec s) (vec p) =
+      subst (λ k. NearSoftmax k (vec s) (vec p)) ls
+        (subst₂ (λ a b. NearSoftmax (length a) (vec a) (vec b)) se (sym pe) near) in
+    let es = ap (λ z. get_or z h []) known.push.ensures.value ∙ pushed_at _ s h r.unnamed-2.0 in
+    let ep = ap (λ z. get_or z h []) known.push-2.ensures.value ∙ pushed_at _ p h r.unnamed-2.1 in
+    head_facts cache l pos h _ _ s p known.args.mixed.new es ep scores_ok soft mix
+
+pub block-layer_norm-requires-clause-fits {𝓁} : block-layer_norm-requires-clause-fits-goal {𝓁}
+block-layer_norm-requires-clause-fits known =
+    let r = known.requires in
+    let sh = r.shaped in
+    norm_call_in _ _ _ known.args.x.old known.args.b.now.ln_1_g known.args.b.now.ln_1_b (stream_bound known.args.l)
+      known.as_slice.ensures.value known.as_slice-2.ensures.value known.as_slice-3.ensures.value
+      r.input (stream_small known.args.l r.unnamed-1.0).0 sh.0 sh.1
+
+pub block-dense-requires-clause-fits {𝓁} : block-dense-requires-clause-fits-goal {𝓁}
+block-dense-requires-clause-fits known =
+    let r = known.requires in
+    let sh = r.shaped in
+    let b = known.args.b.now in
+    let len1 : length known.borrow.new ≡ 768 =
+      known.layer_norm.ensures.value ∙ ap length known.as_mut_slice.ensures.before ∙ known.vec!from_zero-normed.ensures.len in
+    let (fn, n1) = norm_call_out _ _ _ _ known.args.x.old b.ln_1_g b.ln_1_b known.borrow-as_mut_slice.new
+      known.as_slice.ensures.value known.as_slice-2.ensures.value known.as_slice-3.ensures.value
+      (known.as_mut_slice.ensures.after ∙ known.end-value) len1
+      known.layer_norm.ensures.near known.layer_norm.ensures.bounded sh.0 sh.1 in
+    dense_call_in _ _ _ known.borrow-as_mut_slice.new b.attn_w b.attn_b 768 2304 _ normed_bound
+      known.as_slice-4.ensures.value known.as_slice-5.ensures.value known.as_slice-6.ensures.value
+      (ap length known.as_mut_slice-2.ensures.before ∙ known.vec!from_zero-qkv.ensures.len)
+      fn sh.2 sh.3 omega (λ i j hi hj. omega) qkv_sizes.0
