@@ -1,0 +1,239 @@
+-- What a safetensors file of GPT-2's weights means: https://github.com/huggingface/safetensors
+-- The file is an 8-byte little-endian header length N, N bytes of a UTF-8 JSON object, then the
+-- tensors' bytes. Each tensor's entry gives its dtype, its shape and the byte range of its data
+-- (counted from the end of the header). Only little-endian F32 tensors are read here, and every
+-- element must be finite. Entries that GPT-2 does not use, such as h.N.attn.bias, are ignored.
+from Prim.Native.Nat use ℕ, suc, zero, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌^◌
+from native.Bool use eqb, leb, ltb
+from native.List use drop, length, take
+from native.Rat use ◌//◌
+from std.Bool use Bool, So, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, Option-elim, none, some
+from std.Path use ◌≡◌
+from vespr.Gpt2 use Block, Config, Weights, width
+from vespr.Json use Json, Members, Values, array, as_nat, field, no_values, object, parse, string, then, value_then
+from vespr.Linear use Matrix, Vector
+from vespr.Real use neg, rat, whole, ℝ, ℝ_field, 𝟘
+from vespr.Tokenizer use Bytes, IsText
+
+-- The number that bytes stand for, the lowest byte first.
+unfoldable pub le : Bytes → ℕ
+le [] = 0
+le (b ∷ bs) = b + 256 * le bs
+
+-- IEEE 754 binary32: sign, 8 exponent bits, 23 fraction bits. All ones in the exponent is an
+-- infinity or a NaN, which no weight may be.
+abbrev pub f32_finite : ℕ → Bool
+f32_finite u = not (eqb (u / 8388608 % 256) 255)
+
+abbrev pub f32_value : ℕ → ℝ
+f32_value u =
+    let e : ℕ = u / 8388608 % 256 in
+    let m : ℕ = u % 8388608 in
+    let size : ℝ =
+        cond (eqb e 0) (rat (m // 2 ^ 149))
+          (cond (leb 150 e) (whole ((m + 8388608) * 2 ^ (e - 150)))
+            (rat ((m + 8388608) // 2 ^ (150 - e)))) in
+    cond (eqb (u / 2147483648) 1) (neg size) size
+
+-- Where a tensor's data lies, and its shape.
+pub record Tensor : Type 0 where
+  pub shape : List ℕ
+  pub start : ℕ
+  pub stop : ℕ
+
+unfoldable pub product : List ℕ → ℕ
+product [] = 1
+product (n ∷ ns) = n * product ns
+
+unfoldable pub nats : Values → Option (List ℕ)
+nats no_values = some []
+nats (value_then v vs) = then (as_nat v) λ n. then (nats vs) λ ns. some (n ∷ ns)
+
+abbrev pub is_f32 : Json → Bool
+is_f32 j = elim j [ string s ↦ elim s [ c ∷ d ∷ e ∷ [] ↦ eqb c 70 && eqb d 51 && eqb e 50 | _ ↦ false ] | _ ↦ false ]
+
+-- The entry named `name` in the header, if it is an F32 tensor of a shape and range that fit.
+abbrev pub entry : Members → List ℕ → Option Tensor
+entry header name =
+    then (field header name) λ t. elim t
+      [ object m ↦
+          then (field m [ 100, 116, 121, 112, 101 ]) λ dtype.
+          then (field m [ 115, 104, 97, 112, 101 ]) λ shape.
+          then (field m [ 100, 97, 116, 97, 95, 111, 102, 102, 115, 101, 116, 115 ]) λ offsets.
+            elim shape [ array dims ↦ elim offsets [ array range ↦
+              then (nats dims) λ ds. then (nats range) λ r. elim r
+                [ a ∷ b ∷ [] ↦ cond (is_f32 dtype && leb a b && eqb (b - a) (4 * product ds))
+                                  (some (record { shape = ds; start = a; stop = b })) none
+                | _ ↦ none ]
+              | _ ↦ none ] | _ ↦ none ]
+      | _ ↦ none ]
+
+-- The parts of a file: its header's members and its data, if the header is a JSON object.
+pub record Parts : Type 0 where
+  pub header : Members
+  pub bytes : Bytes
+
+abbrev pub PartsOf : Bytes → Parts → Type 0
+PartsOf file p =
+    let n : ℕ = le (take 8 file) in
+    (text : List ℕ) × (leb 8 (length file) ≡ true) × (leb (8 + n) (length file) ≡ true)
+      × IsText (take n (drop 8 file)) text × (parse text ≡ some (object p.header))
+      × (drop (8 + n) file ≡ p.bytes)
+
+-- Element k of a tensor, and whether all of its elements are finite.
+abbrev pub element : Bytes → Tensor → ℕ → ℝ
+element bytes t k = f32_value (le (take 4 (drop (t.start + 4 * k) bytes)))
+
+unfoldable pub finite_from : Bytes → ℕ → ℕ → Bool
+finite_from bytes at zero = true
+finite_from bytes at (suc n) = f32_finite (le (take 4 (drop at bytes))) && finite_from bytes (at + 4) n
+
+-- The tensor named `name`, of this shape, within the data, with finite elements.
+abbrev pub fits : Parts → List ℕ → List ℕ → Bool
+fits p name shape =
+    Option-elim (entry p.header name) false λ t.
+      same t.shape shape && leb t.stop (length p.bytes) && finite_from p.bytes t.start (product shape)
+  where
+    same : List ℕ → List ℕ → Bool
+    same [] [] = true
+    same [] (y ∷ ys) = false
+    same (x ∷ xs) [] = false
+    same (x ∷ xs) (y ∷ ys) = eqb x y && same xs ys
+
+-- A tensor's elements as a vector or a matrix with `cols` columns; 0 if it is missing.
+abbrev pub vector : Parts → List ℕ → Vector
+vector p name = λ k. Option-elim (entry p.header name) 𝟘 λ t. element p.bytes t k
+
+abbrev pub matrix : Parts → List ℕ → ℕ → Matrix
+matrix p name cols = λ i j. Option-elim (entry p.header name) 𝟘 λ t. element p.bytes t (i * cols + j)
+
+-- Names. A layer's number is written in decimal.
+unfoldable pub decimal : ℕ → ℕ → List ℕ
+decimal zero n = []
+decimal (suc f) n = cond (ltb n 10) [ 48 + n ] (decimal f (n / 10) ++ [ 48 + n % 10 ])
+
+-- "h." ++ l ++ "." ++ rest
+abbrev pub layer_name : ℕ → List ℕ → List ℕ
+layer_name l rest = [ 104, 46 ] ++ decimal 20 l ++ [ 46 ] ++ rest
+
+-- The checkpoint's names for GPT-2's tensors; within a block they follow "h." and the layer.
+-- wte.weight
+abbrev pub wte_name : List ℕ
+wte_name = [ 119, 116, 101, 46, 119, 101, 105, 103, 104, 116 ]
+
+-- wpe.weight
+abbrev pub wpe_name : List ℕ
+wpe_name = [ 119, 112, 101, 46, 119, 101, 105, 103, 104, 116 ]
+
+-- ln_f.weight
+abbrev pub ln_f_g_name : List ℕ
+ln_f_g_name = [ 108, 110, 95, 102, 46, 119, 101, 105, 103, 104, 116 ]
+
+-- ln_f.bias
+abbrev pub ln_f_b_name : List ℕ
+ln_f_b_name = [ 108, 110, 95, 102, 46, 98, 105, 97, 115 ]
+
+-- ln_1.weight
+abbrev pub ln_1_g_name : List ℕ
+ln_1_g_name = [ 108, 110, 95, 49, 46, 119, 101, 105, 103, 104, 116 ]
+
+-- ln_1.bias
+abbrev pub ln_1_b_name : List ℕ
+ln_1_b_name = [ 108, 110, 95, 49, 46, 98, 105, 97, 115 ]
+
+-- attn.c_attn.weight
+abbrev pub attn_w_name : List ℕ
+attn_w_name = [ 97, 116, 116, 110, 46, 99, 95, 97, 116, 116, 110, 46, 119, 101, 105, 103, 104, 116 ]
+
+-- attn.c_attn.bias
+abbrev pub attn_b_name : List ℕ
+attn_b_name = [ 97, 116, 116, 110, 46, 99, 95, 97, 116, 116, 110, 46, 98, 105, 97, 115 ]
+
+-- attn.c_proj.weight
+abbrev pub proj_w_name : List ℕ
+proj_w_name = [ 97, 116, 116, 110, 46, 99, 95, 112, 114, 111, 106, 46, 119, 101, 105, 103, 104, 116 ]
+
+-- attn.c_proj.bias
+abbrev pub proj_b_name : List ℕ
+proj_b_name = [ 97, 116, 116, 110, 46, 99, 95, 112, 114, 111, 106, 46, 98, 105, 97, 115 ]
+
+-- ln_2.weight
+abbrev pub ln_2_g_name : List ℕ
+ln_2_g_name = [ 108, 110, 95, 50, 46, 119, 101, 105, 103, 104, 116 ]
+
+-- ln_2.bias
+abbrev pub ln_2_b_name : List ℕ
+ln_2_b_name = [ 108, 110, 95, 50, 46, 98, 105, 97, 115 ]
+
+-- mlp.c_fc.weight
+abbrev pub fc_w_name : List ℕ
+fc_w_name = [ 109, 108, 112, 46, 99, 95, 102, 99, 46, 119, 101, 105, 103, 104, 116 ]
+
+-- mlp.c_fc.bias
+abbrev pub fc_b_name : List ℕ
+fc_b_name = [ 109, 108, 112, 46, 99, 95, 102, 99, 46, 98, 105, 97, 115 ]
+
+-- mlp.c_proj.weight
+abbrev pub out_w_name : List ℕ
+out_w_name = [ 109, 108, 112, 46, 99, 95, 112, 114, 111, 106, 46, 119, 101, 105, 103, 104, 116 ]
+
+-- mlp.c_proj.bias
+abbrev pub out_b_name : List ℕ
+out_b_name = [ 109, 108, 112, 46, 99, 95, 112, 114, 111, 106, 46, 98, 105, 97, 115 ]
+
+-- Block l of the weights in the file.
+abbrev pub block_of : Config → Parts → ℕ → Block
+block_of c p l =
+    let w : ℕ = width c in
+    record
+      { ln_1_g = vector p (layer_name l ln_1_g_name)
+      ; ln_1_b = vector p (layer_name l ln_1_b_name)
+      ; attn_w = matrix p (layer_name l attn_w_name) (3 * w)
+      ; attn_b = vector p (layer_name l attn_b_name)
+      ; proj_w = matrix p (layer_name l proj_w_name) w
+      ; proj_b = vector p (layer_name l proj_b_name)
+      ; ln_2_g = vector p (layer_name l ln_2_g_name)
+      ; ln_2_b = vector p (layer_name l ln_2_b_name)
+      ; fc_w = matrix p (layer_name l fc_w_name) (4 * w)
+      ; fc_b = vector p (layer_name l fc_b_name)
+      ; out_w = matrix p (layer_name l out_w_name) w
+      ; out_b = vector p (layer_name l out_b_name)
+      }
+
+abbrev pub weights_of : Config → Parts → Weights
+weights_of c p =
+    let w : ℕ = width c in
+    record
+      { wte = matrix p wte_name w
+      ; wpe = matrix p wpe_name w
+      ; blocks = block_of c p
+      ; ln_f_g = vector p ln_f_g_name
+      ; ln_f_b = vector p ln_f_b_name
+      }
+
+-- Block l's tensors are all there, with the shapes that c gives them.
+abbrev pub block_fits : Config → Parts → ℕ → Bool
+block_fits c p l =
+    let w : ℕ = width c in
+    fits p (layer_name l ln_1_g_name) [ w ] && fits p (layer_name l ln_1_b_name) [ w ]
+      && fits p (layer_name l attn_w_name) [ w, 3 * w ] && fits p (layer_name l attn_b_name) [ 3 * w ]
+      && fits p (layer_name l proj_w_name) [ w, w ] && fits p (layer_name l proj_b_name) [ w ]
+      && fits p (layer_name l ln_2_g_name) [ w ] && fits p (layer_name l ln_2_b_name) [ w ]
+      && fits p (layer_name l fc_w_name) [ w, 4 * w ] && fits p (layer_name l fc_b_name) [ 4 * w ]
+      && fits p (layer_name l out_w_name) [ 4 * w, w ] && fits p (layer_name l out_b_name) [ w ]
+
+unfoldable pub blocks_fit : Config → Parts → ℕ → Bool
+blocks_fit c p zero = true
+blocks_fit c p (suc l) = blocks_fit c p l && block_fits c p l
+
+abbrev pub weights_fit : Config → Parts → Bool
+weights_fit c p =
+    let w : ℕ = width c in
+    fits p wte_name [ c.vocab, w ] && fits p wpe_name [ c.context, w ]
+      && fits p ln_f_g_name [ w ] && fits p ln_f_b_name [ w ] && blocks_fit c p c.layers
+
+-- The weights that a file holds for a model of shape c.
+abbrev pub WeightsOf : Config → Bytes → Weights → Type 1
+WeightsOf c file W = (p : Parts) × PartsOf file p × So (weights_fit c p) × (weights_of c p ≡ W)

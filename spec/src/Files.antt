@@ -1,0 +1,88 @@
+-- What vocab.json and merges.txt mean: the tokenizer's Tables.
+-- GPT-2 writes each byte string as text, one character per byte: printable bytes stand for
+-- themselves, and the others, in order, for the characters from U+0100 on (a space is Ġ).
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.Path use ◌≡◌
+from std.List use List, [], map, ◌∷◌
+from std.Option use Option, Option-elim, none, some
+from vespr.Json use Json, Members, as_nat, member_then, no_members, object, parse, then
+from vespr.Tokenizer use Bytes, IsText, Merges, Tables, Vocab, all_some
+
+abbrev pub printable : ℕ → Bool
+printable b = (leb 33 b && leb b 126) || (leb 161 b && leb b 172) || (leb 174 b && leb b 255)
+
+-- The character that stands for byte b.
+abbrev pub byte_char : ℕ → ℕ
+byte_char b =
+    cond (printable b) b (cond (ltb b 33) (256 + b) (cond (ltb b 161) (256 + b - 94) (256 + 67)))
+
+-- The byte that character c stands for: the first byte b < n with byte_char b = c.
+unfoldable pub char_byte_below : ℕ → ℕ → Option ℕ
+char_byte_below zero c = none
+char_byte_below (suc n) c =
+    Option-elim (char_byte_below n c) (cond (eqb (byte_char n) c) (some n) none) some
+
+abbrev pub char_byte : ℕ → Option ℕ
+char_byte c = char_byte_below 256 c
+
+abbrev pub token_bytes : List ℕ → Option Bytes
+token_bytes text = all_some (map char_byte text)
+
+-- vocab.json: an object from each token's text to its id.
+unfoldable pub vocab_entries : Members → Option Vocab
+vocab_entries no_members = some []
+vocab_entries (member_then key v ms) =
+    then (token_bytes key) λ b. then (as_nat v) λ id. then (vocab_entries ms) λ rest. some ((b, id) ∷ rest)
+
+abbrev pub vocab_of : List ℕ → Option Vocab
+vocab_of text = then (parse text) λ j. elim j [ object ms ↦ vocab_entries ms | _ ↦ none ]
+
+-- merges.txt: lines split at line feeds. A first line that starts with # is a header. Each
+-- other line that is not empty is two texts separated by one space: a pair to merge, in rank order.
+unfoldable pub lines : List ℕ → List (List ℕ)
+lines [] = [ [] ]
+lines (c ∷ cs) =
+    cond (eqb c 10) ([] ∷ lines cs)
+      (elim (lines cs) [ [] ↦ [ [ c ] ] | l ∷ ls ↦ (c ∷ l) ∷ ls ])
+
+-- The text before the first space, and the text after it, if there is exactly one space.
+unfoldable pub halves : List ℕ → Option (List ℕ × List ℕ)
+halves [] = none
+halves (c ∷ cs) =
+    cond (eqb c 32)
+      (cond (no_space cs) (some ([], cs)) none)
+      (then (halves cs) λ h. some (c ∷ h.0, h.1))
+  where
+    no_space : List ℕ → Bool
+    no_space [] = true
+    no_space (d ∷ ds) = cond (eqb d 32) false (no_space ds)
+
+unfoldable pub merge_lines : List (List ℕ) → Option Merges
+merge_lines [] = some []
+merge_lines (l ∷ ls) =
+    elim l
+      [ [] ↦ merge_lines ls
+      | c ∷ cs ↦
+          then (halves (c ∷ cs)) λ h.
+          then (token_bytes h.0) λ a. then (token_bytes h.1) λ b.
+          cond (ltb 0 (length₀ a) && ltb 0 (length₀ b))
+            (then (merge_lines ls) λ rest. some ((a, b) ∷ rest)) none ]
+  where
+    length₀ : List ℕ → ℕ
+    length₀ [] = 0
+    length₀ (x ∷ xs) = suc (length₀ xs)
+
+abbrev pub merges_of : List ℕ → Option Merges
+merges_of text =
+    elim (lines text)
+      [ [] ↦ some []
+      | first ∷ rest ↦
+          elim first [ [] ↦ merge_lines ([] ∷ rest) | c ∷ cs ↦ cond (eqb c 35) (merge_lines rest) (merge_lines ((c ∷ cs) ∷ rest)) ] ]
+
+-- The tables that the two files hold, when both are UTF-8 text in these forms.
+abbrev pub TablesOf : (vocab_file merges_file : Bytes) → Tables → Type 0
+TablesOf vocab_file merges_file T =
+    (vt : List ℕ) × (mt : List ℕ) × IsText vocab_file vt × IsText merges_file mt
+      × (vocab_of vt ≡ some T.vocab) × (merges_of mt ≡ some T.merges)

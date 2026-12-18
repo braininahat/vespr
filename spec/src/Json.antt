@@ -1,0 +1,208 @@
+-- JSON text, RFC 8259, read from code points. Both vocab.json and the header of a safetensors
+-- file are JSON. A number is kept as the text it was written with; strings have their escapes
+-- undone, and a lone surrogate escape is refused.
+from Prim.Native.Nat use ℕ, suc, zero, ◌*◌, ◌+◌, ◌-◌
+from native.Bool use eqb, leb, ltb
+from native.List use length
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, Option-elim, none, some
+from vespr.Tokenizer use run
+
+mutual
+  pub data Json : Type 0 where
+    null : Json
+    boolean : Bool → Json
+    number : List ℕ → Json
+    string : List ℕ → Json
+    array : Values → Json
+    object : Members → Json
+
+  -- The values of an array, in order.
+  pub data Values : Type 0 where
+    no_values : Values
+    value_then : Json → Values → Values
+
+  -- The members of an object, in order: each key, as code points, with its value.
+  pub data Members : Type 0 where
+    no_members : Members
+    member_then : List ℕ → Json → Members → Members
+
+-- Chaining steps that may fail.
+abbrev pub then {ℓ κ} : {A : Type ℓ} {B : Type κ} → Option A → (A → Option B) → Option B
+then o k = Option-elim o none k
+
+-- Space, tab, line feed, carriage return.
+abbrev pub is_ws : ℕ → Bool
+is_ws c = eqb c 32 || eqb c 9 || eqb c 10 || eqb c 13
+
+unfoldable pub skip_ws : List ℕ → List ℕ
+skip_ws [] = []
+skip_ws (c ∷ cs) = cond (is_ws c) (skip_ws cs) (c ∷ cs)
+
+abbrev pub is_digit : ℕ → Bool
+is_digit c = leb 48 c && leb c 57
+
+unfoldable pub drop_n {ℓ} : {A : Type ℓ} → ℕ → List A → List A
+drop_n zero s = s
+drop_n (suc n) [] = []
+drop_n (suc n) (c ∷ cs) = drop_n n cs
+
+unfoldable pub take_n {ℓ} : {A : Type ℓ} → ℕ → List A → List A
+take_n zero s = []
+take_n (suc n) [] = []
+take_n (suc n) (c ∷ cs) = c ∷ take_n n cs
+
+-- The prefix k, then what follows it.
+unfoldable pub after : List ℕ → List ℕ → Option (List ℕ)
+after [] s = some s
+after (k ∷ ks) [] = none
+after (k ∷ ks) (c ∷ cs) = cond (eqb k c) (after ks cs) none
+
+-- Numbers: -? (0 | [1-9][0-9]*) (\.[0-9]+)? ([eE][+-]?[0-9]+)?, as a count of code points.
+abbrev pub int_length : List ℕ → ℕ
+int_length s =
+    Option-elim (after [ 48 ] s) (run is_digit s) λ rest. 1
+
+abbrev pub frac_length : List ℕ → ℕ
+frac_length s =
+    Option-elim (after [ 46 ] s) 0 λ rest. cond (eqb (run is_digit rest) 0) 0 (suc (run is_digit rest))
+
+abbrev pub sign_length : List ℕ → ℕ
+sign_length s = Option-elim (after [ 43 ] s) (Option-elim (after [ 45 ] s) 0 λ r. 1) λ r. 1
+
+abbrev pub exp_length : List ℕ → ℕ
+exp_length s =
+    Option-elim (Option-elim (after [ 101 ] s) (after [ 69 ] s) some) 0 λ rest.
+      cond (eqb (run is_digit (drop_n (sign_length rest) rest)) 0) 0
+        (suc (sign_length rest + run is_digit (drop_n (sign_length rest) rest)))
+
+-- The number at the start of s, and what follows it.
+abbrev pub number_at : List ℕ → Option (List ℕ × List ℕ)
+number_at s =
+    let minus : ℕ = Option-elim (after [ 45 ] s) 0 λ r. 1 in
+    let s₁ : List ℕ = drop_n minus s in
+    let i : ℕ = int_length s₁ in
+    let s₂ : List ℕ = drop_n i s₁ in
+    let f : ℕ = frac_length s₂ in
+    let e : ℕ = exp_length (drop_n f s₂) in
+    let n : ℕ = minus + i + f + e in
+    cond (eqb i 0) none (some (take_n n s, drop_n n s))
+
+-- Strings
+
+abbrev pub hex_digit : ℕ → Option ℕ
+hex_digit c =
+    cond (leb 48 c && leb c 57) (some (c - 48))
+      (cond (leb 97 c && leb c 102) (some (c - 87)) (cond (leb 65 c && leb c 70) (some (c - 55)) none))
+
+-- uXXXX after a backslash: four hex digits, and what follows.
+unfoldable pub hex4 : List ℕ → Option (ℕ × List ℕ)
+hex4 (a ∷ b ∷ c ∷ d ∷ rest) =
+    then (hex_digit a) λ x. then (hex_digit b) λ y. then (hex_digit c) λ z. then (hex_digit d) λ w.
+      some (((x * 16 + y) * 16 + z) * 16 + w, rest)
+hex4 s = none
+
+-- The code point of an escape, the backslash already read, and what follows it. A high
+-- surrogate must be followed by a low one, escaped; the two stand for one code point.
+abbrev pub escape : List ℕ → Option (ℕ × List ℕ)
+escape [] = none
+escape (c ∷ cs) =
+    cond (eqb c 34) (some (34, cs)) (cond (eqb c 92) (some (92, cs)) (cond (eqb c 47) (some (47, cs))
+    (cond (eqb c 98) (some (8, cs)) (cond (eqb c 102) (some (12, cs)) (cond (eqb c 110) (some (10, cs))
+    (cond (eqb c 114) (some (13, cs)) (cond (eqb c 116) (some (9, cs))
+    (cond (eqb c 117)
+      (then (hex4 cs) λ hi.
+        cond (ltb hi.0 55296 || leb 57344 hi.0) (some hi)
+          (cond (leb 56320 hi.0) none
+            (then (after [ 92, 117 ] hi.1) λ more. then (hex4 more) λ lo.
+              cond (leb 56320 lo.0 && ltb lo.0 57344)
+                (some (65536 + (hi.0 - 55296) * 1024 + (lo.0 - 56320), lo.1)) none)))
+      none))))))))
+
+-- The characters of a string up to its closing quote, and what follows that quote. Control
+-- characters must be escaped. f is fuel: one per character is enough.
+unfoldable pub chars : ℕ → List ℕ → Option (List ℕ × List ℕ)
+chars zero s = none
+chars (suc f) [] = none
+chars (suc f) (c ∷ cs) =
+    cond (eqb c 34) (some ([], cs))
+      (cond (eqb c 92)
+        (then (escape cs) λ e. then (chars f e.1) λ r. some (e.0 ∷ r.0, r.1))
+        (cond (ltb c 32) none (then (chars f cs) λ r. some (c ∷ r.0, r.1))))
+
+-- Values, arrays and objects. f is fuel: each nested call has read at least one character
+-- since the last, so one more than the length of the text is enough.
+unfoldable mutual
+  pub value : ℕ → List ℕ → Option (Json × List ℕ)
+  value zero s = none
+  value (suc f) s =
+      let t : List ℕ = skip_ws s in
+      Option-elim (after [ 110, 117, 108, 108 ] t) (
+      Option-elim (after [ 116, 114, 117, 101 ] t) (
+      Option-elim (after [ 102, 97, 108, 115, 101 ] t) (
+      Option-elim (after [ 34 ] t) (
+      Option-elim (after [ 91 ] t) (
+      Option-elim (after [ 123 ] t) (
+        then (number_at t) λ n. some (number n.0, skip_ws n.1))
+        λ r. then (members_open f (skip_ws r)) λ m. some (object m.0, m.1))
+        λ r. then (elements_open f (skip_ws r)) λ v. some (array v.0, v.1))
+        λ r. then (chars (length r) r) λ str. some (string str.0, skip_ws str.1))
+        λ r. some (boolean false, skip_ws r))
+        λ r. some (boolean true, skip_ws r))
+        λ r. some (null, skip_ws r)
+
+  -- After `[`: `]`, or one or more values separated by commas, then `]`.
+  pub elements_open : ℕ → List ℕ → Option (Values × List ℕ)
+  elements_open zero s = none
+  elements_open (suc f) s =
+      Option-elim (after [ 93 ] s) (elements f s) λ r. some (no_values, skip_ws r)
+
+  pub elements : ℕ → List ℕ → Option (Values × List ℕ)
+  elements zero s = none
+  elements (suc f) s =
+      then (value f s) λ v.
+        Option-elim (after [ 93 ] v.1)
+          (then (after [ 44 ] v.1) λ r. then (elements f r) λ vs. some (value_then v.0 vs.0, vs.1))
+          λ r. some (value_then v.0 no_values, skip_ws r)
+
+  -- After `{`: `}`, or one or more `"key": value` separated by commas, then `}`.
+  pub members_open : ℕ → List ℕ → Option (Members × List ℕ)
+  members_open zero s = none
+  members_open (suc f) s =
+      Option-elim (after [ 125 ] s) (members f s) λ r. some (no_members, skip_ws r)
+
+  pub members : ℕ → List ℕ → Option (Members × List ℕ)
+  members zero s = none
+  members (suc f) s =
+      then (after [ 34 ] s) λ r. then (chars (length r) r) λ key.
+      then (after [ 58 ] (skip_ws key.1)) λ r₂. then (value f r₂) λ v.
+        Option-elim (after [ 125 ] v.1)
+          (then (after [ 44 ] v.1) λ r₃. then (members f (skip_ws r₃)) λ ms.
+            some (member_then key.0 v.0 ms.0, ms.1))
+          λ r₄. some (member_then key.0 v.0 no_members, skip_ws r₄)
+
+-- A whole JSON text: one value, with only whitespace around it.
+abbrev pub parse : List ℕ → Option Json
+parse s =
+    then (value (suc (length s)) s) λ v.
+      Option-elim (after [] v.1) none λ rest. cond (eqb (length rest) 0) (some v.0) none
+
+-- The value of the first member with this key.
+unfoldable pub field : Members → List ℕ → Option Json
+field no_members k = none
+field (member_then key v ms) k = cond (same key k) (some v) (field ms k)
+  where
+    same : List ℕ → List ℕ → Bool
+    same [] [] = true
+    same [] (y ∷ ys) = false
+    same (x ∷ xs) [] = false
+    same (x ∷ xs) (y ∷ ys) = eqb x y && same xs ys
+
+-- A natural number written with digits only.
+unfoldable pub digits_value : ℕ → List ℕ → Option ℕ
+digits_value acc [] = some acc
+digits_value acc (c ∷ cs) = cond (is_digit c) (digits_value (acc * 10 + (c - 48)) cs) none
+
+abbrev pub as_nat : Json → Option ℕ
+as_nat j = elim j [ number t ↦ elim t [ [] ↦ none | c ∷ cs ↦ cond (eqb c 48) (cond (eqb (length cs) 0) (some 0) none) (digits_value 0 (c ∷ cs)) ] | _ ↦ none ]

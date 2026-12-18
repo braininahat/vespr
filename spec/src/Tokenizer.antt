@@ -1,0 +1,206 @@
+-- GPT-2's tokenizer, from the code points of a prompt to token ids, and from token ids to bytes.
+-- It follows OpenAI's encoder.py: a regular expression splits the text into pieces, each piece's
+-- UTF-8 bytes are merged by byte-pair encoding, and each merged byte string is looked up.
+-- Special tokens such as <|endoftext|> are not recognized in a prompt: there they are plain text.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌
+from native.Bool use eqb, leb, ltb
+from native.List use drop, length, take
+from std.Bool use Bool, So, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Option use Option, Option-elim, none, some
+from std.Path use ◌≡◌
+from vespr.Unicode use letters, numbers, spaces
+
+-- Text
+
+-- A byte string, and a piece of text as code points.
+abbrev pub Bytes : Type 0
+Bytes = List ℕ
+
+-- RFC 3629: the bytes of one code point.
+unfoldable pub utf8_char : ℕ → Bytes
+utf8_char c =
+    cond (ltb c 128) [ c ]
+      (cond (ltb c 2048) [ 192 + c / 64, 128 + c % 64 ]
+        (cond (ltb c 65536) [ 224 + c / 4096, 128 + c / 64 % 64, 128 + c % 64 ]
+          [ 240 + c / 262144, 128 + c / 4096 % 64, 128 + c / 64 % 64, 128 + c % 64 ]))
+
+unfoldable pub utf8 : List ℕ → Bytes
+utf8 [] = []
+utf8 (c ∷ cs) = utf8_char c ++ utf8 cs
+
+-- A code point that UTF-8 may carry: not a surrogate, and at most U+10FFFF.
+abbrev pub is_scalar : ℕ → Bool
+is_scalar c = ltb c 55296 || (ltb 57343 c && ltb c 1114112)
+
+unfoldable pub all_scalar : List ℕ → Bool
+all_scalar [] = true
+all_scalar (c ∷ cs) = is_scalar c && all_scalar cs
+
+-- The bytes are the UTF-8 text of the code points cs.
+abbrev pub IsText : Bytes → List ℕ → Type 0
+IsText bytes cs = (utf8 cs ≡ bytes) × So (all_scalar cs)
+
+-- Character classes
+
+unfoldable pub in_ranges : List (ℕ × ℕ) → ℕ → Bool
+in_ranges [] c = false
+in_ranges (r ∷ rs) c = (leb r.0 c && leb c r.1) || in_ranges rs c
+
+abbrev pub is_letter : ℕ → Bool
+is_letter c = in_ranges letters c
+
+abbrev pub is_number : ℕ → Bool
+is_number c = in_ranges numbers c
+
+abbrev pub is_space : ℕ → Bool
+is_space c = in_ranges spaces c
+
+abbrev pub is_other : ℕ → Bool
+is_other c = not (is_letter c || is_number c || is_space c)
+
+-- Splitting text into pieces, by GPT-2's pattern
+--   's|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+
+-- which takes, at each point, the first alternative that matches, as long as it can.
+
+-- How many characters at the start of s pass p.
+unfoldable pub run : (ℕ → Bool) → List ℕ → ℕ
+run p [] = 0
+run p (c ∷ cs) = cond (p c) (suc (run p cs)) 0
+
+unfoldable pub starts_with : List ℕ → List ℕ → Bool
+starts_with [] s = true
+starts_with (k ∷ ks) [] = false
+starts_with (k ∷ ks) (c ∷ cs) = eqb k c && starts_with ks cs
+
+-- 's 't 're 've 'm 'll 'd, in the pattern's order.
+abbrev pub contractions : List (List ℕ)
+contractions =
+    [ [ 39, 115 ], [ 39, 116 ], [ 39, 114, 101 ], [ 39, 118, 101 ], [ 39, 109 ], [ 39, 108, 108 ],
+      [ 39, 100 ] ]
+
+-- The length of the first contraction that s starts with, or 0.
+unfoldable pub contraction : List (List ℕ) → List ℕ → ℕ
+contraction [] s = 0
+contraction (k ∷ ks) s = cond (starts_with k s) (length k) (contraction ks s)
+
+-- ` ?X+` for the class p: a space if one is followed by p, then all the p that follow. Else 0.
+unfoldable pub spaced_run : (ℕ → Bool) → List ℕ → ℕ
+spaced_run p [] = 0
+spaced_run p (c ∷ cs) = cond (eqb c 32 && ltb 0 (run p cs)) (suc (run p cs)) (run p (c ∷ cs))
+
+-- `\s+(?!\S)|\s+`: the run of whitespace, less its last character if text follows the run and
+-- the run is longer than one. Else 0.
+abbrev pub space_run : List ℕ → ℕ
+space_run s =
+    let k : ℕ = run is_space s in
+    cond (eqb k 0) 0 (cond (eqb k (length s)) k (cond (leb 2 k) (k - 1) 1))
+
+unfoldable pub first_match : List ℕ → ℕ
+first_match [] = 0
+first_match (n ∷ ns) = cond (eqb n 0) (first_match ns) n
+
+-- How many characters the pattern takes from the start of s.
+abbrev pub piece_length : List ℕ → ℕ
+piece_length s =
+    first_match
+      [ contraction contractions s, spaced_run is_letter s, spaced_run is_number s,
+        spaced_run is_other s, space_run s ]
+
+-- Every character is a letter, a number, whitespace or other, so a piece is never empty; the
+-- `1` below is never used, but makes the progress plain. f is fuel: one per character is enough.
+unfoldable pub split : ℕ → List ℕ → List (List ℕ)
+split zero s = []
+split (suc f) [] = []
+split (suc f) (c ∷ cs) =
+    let n : ℕ = cond (eqb (piece_length (c ∷ cs)) 0) 1 (piece_length (c ∷ cs)) in
+    take n (c ∷ cs) ∷ split f (drop n (c ∷ cs))
+
+abbrev pub pieces : List ℕ → List (List ℕ)
+pieces s = split (length s) s
+
+-- Byte-pair encoding
+
+unfoldable pub bytes_eq : Bytes → Bytes → Bool
+bytes_eq [] [] = true
+bytes_eq [] (y ∷ ys) = false
+bytes_eq (x ∷ xs) [] = false
+bytes_eq (x ∷ xs) (y ∷ ys) = eqb x y && bytes_eq xs ys
+
+-- The merges, in the order of merges.txt; a pair's rank is its place in the list.
+abbrev pub Merges : Type 0
+Merges = List (Bytes × Bytes)
+
+unfoldable pub rank : Merges → Bytes → Bytes → Option ℕ
+rank [] a b = none
+rank (m ∷ ms) a b =
+    cond (bytes_eq m.0 a && bytes_eq m.1 b) (some 0) (Option-elim (rank ms a b) none λ r. some (suc r))
+
+abbrev pub Ranked : Type 0
+Ranked = ℕ × Bytes × Bytes
+
+-- Of two ranked pairs, the one of lower rank; the first on a tie.
+unfoldable pub lower : Option Ranked → Option Ranked → Option Ranked
+lower none y = y
+lower (some x) none = some x
+lower (some x) (some y) = cond (leb x.0 y.0) (some x) (some y)
+
+-- The adjacent pair of lowest rank in the word a ∷ w, if any pair has a rank.
+unfoldable pub best_from : Merges → Bytes → List Bytes → Option Ranked
+best_from M a [] = none
+best_from M a (b ∷ w) = lower (Option-elim (rank M a b) none λ r. some (r, a, b)) (best_from M b w)
+
+-- Every occurrence of the pair a, b in the word, from the left, joined into one symbol.
+unfoldable pub join : Bytes → Bytes → List Bytes → List Bytes
+join a b [] = []
+join a b (x ∷ []) = [ x ]
+join a b (x ∷ y ∷ w) = cond (bytes_eq x a && bytes_eq y b) ((x ++ y) ∷ join a b w) (x ∷ join a b (y ∷ w))
+
+-- Join the lowest-ranked pair until no pair has a rank. Each join shortens the word, so f, one
+-- per symbol, is enough fuel.
+unfoldable pub merge : Merges → ℕ → List Bytes → List Bytes
+merge M zero w = w
+merge M (suc f) [] = []
+merge M (suc f) (a ∷ w) = Option-elim (best_from M a w) (a ∷ w) λ p. merge M f (join p.1 p.2 (a ∷ w))
+
+abbrev pub bpe : Merges → Bytes → List Bytes
+bpe M bytes = merge M (length bytes) (map (λ b. [ b ]) bytes)
+
+-- Token ids
+
+-- Each token's byte string with its id, as in vocab.json.
+abbrev pub Vocab : Type 0
+Vocab = List (Bytes × ℕ)
+
+unfoldable pub lookup : Vocab → Bytes → Option ℕ
+lookup [] s = none
+lookup (e ∷ es) s = cond (bytes_eq e.0 s) (some e.1) (lookup es s)
+
+-- The bytes of a token id: the first entry with that id.
+unfoldable pub spelling : Vocab → ℕ → Option Bytes
+spelling [] i = none
+spelling (e ∷ es) i = cond (eqb e.1 i) (some e.0) (spelling es i)
+
+-- All of them, or none if any is missing.
+unfoldable pub all_some {ℓ} : {A : Type ℓ} → List (Option A) → Option (List A)
+all_some [] = some []
+all_some (o ∷ os) = Option-elim o none λ x. Option-elim (all_some os) none λ xs. some (x ∷ xs)
+
+unfoldable pub concat {ℓ} : {A : Type ℓ} → List (List A) → List A
+concat [] = []
+concat (x ∷ xs) = x ++ concat xs
+
+pub record Tables : Type 0 where
+  pub vocab : Vocab
+  pub merges : Merges
+
+abbrev pub encode_piece : Tables → List ℕ → Option (List ℕ)
+encode_piece T piece = all_some (map (lookup T.vocab) (bpe T.merges (utf8 piece)))
+
+-- The token ids of a text, given as code points.
+abbrev pub encode : Tables → List ℕ → Option (List ℕ)
+encode T text = Option-elim (all_some (map (encode_piece T) (pieces text))) none λ ids. some (concat ids)
+
+-- The bytes that a list of token ids stands for.
+abbrev pub decode : Vocab → List ℕ → Option Bytes
+decode V ids = Option-elim (all_some (map (spelling V) ids)) none λ parts. some (concat parts)

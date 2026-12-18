@@ -1,7 +1,13 @@
 -- The Spec of Vespr's first demo: what GPT-2 small computes, over the real numbers.
 -- A reader checks this folder against the GPT-2 paper and code; everything else is proved against it.
 pub mod Real
+pub mod Unicode
+pub mod Tokenizer
+pub mod Json
+pub mod Files
+pub mod Safetensors
 pub mod Linear
 pub mod Ops
 pub mod Gpt2
 pub mod Greedy
+mod Checks
