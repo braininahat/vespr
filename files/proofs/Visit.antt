@@ -1,0 +1,218 @@
+-- `read_file`: its open, its reads, and its close.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Visit ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ
+use Rattle.files.crate.needs
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends
+from Rattle.files.specs.Claims use
+    Failed, IsOpen, IsPath, ReadRest, Reading, ReadsFile, ReadsWhole, Visited, Visiting, is_close,
+    is_path, is_transfer
+from Rattle.files.specs.Lemmas use all_after, both, closes_too, ends_at_zero, not_path, reads_only
+from Rattle.std.specs.System.Io use Exchange
+from Rattle.std.specs.System.Linux use Appends, Gave, is_string, request
+from RattleDenotation.Platform use SystemRequest
+from RattleGenerated.Prelude use None, Option, Some
+from RattleIntegers.Integer use negsuc, pos, positive_part, ℤ, ◌<ℤ◌, ◌≤ℤ◌
+from RattleLanguage.Options use all
+from RattleStatements.Proofs.OwnCalls use own_steps
+from native.Bool use eqb, leb
+from native.List use length, length-append
+from std.Bool use true, ◌&&◌, ◌||◌
+from std.List use
+    List, [], append-nil, append_assoc, mem-append_left, mem-cons_of_mem, mem-cons_self, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- One call
+
+pub is_string_of : (text : List ℕ) → is_path text ≡ true → is_string (text ++ [ 0 ]) ≡ true
+is_string_of text ok =
+    let (each, short) = both _ _ ok in
+    let fits : leb (length (text ++ [ 0 ])) 4096 ≡ true = grind_qf (short, length-append text [ 0 ]) in
+    λ i. ends_at_zero text each i && fits i
+
+pub as_descriptor : (answer : ℤ) (descriptor : ℕ)
+    → pos 0 ≤ℤ answer
+    → descriptor ≡ positive_part answer
+    → answer ≡ pos descriptor
+as_descriptor (pos _) _ _ is = ap pos (sym is)
+as_descriptor (negsuc _) _ never _ = absurd (grind_qf only never)
+
+pub as_error : (answer : ℤ) → answer <ℤ pos 0 → (code : ℕ) × (answer ≡ negsuc code)
+as_error (pos _) never = absurd (grind_qf only never)
+as_error (negsuc code) _ = (code, refl)
+
+pub opened_by : {path name : List ℕ} {before after : List Exchange}
+    → name ≡ path ++ [ 0 ]
+    → (it : Appends (request "openat" [ 0xffffff9c, 0x80100, 0 ] [ name ]) before after)
+    → IsOpen (path ++ [ 0 ]) it.call
+opened_by named it =
+    sym (it.is_call.0 ∙ ap (λ text. request "openat" [ 0xffffff9c, 0x80100, 0 ] [ text ]) named)
+
+pub closed_by : {descriptor : ℕ} {before after : List Exchange}
+    → (it : Appends (request "close" [ descriptor ] []) before after)
+    → is_close descriptor it.call ≡ true
+closed_by {descriptor} it =
+    ap (λ (asked : SystemRequest). is_close descriptor (record it.call { request = asked })) it.is_call.0
+    ∙ grind_qf
+
+-- ---- The visit
+
+-- What it read, as what the visit did.
+finish : {path : List ℕ} {descriptor : ℕ} (opening : Exchange) (reads : List Exchange) (closing : Exchange)
+    → IsOpen (path ++ [ 0 ]) opening
+    → opening.result ≡ pos descriptor
+    → is_close descriptor closing ≡ true
+    → (result : Option (List ℕ))
+    → elim result [ Some bytes ↦ ReadsWhole descriptor reads bytes | None ↦ Failed reads ]
+    → elim result [
+      | Some bytes ↦ ReadsFile path (opening ∷ (reads ++ [ closing ])) bytes
+      | None ↦ Failed (opening ∷ (reads ++ [ closing ])) ⊎ (([] ≡ opening ∷ (reads ++ [ closing ])) × ¬ IsPath path)
+    ]
+finish opening reads closing opens gave closes (Some bytes) whole = record {
+  opening = opening;
+  descriptor = _;
+  reads = reads;
+  closing = closing;
+  shape = refl;
+  opens = opens;
+  gave = gave;
+  read = whole;
+  closes = closes;
+}
+finish opening reads closing _ _ _ None (call, was, code, is) =
+    inl (call, mem-cons_of_mem opening (mem-append_left [ closing ] was), code, is)
+
+mod _ {path : List ℕ} {old : List Exchange} (opening : Exchange) (opens : IsOpen (path ++ [ 0 ]) opening)
+    where
+  pub just_opened : Visiting path old (old ++ [ opening ])
+  just_opened = ([ opening ], refl, inr (opening, [], refl, opens, inl refl))
+
+  pub open_failed : (code : ℕ) → opening.result ≡ negsuc code → Visited path old (old ++ [ opening ]) None
+  open_failed code is =
+      ([ opening ], refl, inr (opening, [], refl, opens, inl refl), inl (opening, mem-cons_self, code, is))
+
+  mod _ {descriptor : ℕ} (gave : opening.result ≡ pos descriptor) where
+    shape : {calls : List Exchange} {now : List Exchange}
+        → (old ++ [ opening ]) ++ calls ≡ now
+        → old ++ (opening ∷ calls) ≡ now
+    shape {calls} is = sym (append_assoc old [ opening ] calls) ∙ is
+
+    pub reading_file : {now : List Exchange} → Reading descriptor (old ++ [ opening ]) now → Visiting path old now
+    reading_file (calls, is, each) =
+        (opening ∷ calls, shape is,
+          inr (opening, calls, refl, opens, inr (descriptor, gave, reads_only descriptor calls each)))
+
+    mod _ {middle now : List Exchange} {result : Option (List ℕ)}
+        (read : ReadRest descriptor (old ++ [ opening ]) middle result)
+        (it : Appends (request "close" [ descriptor ] []) middle now) where
+      is_all : old ++ (opening ∷ (read.0 ++ [ it.call ])) ≡ now
+      is_all =
+          shape
+            (sym (append_assoc (old ++ [ opening ]) read.0 [ it.call ]) ∙ ap (◌++ [ it.call ]) read.1
+              ∙ it.is_next)
+
+      each : all (λ call. is_transfer "read" descriptor call || is_close descriptor call)
+          (read.0 ++ [ it.call ])
+          ≡ true
+      each =
+          all_after (λ call. is_transfer "read" descriptor call || is_close descriptor call) read.0 it.call
+            (reads_only descriptor read.0 read.2) (closes_too descriptor it.call (closed_by it))
+
+      pub closing_file : Visiting path old now
+      closing_file =
+          (opening ∷ (read.0 ++ [ it.call ]), is_all,
+            inr (opening, read.0 ++ [ it.call ], refl, opens, inr (descriptor, gave, each)))
+
+      pub closed_file : Visited path old now result
+      closed_file =
+          (opening ∷ (read.0 ++ [ it.call ]), is_all,
+            inr (opening, read.0 ++ [ it.call ], refl, opens, inr (descriptor, gave, each)),
+            finish opening read.0 it.call opens gave (closed_by it) result read.3)
+
+-- ---- The goals
+
+pub read_file-returns-then-not-is_path {𝓁} : needs.read_file-returns-then-not-is_path-goal {𝓁}
+read_file-returns-then-not-is_path known = record {
+  plain = tt;
+  io = ([], append-nil known.io.old, inl refl,
+      inr (refl, not_path known.args.path.now (sym known.is_path.ensures.value ∙ known.if-not-is_path.is)));
+}
+
+pub read_file-openat-answer-requires {𝓁} : needs.read_file-openat-answer-requires-goal {𝓁}
+read_file-openat-answer-requires known =
+    let ok = sym known.is_path.ensures.value ∙ known.if-not-is_path.is in
+    let named : known.as_slice.result.now ≡ known.args.path.now ++ [ 0 ] =
+      known.as_slice.ensures.value ∙ known.push.ensures.value
+      ∙ ap (◌++ [ 0 ])
+          (equal_appends known.extend_from_slice.ensures.value
+            ∙ ap (◌++ known.args.path.now) known.with_capacity-name.ensures.value) in
+    record {
+      plain = record { string_2 = rw named (is_string_of known.args.path.now ok); may_pass = refl };
+      io = tt;
+    }
+
+pub read_file-returns-then-answer-lt0 {𝓁} : needs.read_file-returns-then-answer-lt0-goal {𝓁}
+read_file-returns-then-answer-lt0 known =
+    let named : known.as_slice.result.now ≡ known.args.path.now ++ [ 0 ] =
+      known.as_slice.ensures.value ∙ known.push.ensures.value
+      ∙ ap (◌++ [ 0 ])
+          (equal_appends known.extend_from_slice.ensures.value
+            ∙ ap (◌++ known.args.path.now) known.with_capacity-name.ensures.value) in
+    let (opened, gave) = known.openat-answer.ensures.io in
+    let opens = opened_by named opened in
+    let (code, failed) = as_error known.openat-answer.result known.if-answer-lt0.is in
+    record {
+      plain = tt;
+      io =
+          subst (λ now. Visited known.args.path.now known.io.old now None) opened.is_next
+            (open_failed opened.call opens code (sym gave.0 ∙ failed));
+    }
+
+pub read_file-read_rest-bytes-always {𝓁} : needs.read_file-read_rest-bytes-always-goal {𝓁}
+read_file-read_rest-bytes-always known =
+    let named : known.as_slice.result.now ≡ known.args.path.now ++ [ 0 ] =
+      known.as_slice.ensures.value ∙ known.push.ensures.value
+      ∙ ap (◌++ [ 0 ])
+          (equal_appends known.extend_from_slice.ensures.value
+            ∙ ap (◌++ known.args.path.now) known.with_capacity-name.ensures.value) in
+    let (opened, gave) = known.openat-answer.ensures.io in
+    let opens = opened_by named opened in
+    let gives : opened.call.result ≡ pos known.descriptor.result =
+      sym gave.0 ∙ as_descriptor _ _ known.if-answer-lt0.is known.descriptor.is in
+    let after : known.io.old ++ [ opened.call ] ≡ known.openat-answer.io = opened.is_next in
+    own_steps λ now reading.
+      reading_file opened.call opens gives (subst (λ before. Reading known.descriptor.result before now) (sym after) reading)
+
+pub read_file-close-always {𝓁} : needs.read_file-close-always-goal {𝓁}
+read_file-close-always known =
+    let named : known.as_slice.result.now ≡ known.args.path.now ++ [ 0 ] =
+      known.as_slice.ensures.value ∙ known.push.ensures.value
+      ∙ ap (◌++ [ 0 ])
+          (equal_appends known.extend_from_slice.ensures.value
+            ∙ ap (◌++ known.args.path.now) known.with_capacity-name.ensures.value) in
+    let (opened, gave) = known.openat-answer.ensures.io in
+    let opens = opened_by named opened in
+    let gives : opened.call.result ≡ pos known.descriptor.result =
+      sym gave.0 ∙ as_descriptor _ _ known.if-answer-lt0.is known.descriptor.is in
+    let after : known.io.old ++ [ opened.call ] ≡ known.openat-answer.io = opened.is_next in
+    let read = subst (λ before. ReadRest known.descriptor.result before known.read_rest-bytes.io known.read_rest-bytes.result) (sym after)
+        known.read_rest-bytes.ensures.io in
+    own_steps λ now closing. closing_file opened.call opens gives read closing
+
+pub read_file-returns {𝓁} : needs.read_file-returns-goal {𝓁}
+read_file-returns known =
+    let named : known.as_slice.result.now ≡ known.args.path.now ++ [ 0 ] =
+      known.as_slice.ensures.value ∙ known.push.ensures.value
+      ∙ ap (◌++ [ 0 ])
+          (equal_appends known.extend_from_slice.ensures.value
+            ∙ ap (◌++ known.args.path.now) known.with_capacity-name.ensures.value) in
+    let (opened, gave) = known.openat-answer.ensures.io in
+    let opens = opened_by named opened in
+    let gives : opened.call.result ≡ pos known.descriptor.result =
+      sym gave.0 ∙ as_descriptor _ _ known.if-answer-lt0.is known.descriptor.is in
+    let after : known.io.old ++ [ opened.call ] ≡ known.openat-answer.io = opened.is_next in
+    let read = subst (λ before. ReadRest known.descriptor.result before known.read_rest-bytes.io known.read_rest-bytes.result) (sym after)
+        known.read_rest-bytes.ensures.io in
+    record { plain = tt; io = closed_file opened.call opens gives read known.close.ensures.io.0 }

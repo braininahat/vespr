@@ -1,0 +1,32 @@
+-- What each loop keeps.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Rattle.files.crate.given use is_path-given, read_rest-given, write_all-given
+from Rattle.files.specs.Lemmas use ReadSoFar, WroteSoFar
+from RattleLanguage.Options use all
+from native.Bool use ltb
+from native.List use length, take
+from std.List use List, ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub read_rest {𝓁} : read_rest-given {𝓁, _}
+read_rest = record {
+  loop-descriptor = λ now.
+      ReadSoFar now.args.descriptor now.io.old now.io.now (take now.filled now.buffer)
+      × (now.filled ≤ length now.buffer);
+}
+
+abbrev pub is_path {𝓁} : is_path-given {𝓁, _}
+is_path = record {
+  loop-rest = λ now.
+      (all (ltb 0) now.args.text.now ≡ all (ltb 0) now.rest.now) × (length now.args.text.now < 4096);
+}
+
+abbrev pub write_all {𝓁} : write_all-given {𝓁, _}
+write_all = record {
+  loop-rest = λ now.
+      (sent : List ℕ) × WroteSoFar now.args.descriptor now.io.old now.io.now sent
+      × (sent ++ now.rest.now ≡ now.args.bytes.now);
+}

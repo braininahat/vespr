@@ -1,0 +1,343 @@
+-- Lemmas for a `main`'s proof, and for this crate's own: how the functions' calls keep `Safe` true, and how
+-- each call adds to what they did. No contract rests on these.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from Rattle.files.specs.Claims use
+    Failed, InFile, IsAllowed, Opened, ReadRest, Reading, Safe, Visiting, Writing, WroteAll,
+    closes, gave_some, is_close, is_path, nothing_yet, one_more, opens, reads_file, reads_input,
+    succeeded, writes
+from Rattle.std.specs.Lemmas.Io use
+    count_is, is_a_read, is_a_write, or_true, read_adds_input, write_adds_output
+from Rattle.std.specs.System.Fs.Clauses use IsPath
+from Rattle.std.specs.System.Io use
+    Exchange, Reads, StartsWith, Writes, bytes_in, bytes_out, bytes_read, count_of, is_transfer
+from Rattle.std.specs.System.Linux use ends_at_first_zero
+from RattleGenerated.Prelude use None, Some
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from RattleLanguage.Options use all
+from native.Bool use ltb
+from native.List use get_or, length, take
+from std.Bool use Bool, false, true, ◌&&◌, ◌||◌
+from std.List use
+    List, Mem, [], append-nil, append_assoc, mem-append_left, mem-append_right, mem-cons_self,
+    ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Booleans and lists
+
+pub both : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
+both true true _ = (refl, refl)
+both true false never = absurd cc
+both false _ never = absurd cc
+
+pub either : (a b : Bool) → a || b ≡ true → (a ≡ true) ⊎ (b ≡ true)
+either true _ _ = inl refl
+either false true _ = inr refl
+either false false never = absurd cc
+
+pub all_more : (test : Exchange → Bool) (calls : List Exchange) (call : Exchange)
+    → all test (calls ++ [ call ]) ≡ (all test calls && test call)
+all_more _ [] _ = grind_qf
+all_more test (_ ∷ calls) call = grind_qf (all_more test calls call)
+
+pub all_after : (test : Exchange → Bool) (calls : List Exchange) (call : Exchange)
+    → all test calls ≡ true
+    → test call ≡ true
+    → all test (calls ++ [ call ]) ≡ true
+all_after test calls call before now = all_more test calls call ∙ λ i. before i && now i
+
+pub all_weaker : (test other : Exchange → Bool)
+    → ((call : Exchange) → test call ≡ true → other call ≡ true)
+    → (calls : List Exchange)
+    → all test calls ≡ true
+    → all other calls ≡ true
+all_weaker _ _ _ [] _ = refl
+all_weaker test other implies (call ∷ calls) each =
+    let (first, rest) = both _ _ each in
+    λ i. implies call first i && all_weaker test other implies calls rest i
+
+pub one_more_call : {old calls before after : List Exchange} {call : Exchange}
+    → old ++ calls ≡ before
+    → before ++ [ call ] ≡ after
+    → old ++ (calls ++ [ call ]) ≡ after
+one_more_call {old} {calls} {call = call} is is_next =
+    sym (append_assoc old calls [ call ]) ∙ ap (◌++ [ call ]) is ∙ is_next
+
+pub gave_some_of : (call : Exchange) (count : ℕ)
+    → call.result ≡ pos count
+    → 0 < count
+    → gave_some call ≡ true
+gave_some_of call count is some =
+    ap (λ (answer : ℤ). gave_some (record call { result = answer })) is ∙ grind_qf only some
+
+pub succeeded_of : (call : Exchange) (count : ℕ) → call.result ≡ pos count → succeeded call ≡ true
+succeeded_of call count is = ap (λ (answer : ℤ). succeeded (record call { result = answer })) is
+
+-- ---- Paths
+
+pub not_path : (text : List ℕ) → is_path text ≡ false → ¬ IsPath text
+not_path text never (each, short) = absurd (grind_qf only (never, each, short))
+
+pub ends_at_zero : (text : List ℕ) → all (ltb 0) text ≡ true → ends_at_first_zero (text ++ [ 0 ]) ≡ true
+ends_at_zero [] _ = refl
+ends_at_zero (zero ∷ _) never = absurd cc
+ends_at_zero (suc _ ∷ text) each = ends_at_zero text (both _ _ each).1
+
+-- ---- Reading
+
+-- Since `old`, the calls have been reads of the descriptor, each of which got some bytes: these, in all.
+pub record ReadSoFar (descriptor : ℕ) (old now : List Exchange) (bytes : List ℕ) : Type 0 where
+  pub calls : List Exchange
+  pub is : old ++ calls ≡ now
+  pub only_reads : all (is_transfer "read" descriptor) calls ≡ true
+  pub each_got_some : all gave_some calls ≡ true
+  pub got : bytes_in descriptor calls ≡ bytes
+
+pub read_none : (descriptor : ℕ) (old : List Exchange) → ReadSoFar descriptor old old []
+read_none _ old = record {
+  calls = [];
+  is = append-nil old;
+  only_reads = refl;
+  each_got_some = refl;
+  got = refl;
+}
+
+-- The same read, after other calls.
+abbrev pub read_alone : {file size : ℕ} {before after : List Exchange}
+    → (it : Reads file size before after) (calls : List Exchange)
+    → Reads file size calls (calls ++ [ it.call ])
+read_alone it _ = record {
+  call = it.call;
+  is_next = refl;
+  name = it.name;
+  arguments = it.arguments;
+  not_empty = it.not_empty;
+  at_most = it.at_most;
+  has_bytes = it.has_bytes;
+}
+
+mod _ {descriptor size : ℕ} {old before after : List Exchange} {bytes : List ℕ}
+    (so_far : ReadSoFar descriptor old before bytes) (it : Reads descriptor size before after) where
+  is_more : old ++ (so_far.calls ++ [ it.call ]) ≡ after
+  is_more = one_more_call so_far.is it.is_next
+
+  only_more : all (is_transfer "read" descriptor) (so_far.calls ++ [ it.call ]) ≡ true
+  only_more = all_after (is_transfer "read" descriptor) so_far.calls it.call so_far.only_reads (is_a_read it)
+
+  got_more : bytes_in descriptor (so_far.calls ++ [ it.call ]) ≡ bytes ++ bytes_read it.call
+  got_more = read_adds_input (read_alone it so_far.calls) ∙ ap (◌++ bytes_read it.call) so_far.got
+
+  pub reads_on : Reading descriptor old after
+  reads_on = (so_far.calls ++ [ it.call ], is_more, only_more)
+
+  pub read_more : (count : ℕ) (spare : List ℕ)
+      → it.call.result ≡ pos count
+      → 0 < count
+      → StartsWith spare it.call
+      → ReadSoFar descriptor old after (bytes ++ take count spare)
+  read_more count spare is some starts = record {
+    calls = so_far.calls ++ [ it.call ];
+    is = is_more;
+    only_reads = only_more;
+    each_got_some = all_after gave_some so_far.calls it.call so_far.each_got_some (gave_some_of it.call count is some);
+    got = got_more ∙ ap (bytes ++◌) (sym starts ∙ ap (λ n. take n spare) (count_is it.call count is));
+  }
+
+  pub read_ends : it.call.result ≡ pos 0 → ReadRest descriptor old after (Some bytes)
+  read_ends is = (so_far.calls ++ [ it.call ], is_more, only_more, record {
+    earlier = so_far.calls;
+    last = it.call;
+    ends = refl;
+    only_reads = only_more;
+    each_got_some = so_far.each_got_some;
+    found_end = is;
+    got =
+        got_more
+        ∙ ap (λ n. bytes ++ take n (get_or it.call.received 0 [])) (count_is it.call 0 is)
+        ∙ append-nil bytes;
+  })
+
+  pub read_fails : (code : ℕ) → it.call.result ≡ negsuc code → ReadRest descriptor old after None
+  read_fails code is = (so_far.calls ++ [ it.call ], is_more, only_more,
+    (it.call, mem-append_right so_far.calls mem-cons_self, code, is))
+
+-- ---- Writing
+
+-- Since `old`, the calls have been writes to the descriptor, none of which failed: these bytes, in all.
+pub record WroteSoFar (descriptor : ℕ) (old now : List Exchange) (bytes : List ℕ) : Type 0 where
+  pub calls : List Exchange
+  pub is : old ++ calls ≡ now
+  pub only_writes : all (is_transfer "write" descriptor) calls ≡ true
+  pub none_failed : all succeeded calls ≡ true
+  pub wrote : bytes_out descriptor calls ≡ bytes
+
+pub wrote_none : (descriptor : ℕ) (old : List Exchange) → WroteSoFar descriptor old old []
+wrote_none _ old = record {
+  calls = [];
+  is = append-nil old;
+  only_writes = refl;
+  none_failed = refl;
+  wrote = refl;
+}
+
+abbrev pub write_alone : {file : ℕ} {bytes : List ℕ} {before after : List Exchange}
+    → (it : Writes file bytes before after) (calls : List Exchange)
+    → Writes file bytes calls (calls ++ [ it.call ])
+write_alone it _ = record {
+  call = it.call;
+  is_next = refl;
+  name = it.name;
+  arguments = it.arguments;
+  not_empty = it.not_empty;
+  sent = it.sent;
+  at_most = it.at_most;
+}
+
+mod _ {descriptor : ℕ} {old before after : List Exchange} {sent left : List ℕ}
+    (so_far : WroteSoFar descriptor old before sent) (it : Writes descriptor left before after) where
+  wrote_is : old ++ (so_far.calls ++ [ it.call ]) ≡ after
+  wrote_is = one_more_call so_far.is it.is_next
+
+  only_written : all (is_transfer "write" descriptor) (so_far.calls ++ [ it.call ]) ≡ true
+  only_written = all_after (is_transfer "write" descriptor) so_far.calls it.call so_far.only_writes (is_a_write it)
+
+  pub writes_on : Writing descriptor old after
+  writes_on = (so_far.calls ++ [ it.call ], wrote_is, only_written)
+
+  pub wrote_more : (count : ℕ)
+      → it.call.result ≡ pos count
+      → WroteSoFar descriptor old after (sent ++ take count left)
+  wrote_more count is = record {
+    calls = so_far.calls ++ [ it.call ];
+    is = wrote_is;
+    only_writes = only_written;
+    none_failed = all_after succeeded so_far.calls it.call so_far.none_failed (succeeded_of it.call count is);
+    wrote =
+        write_adds_output (write_alone it so_far.calls)
+        ∙ ap (◌++ take (count_of it.call) left) so_far.wrote
+        ∙ ap (λ n. sent ++ take n left) (count_is it.call count is);
+  }
+
+  pub write_fails : (bytes : List ℕ) (code : ℕ)
+      → it.call.result ≡ negsuc code
+      → WroteAll descriptor bytes old after false
+  write_fails _ code is = (so_far.calls ++ [ it.call ], wrote_is, only_written,
+    (it.call, mem-append_right so_far.calls mem-cons_self, code, is))
+
+pub wrote_all : {descriptor : ℕ} {old now : List Exchange} {bytes : List ℕ}
+    → WroteSoFar descriptor old now bytes
+    → WroteAll descriptor bytes old now true
+wrote_all so_far = (so_far.calls, so_far.is, so_far.only_writes, record {
+  only_writes = so_far.only_writes;
+  none_failed = so_far.none_failed;
+  wrote = so_far.wrote;
+})
+
+-- ---- Safety
+
+writes_one_of : {descriptor : ℕ} (call : Exchange)
+    → (descriptor ≡ 1) ⊎ (descriptor ≡ 2)
+    → is_transfer "write" descriptor call ≡ true
+    → (is_transfer "write" 1 call || is_transfer "write" 2 call) ≡ true
+writes_one_of call (inl one) is_write =
+    λ i. subst (λ d. is_transfer "write" d call ≡ true) one is_write i || is_transfer "write" 2 call
+writes_one_of call (inr two) is_write =
+    (λ i. is_transfer "write" 1 call || subst (λ d. is_transfer "write" d call ≡ true) two is_write i)
+    ∙ or_true (is_transfer "write" 1 call)
+
+reads_or_closes : (descriptor : ℕ) (call : Exchange)
+    → is_transfer "read" descriptor call ≡ true
+    → (is_transfer "read" descriptor call || is_close descriptor call) ≡ true
+reads_or_closes descriptor call is_read = λ i. is_read i || is_close descriptor call
+
+pub closes_too : (descriptor : ℕ) (call : Exchange)
+    → is_close descriptor call ≡ true
+    → (is_transfer "read" descriptor call || is_close descriptor call) ≡ true
+closes_too descriptor call is_close_it =
+    (λ i. is_transfer "read" descriptor call || is_close_it i) ∙ or_true _
+
+-- Only reads of the descriptor, so only reads and closes of it.
+pub reads_only : (descriptor : ℕ) (calls : List Exchange)
+    → all (is_transfer "read" descriptor) calls ≡ true
+    → all (λ call. is_transfer "read" descriptor call || is_close descriptor call) calls ≡ true
+reads_only descriptor = all_weaker _ _ (reads_or_closes descriptor)
+
+mod _ (paths : List (List ℕ)) where
+  -- Calls that each pass a test keep the calls safe, if passing it makes a call allowed, given some fact
+  -- of the calls before it that stays true.
+  pub safe_after : (test : Exchange → Bool) (Holds : List Exchange → Type 0)
+      → ((before : List Exchange) (call : Exchange) → Holds before → Holds (before ++ [ call ]))
+      → ((before : List Exchange) (call : Exchange)
+        → Holds before
+        → test call ≡ true
+        → IsAllowed paths before call)
+      → (old calls : List Exchange)
+      → Safe paths old
+      → Holds old
+      → all test calls ≡ true
+      → Safe paths (old ++ calls)
+  safe_after _ _ _ _ old [] safe _ _ = subst (Safe paths) (sym (append-nil old)) safe
+  safe_after test Holds stays allows old (call ∷ calls) safe holds each =
+      let (first, rest) = both _ _ each in
+      let next = one_more old (old ++ [ call ]) call safe (allows old call holds first) refl in
+      subst (Safe paths) (append_assoc old [ call ] calls)
+        (safe_after test Holds stays allows (old ++ [ call ]) calls next (stays old call holds) rest)
+
+  still_opened : {descriptor : ℕ} (before : List Exchange) (call : Exchange)
+      → Opened paths before descriptor
+      → Opened paths (before ++ [ call ]) descriptor
+  still_opened _ call (opening, was, opens_it, gave) =
+      (opening, mem-append_left [ call ] was, opens_it, gave)
+
+  on_file : {descriptor : ℕ} (before : List Exchange) (call : Exchange)
+      → Opened paths before descriptor
+      → (is_transfer "read" descriptor call || is_close descriptor call) ≡ true
+      → IsAllowed paths before call
+  on_file {descriptor} before call opened test = elim (either _ _ test) [
+    | inl is_read ↦ reads_file descriptor opened is_read
+    | inr is_close_it ↦ closes descriptor opened is_close_it
+  ]
+
+  -- Reading standard input keeps the calls safe.
+  pub reading_input_safely : {old now : List Exchange}
+      → Safe paths old
+      → Reading 0 old now
+      → Safe paths now
+  reading_input_safely {old} safe (calls, is, each) =
+      subst (Safe paths) is
+        (safe_after (is_transfer "read" 0) (λ _. Unit {0}) (λ _ _ _. tt)
+          (λ _ _ _ is_read. reads_input is_read) old calls safe tt each)
+
+  -- So does writing standard output or standard error.
+  pub writing_safely : {descriptor : ℕ} {old now : List Exchange}
+      → (descriptor ≡ 1) ⊎ (descriptor ≡ 2)
+      → Safe paths old
+      → Writing descriptor old now
+      → Safe paths now
+  writing_safely {descriptor} {old} which safe (calls, is, each) =
+      subst (Safe paths) is
+        (safe_after (is_transfer "write" descriptor) (λ _. Unit {0}) (λ _ _ _. tt)
+          (λ _ call _ is_write. writes (writes_one_of call which is_write)) old calls safe tt each)
+
+  -- So does visiting one of the paths.
+  pub visiting_safely : {path : List ℕ} {old now : List Exchange}
+      → Mem path paths
+      → Safe paths old
+      → Visiting path old now
+      → Safe paths now
+  visiting_safely {old = old} _ safe (calls, is, inl none) =
+      subst (Safe paths) (sym (append-nil old) ∙ ap (old ++◌) none ∙ is) safe
+  visiting_safely {path} {old} named safe (calls, is, inr (opening, rest, shape, opens_it, later)) =
+      let opened = one_more old (old ++ [ opening ]) opening safe (opens (path, named, opens_it)) refl in
+      let whole = append_assoc old [ opening ] rest ∙ ap (old ++◌) shape ∙ is in
+      subst (Safe paths) whole (elim later [
+        | inl nothing ↦
+            subst (λ others. Safe paths ((old ++ [ opening ]) ++ others)) nothing
+              (subst (Safe paths) (sym (append-nil (old ++ [ opening ]))) opened)
+        | inr (descriptor, gave, each) ↦
+            safe_after (λ call. is_transfer "read" descriptor call || is_close descriptor call)
+              (λ before. Opened paths before descriptor) still_opened on_file (old ++ [ opening ]) rest
+              opened
+              (opening, mem-append_right old mem-cons_self, (path, named, opens_it), gave) each
+      ])

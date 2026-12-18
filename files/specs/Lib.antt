@@ -1,0 +1,8 @@
+-- What this crate's contracts say, and what a `main` that uses it claims. `Claims` has the definitions.
+-- A reviewer can skip `Lemmas`.
+
+pub mod Claims
+pub mod Lemmas
+pub from Rattle.files.specs.Claims use
+    Exits, Failed, HasBadPath, ReadAll, ReadRest, ReadsFile, ReadsFiles, ReadsWhole, Reading, Refused,
+    Safe, Served, Visited, Visiting, Wrote, WroteAll, Writing, is_path

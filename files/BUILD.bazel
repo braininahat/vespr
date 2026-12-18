@@ -1,0 +1,14 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# Reading whole files and standard input, and writing standard output, with contracts about each system
+# call, and the predicates that a `main` states its claim with.
+rattle_library(
+    name = "files",
+    visibility = ["//visibility:public"],
+    deps = ["@rattle//library/std"],
+)
+
+alias(
+    name = "demo",
+    actual = "//files/demo",
+)

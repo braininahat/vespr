@@ -1,0 +1,115 @@
+-- `read_rest` and `write_all`: what each read and write adds.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Read ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌
+use Rattle.files.crate.needs
+from Rattle.files.specs.Lemmas use
+    WroteSoFar, read_ends, read_fails, read_more, read_none, reads_on, write_fails, wrote_all,
+    wrote_more, wrote_none, writes_on
+from Rattle.std.specs.Lemmas.Io use append_assoc, take-drop, take_front
+from Rattle.std.specs.System.Io use decode
+from Rattle.std.types use io-Errno
+from RattleGenerated.Prelude use Err, Ok, Result
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from RattleStatements.Proofs.OwnCalls use own_steps
+from native.List use drop, length, lengths, take
+from native.Nat use suc-add, zero-add
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev as_result : ℤ → Result ℕ io-Errno
+as_result = decode Ok λ code. Err (record { field-0 = code })
+
+pub was_count : (answer : ℤ) (count : ℕ) → as_result answer ≡ Ok count → answer ≡ pos count
+was_count (pos _) _ is = cc
+was_count (negsuc _) _ is = absurd cc
+
+pub was_error :
+    (answer : ℤ) (it : io-Errno) → as_result answer ≡ Err it → (code : ℕ) × (answer ≡ negsuc code)
+was_error (pos _) _ is = absurd cc
+was_error (negsuc code) _ _ = (code, refl)
+
+pub take_more : (front back : List ℕ) (count : ℕ)
+    → take (length front + count) (front ++ back) ≡ front ++ take count back
+take_more [] _ _ = simp zero-add
+take_more (x ∷ front) back count = simp (suc-add, take_more front back count)
+
+-- ---- read_rest
+
+pub read_rest-loop-descriptor-init {𝓁} : needs.read_rest-loop-descriptor-init-goal {𝓁}
+read_rest-loop-descriptor-init known = (read_none known.args.descriptor known.io.old, grind)
+
+pub read_rest-loop-descriptor-preserved {𝓁} : needs.read_rest-loop-descriptor-preserved-goal {𝓁}
+read_rest-loop-descriptor-preserved known =
+    let now = known.loop-descriptor in
+    let same : take now.filled known.borrow-extend_zeroed.new ≡ take now.filled now.buffer =
+      rw known.extend_zeroed.ensures.value (take_front now.filled now.buffer _ now.invariant.1) in
+    (rw same now.invariant.0, grind lengths)
+
+pub read_rest-read-count-always {𝓁} : needs.read_rest-read-count-always-goal {𝓁}
+read_rest-read-count-always known = own_steps λ _ it. reads_on known.loop-descriptor.invariant.0 it
+
+pub read_rest-returns-else-read {𝓁} : needs.read_rest-returns-else-read-goal {𝓁}
+read_rest-returns-else-read known =
+    let (it, _, is) = known.read-count.ensures.io in
+    let (code, failed) = was_error it.call.result _ (sym is ∙ known.in-Err.is) in
+    record { plain = tt; io = read_fails known.loop-descriptor.invariant.0 it code failed }
+
+pub read_rest-returns-then-count-eq0 {𝓁} : needs.read_rest-returns-then-count-eq0-goal {𝓁}
+read_rest-returns-then-count-eq0 known =
+    let now = known.loop-descriptor in
+    let (it, starts, is) = known.read-count.ensures.io in
+    let none = was_count it.call.result 0 cc in
+    let same : known.borrow-truncate.new ≡ take now.filled now.buffer =
+      grind (take_more (take now.filled now.buffer) known.borrow.new 0, lengths, append-nil) in
+    record { plain = tt; io = rw same (read_ends now.invariant.0 it none) }
+
+pub read_rest-loop-descriptor-preserved-2 {𝓁} : needs.read_rest-loop-descriptor-preserved-2-goal {𝓁}
+read_rest-loop-descriptor-preserved-2 known =
+    let now = known.loop-descriptor in
+    let count = known.in-Ok.field-0 in
+    let (it, starts, is) = known.read-count.ensures.io in
+    let more : take known.filled.result known.borrow-deref_mut.new
+        ≡ take now.filled now.buffer ++ take count known.borrow.new =
+      grind (take_more (take now.filled now.buffer) known.borrow.new count, lengths) in
+    (rw more
+        (read_more now.invariant.0 it count _ (was_count it.call.result count cc)
+          (omega only known.if-count-eq0.is) starts),
+      grind lengths)
+
+-- ---- write_all
+
+pub write_all-loop-rest-init {𝓁} : needs.write_all-loop-rest-init-goal {𝓁}
+write_all-loop-rest-init known = ([], wrote_none known.args.descriptor known.io.old, refl)
+
+pub write_all-write-count-always {𝓁} : needs.write_all-write-count-always-goal {𝓁}
+write_all-write-count-always known =
+    let (_, so_far, _) = known.loop-rest.invariant in own_steps λ _ it. writes_on so_far it
+
+pub write_all-returns-else-write {𝓁} : needs.write_all-returns-else-write-goal {𝓁}
+write_all-returns-else-write known =
+    let (_, so_far, _) = known.loop-rest.invariant in
+    let (it, is) = known.write-count.ensures.io in
+    let (code, failed) = was_error it.call.result _ (sym is ∙ known.in-Err.is) in
+    record { plain = tt; io = write_fails so_far it known.args.bytes.now code failed }
+
+pub write_all-loop-rest-preserved {𝓁} : needs.write_all-loop-rest-preserved-goal {𝓁}
+write_all-loop-rest-preserved known =
+    let (sent, so_far, whole) = known.loop-rest.invariant in
+    let (it, is) = known.write-count.ensures.io in
+    let count = known.in-Ok.field-0 in
+    let rest = known.loop-rest.rest.now in
+    let after : known.index-rest.result.now ≡ drop count rest = grind in
+    (sent ++ take count rest, wrote_more so_far it count (was_count it.call.result count cc),
+      rw after (append_assoc sent (take count rest) (drop count rest) ∙ ap (sent ++◌) (take-drop count rest) ∙ whole))
+
+pub write_all-returns {𝓁} : needs.write_all-returns-goal {𝓁}
+write_all-returns known =
+    let (sent, so_far, whole) = known.loop-rest.invariant in
+    let empty : known.loop-rest.rest.now ≡ [] = grind in
+    let all : sent ≡ known.args.bytes.now = sym (append-nil sent) ∙ ap (sent ++◌) (sym empty) ∙ whole in
+    record {
+      plain = tt;
+      io = wrote_all (subst (WroteSoFar known.args.descriptor known.io.old known.loop-rest.io) all so_far);
+    }
