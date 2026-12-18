@@ -7,8 +7,9 @@ pub mod Add
 pub mod Rows
 
 from Rattle.kernels.crate.needs use
-    dots-loop-i-init-goal, dots-loop-i-preserved-goal, dots-loop-v-preserved-goal, dots-loop-v-2-preserved-goal
-from Rattle.kernels.crate.proofs.Rows use acc_done, acc_next, acc_start, rows_put, rows_put8
+    dots-loop-i-init-goal, dots-loop-i-preserved-goal, dots-loop-v-preserved-goal, dots-loop-v-2-preserved-goal,
+    dots-overflow_mul-r1-goal, put_rows-loop-i-preserved-goal
+from Rattle.kernels.crate.proofs.Rows use acc_done, acc_next, acc_start, rows_put, rows_put8, put_step, row_in_range
 from Rattle.kernels.crate.needs use
     dense_one-loop-i-init-goal, dense_one-loop-i-preserved-goal, dense_one-returns-goal,
     dense-loop-j-preserved-goal, dense-loop-k-preserved-goal, dense-returns-clause-near-goal
@@ -29,7 +30,7 @@ from native.List use get_elem?
 from std.Option use some
 from native.List use length
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
-from std.Path use subst, sym, ◌∙◌, ◌≡◌
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
 
 pub dense_one-loop-i-init {𝓁} : dense_one-loop-i-init-goal {𝓁}
@@ -178,7 +179,9 @@ dots-loop-i-preserved known =
     let x = known.args.x.now in
     let w = known.args.w.now in
     let fits = known.requires.fits in
+    let f = known.args.first in
     let L = length known.args.y.old in
+    let M = f + L in
     let n = known.len-n.result in
     let nl = known.len-n.ensures.value in
     let ml = known.len-m.ensures.value in
@@ -192,21 +195,21 @@ dots-loop-i-preserved known =
     let gx = known.element-x.is in
     let step : i' ≤ n = omega in
     (step,
-      acc_next x w L n v known.r0.result i i' vx known.element-w.value known.loop-i.a0 known.mul_add-a0.result
+      acc_next x w M n (f + v) known.r0.result i i' vx known.element-w.value known.loop-i.a0 known.mul_add-a0.result
         ii fits nl omega known.r0.is lt gx known.element-w.is inv.1 known.mul_add-a0.ensures.number,
-      acc_next x w L n (v + 1) known.r1.result i i' vx known.element-w-2.value known.loop-i.a1 known.mul_add-a1.result
+      acc_next x w M n (f + v + 1) known.r1.result i i' vx known.element-w-2.value known.loop-i.a1 known.mul_add-a1.result
         ii fits nl omega known.r1.is lt gx known.element-w-2.is inv.2 known.mul_add-a1.ensures.number,
-      acc_next x w L n (v + 2) known.r2.result i i' vx known.element-w-3.value known.loop-i.a2 known.mul_add-a2.result
+      acc_next x w M n (f + v + 2) known.r2.result i i' vx known.element-w-3.value known.loop-i.a2 known.mul_add-a2.result
         ii fits nl omega known.r2.is lt gx known.element-w-3.is inv.3 known.mul_add-a2.ensures.number,
-      acc_next x w L n (v + 3) known.r3.result i i' vx known.element-w-4.value known.loop-i.a3 known.mul_add-a3.result
+      acc_next x w M n (f + v + 3) known.r3.result i i' vx known.element-w-4.value known.loop-i.a3 known.mul_add-a3.result
         ii fits nl omega known.r3.is lt gx known.element-w-4.is inv.4 known.mul_add-a3.ensures.number,
-      acc_next x w L n (v + 4) known.r4.result i i' vx known.element-w-5.value known.loop-i.a4 known.mul_add-a4.result
+      acc_next x w M n (f + v + 4) known.r4.result i i' vx known.element-w-5.value known.loop-i.a4 known.mul_add-a4.result
         ii fits nl omega known.r4.is lt gx known.element-w-5.is inv.5 known.mul_add-a4.ensures.number,
-      acc_next x w L n (v + 5) known.r5.result i i' vx known.element-w-6.value known.loop-i.a5 known.mul_add-a5.result
+      acc_next x w M n (f + v + 5) known.r5.result i i' vx known.element-w-6.value known.loop-i.a5 known.mul_add-a5.result
         ii fits nl omega known.r5.is lt gx known.element-w-6.is inv.6 known.mul_add-a5.ensures.number,
-      acc_next x w L n (v + 6) known.r6.result i i' vx known.element-w-7.value known.loop-i.a6 known.mul_add-a6.result
+      acc_next x w M n (f + v + 6) known.r6.result i i' vx known.element-w-7.value known.loop-i.a6 known.mul_add-a6.result
         ii fits nl omega known.r6.is lt gx known.element-w-7.is inv.7 known.mul_add-a6.ensures.number,
-      acc_next x w L n (v + 7) known.r7.result i i' vx known.element-w-8.value known.loop-i.a7 known.mul_add-a7.result
+      acc_next x w M n (f + v + 7) known.r7.result i i' vx known.element-w-8.value known.loop-i.a7 known.mul_add-a7.result
         ii fits nl omega known.r7.is lt gx known.element-w-8.is inv.8 known.mul_add-a7.ensures.number)
 
 pub dots-loop-v-preserved {𝓁} : dots-loop-v-preserved-goal {𝓁}
@@ -225,20 +228,21 @@ dots-loop-v-preserved known =
     let le = iinv.0 in
     let ge = known.loop-i-test.is in
     let big : v + 8 ≤ L = omega in
+    let f = known.args.first in
     let step : known.v.result ≤ known.len-m.result = omega in
     (step, inv.1, inv.2,
-      rows_put8 x w known.loop-v.y n L v known.v.result
+      rows_put8 x w known.loop-v.y n f L v known.v.result
         known.loop-i.a0 known.loop-i.a1 known.loop-i.a2 known.loop-i.a3
         known.loop-i.a4 known.loop-i.a5 known.loop-i.a6 known.loop-i.a7
         vv big known.loop-v.y-keeps_length inv.3
-        (acc_done x w known.r0.result n i v known.loop-i.a0 known.r0.is le ge iinv.1)
-        (acc_done x w known.r1.result n i (v + 1) known.loop-i.a1 known.r1.is le ge iinv.2)
-        (acc_done x w known.r2.result n i (v + 2) known.loop-i.a2 known.r2.is le ge iinv.3)
-        (acc_done x w known.r3.result n i (v + 3) known.loop-i.a3 known.r3.is le ge iinv.4)
-        (acc_done x w known.r4.result n i (v + 4) known.loop-i.a4 known.r4.is le ge iinv.5)
-        (acc_done x w known.r5.result n i (v + 5) known.loop-i.a5 known.r5.is le ge iinv.6)
-        (acc_done x w known.r6.result n i (v + 6) known.loop-i.a6 known.r6.is le ge iinv.7)
-        (acc_done x w known.r7.result n i (v + 7) known.loop-i.a7 known.r7.is le ge iinv.8))
+        (acc_done x w known.r0.result n i (f + v) known.loop-i.a0 known.r0.is le ge iinv.1)
+        (acc_done x w known.r1.result n i (f + v + 1) known.loop-i.a1 known.r1.is le ge iinv.2)
+        (acc_done x w known.r2.result n i (f + v + 2) known.loop-i.a2 known.r2.is le ge iinv.3)
+        (acc_done x w known.r3.result n i (f + v + 3) known.loop-i.a3 known.r3.is le ge iinv.4)
+        (acc_done x w known.r4.result n i (f + v + 4) known.loop-i.a4 known.r4.is le ge iinv.5)
+        (acc_done x w known.r5.result n i (f + v + 5) known.loop-i.a5 known.r5.is le ge iinv.6)
+        (acc_done x w known.r6.result n i (f + v + 6) known.loop-i.a6 known.r6.is le ge iinv.7)
+        (acc_done x w known.r7.result n i (f + v + 7) known.loop-i.a7 known.r7.is le ge iinv.8))
 
 pub dots-loop-v-2-preserved {𝓁} : dots-loop-v-2-preserved-goal {𝓁}
 dots-loop-v-2-preserved known =
@@ -250,9 +254,38 @@ dots-loop-v-2-preserved known =
     let vv = known.v.is in
     let lt : known.loop-v-2.v < L = omega in
     let step : known.v.result ≤ known.len-m.result = omega in
-    let p = rows_put known.args.x.now known.args.w.now known.loop-v-2.y known.len-n.result L known.loop-v-2.v
-      known.v.result known.dot-y.result vv lt ylen inv.3 known.dot-y.ensures.value in
+    let p = rows_put known.args.x.now known.args.w.now known.loop-v-2.y known.len-n.result known.args.first L
+      known.loop-v-2.v known.v.result known.dot-y.result vv lt ylen inv.3 known.dot-y.ensures.value in
     (step, inv.1, inv.2, p.0)
+
+-- Row first + v + k starts below the address space: it is an index of w.
+pub dots-overflow_mul-r1 {𝓁} : dots-overflow_mul-r1-goal {𝓁}
+dots-overflow_mul-r1 known =
+    let lt = known.loop-v-test.is in
+    let ml = known.len-m.ensures.value in
+    let nl = known.len-n.ensures.value in
+    let pos = known.requires.unnamed-1 in
+    row_in_range known.args.x.now known.args.w.now (known.args.first + length known.args.y.old) known.len-n.result
+      (known.args.first + known.loop-v.v + 1) _ _ known.requires.fits nl omega omega refl known.ranges.w-length
+
+-- ---- put_rows
+
+pub put_rows-loop-i-preserved {𝓁} : put_rows-loop-i-preserved-goal {𝓁}
+put_rows-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let L = length known.args.y.old in
+    let i = known.loop-i.i in
+    let lt = known.loop-i-test.is in
+    let ke = inv.1 in
+    let room = known.requires.room in
+    let ii = known.i.is in
+    let li : i < length known.args.part.now = omega in
+    let lt2 : known.args.at + i < L = omega in
+    let p = put_step known.args.x.now known.args.w.now known.loop-i.y known.args.part.now
+      (length known.args.x.now) known.args.first L known.args.at i known.i.result known.element-part.value
+      ii lt2 known.loop-i.y-keeps_length li inv.2 known.requires.near known.element-part.is in
+    let step : known.i.result ≤ known.len-k.result = omega in
+    (step, ke, p.0)
 
 pub add-loop-j-init {𝓁} : add-loop-j-init-goal {𝓁}
 add-loop-j-init known = (omega, known.len-m.ensures.value, λ q h. absurd omega)

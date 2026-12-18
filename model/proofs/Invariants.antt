@@ -8,6 +8,19 @@ from Rattle.model.crate.given use position-given, generate-given
 from Rattle.model.specs use
     Computed, Continues, InVocab, PosLoop, AllRowsFit, joined_at
 from Rattle.kernels.specs use NearDot, zero
+from Rattle.model.crate.closures use span-closure-2-Value
+from Rattle.lemmas.specs.Prelude use Float, List
+from RattleOwnership.References use RefValue
+
+-- span calls itself through its second closure with one way fewer, so each call is smaller.
+abbrev pub span-size {𝓁} : RefValue (List Float) → RefValue (List Float) → ℕ → ℕ → ℕ → ℕ
+span-size _ _ _ _ ways = 2 * ways + 1
+
+abbrev pub span-closure-2-FnOnce-call_once-size {𝓁}
+    : {X W : Type 0} → Unit {𝓁}
+    → span-closure-2-Value X W (RefValue ℕ) (RefValue ℕ) (RefValue ℕ) (RefValue ℕ)
+    → Unit {0} → ℕ
+span-closure-2-FnOnce-call_once-size _ it _ = 2 * it.ways.now
 
 -- After l blocks: the rows of the positions before pos as they were, block k's row at pos for
 -- k < l within the bound, and the facts of blocks 0 to l − 1.

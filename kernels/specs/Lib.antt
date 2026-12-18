@@ -110,6 +110,10 @@ RowsFit xs ws n m = (u : ℕ) → u < m → DotFits xs 0 1 ws (u * n) 1 n
 abbrev pub NearRows : (xs ws : List Float) (n k : ℕ) (ys : List Float) → Type 0
 NearRows xs ws n k ys = (u : ℕ) → u < k → NearDot xs 0 1 ws (u * n) 1 n (get_or ys u zero)
 
+-- The first k entries of ys are the dot products of xs with rows f to f + k − 1.
+abbrev pub NearRowsAt : (xs ws : List Float) (n f k : ℕ) (ys : List Float) → Type 0
+NearRowsAt xs ws n f k ys = (u : ℕ) → u < k → NearDot xs 0 1 ws ((f + u) * n) 1 n (get_or ys u zero)
+
 -- An accumulator a holding the first i terms of xs against the row of ws from o on.
 abbrev pub RowAcc : (xs ws : List Float) (o i : ℕ) (a : Float) → Type 0
 RowAcc xs ws o i a =

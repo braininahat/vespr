@@ -3,8 +3,8 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌, ◌<◌, ◌+◌
 from native.List use length
-from Rattle.kernels.crate.given use dense-given, dense_one-given, dot-given, dots-given, add-given, first_best-given
-from Rattle.kernels.specs use NearRows, RowAcc, Partial, tol1, BestUpto, IsFinite, NearAddUpto, NearDenseUpto, dot_size, dot_upto, real, size_upto, tol, value_upto
+from Rattle.kernels.crate.given use dense-given, dense_one-given, dot-given, dots-given, put_rows-given, add-given, first_best-given
+from Rattle.kernels.specs use NearRowsAt, RowAcc, Partial, tol1, BestUpto, IsFinite, NearAddUpto, NearDenseUpto, dot_size, dot_upto, real, size_upto, tol, value_upto
 from std.Path use ◌≡◌
 from Rattle.lemmas.specs.Prelude use ℝ_field, ◌-◌ as ◌-ℝ◌, ◌≤±◌
 
@@ -53,7 +53,7 @@ abbrev pub dots {𝓁} : dots-given {𝓁, _}
 dots = record {
   loop-v = λ now.
     (now.v ≤ now.m) × (now.m ≡ length now.args.y.old) × (now.n ≡ length now.x.now)
-      × NearRows now.x.now now.w.now now.n now.v now.y.old;
+      × NearRowsAt now.x.now now.w.now now.n now.first now.v now.y.old;
   loop-v-measure = λ now. now.m - now.v;
   loop-i = λ now.
     (now.i ≤ now.n)
@@ -68,8 +68,17 @@ dots = record {
   loop-i-measure = λ now. now.n - now.i;
   loop-v-2 = λ now.
     (now.v ≤ now.m) × (now.m ≡ length now.args.y.old) × (now.n ≡ length now.x.now)
-      × NearRows now.x.now now.w.now now.n now.v now.y.old;
+      × NearRowsAt now.x.now now.w.now now.n now.first now.v now.y.old;
   loop-v-2-measure = λ now. now.m - now.v;
+}
+
+-- After i trips, y holds the rows from first up to at + i: the part's first i entries are in.
+abbrev pub put_rows {𝓁} : put_rows-given {𝓁, _}
+put_rows = record {
+  loop-i = λ now.
+    (now.i ≤ now.k) × (now.k ≡ length now.part.now)
+      × NearRowsAt now.x.now now.w.now (length now.x.now) now.first (now.at + now.i) now.y.old;
+  loop-i-measure = λ now. now.k - now.i;
 }
 
 -- After j trips, the first j sums are done.

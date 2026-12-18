@@ -75,33 +75,34 @@ where
     acc
 }
 
-/// y[u] = Σᵢ x[i] · w[u·n + i] over i < n = x.len(), for every u < y.len(): x against each row of w.
+/// y[u] = Σᵢ x[i] · w[(first + u)·n + i] over i < n = x.len(), for every u < y.len(): x against
+/// rows first to first + y.len() − 1 of w.
 ///
 /// Eight rows at a time, each with its own accumulator: every output gets the same fused
 /// multiply-adds in the same order as `dot`, so the same floats, but the eight sums are
 /// independent, so the processor overlaps them instead of waiting on each one in turn.
 #[total]
-pub fn dots<level l>(x: &[f32], w: &[f32], y: &mut [f32])
+pub fn dots<level l>(x: &[f32], w: &[f32], first: usize, y: &mut [f32])
 where
     l >= 1,
     logic l
     requires { 0 < length x.now }
-    requires fits { specs.RowsFit x.now w.now (length x.now) (length y.old) }
+    requires fits { specs.RowsFit x.now w.now (length x.now) (first + length y.old) }
     ensures { length y.new ≡ length y.old }
-    ensures near { specs.NearRows x.now w.now (length x.now) (length y.old) y.new }
+    ensures near { specs.NearRowsAt x.now w.now (length x.now) first (length y.old) y.new }
 {
     let n = x.len();
     let m = y.len();
     let mut v = 0;
     while v + 8 <= m {
-        let r0 = v * n;
-        let r1 = (v + 1) * n;
-        let r2 = (v + 2) * n;
-        let r3 = (v + 3) * n;
-        let r4 = (v + 4) * n;
-        let r5 = (v + 5) * n;
-        let r6 = (v + 6) * n;
-        let r7 = (v + 7) * n;
+        let r0 = (first + v) * n;
+        let r1 = (first + v + 1) * n;
+        let r2 = (first + v + 2) * n;
+        let r3 = (first + v + 3) * n;
+        let r4 = (first + v + 4) * n;
+        let r5 = (first + v + 5) * n;
+        let r6 = (first + v + 6) * n;
+        let r7 = (first + v + 7) * n;
         let mut a0 = 0.0f32;
         let mut a1 = 0.0f32;
         let mut a2 = 0.0f32;
@@ -134,8 +135,29 @@ where
         v += 8;
     }
     while v < m {
-        y[v] = dot(x, 0, 1, w, v * n, 1, n);
+        y[v] = dot(x, 0, 1, w, (first + v) * n, 1, n);
         v += 1;
+    }
+}
+
+/// y[at + u] = part[u] for every u < part.len(): rows first + at to first + at + part.len() − 1
+/// of x against w, computed elsewhere, put after the rows from first that y already holds.
+#[total]
+pub fn put_rows<level l>(x: &[f32], w: &[f32], first: usize, y: &mut [f32], at: usize, part: &[f32])
+where
+    l >= 1,
+    logic l
+    requires room { at + length part.now ≤ length y.old }
+    requires done { specs.NearRowsAt x.now w.now (length x.now) first at y.old }
+    requires near { specs.NearRowsAt x.now w.now (length x.now) (first + at) (length part.now) part.now }
+    ensures { length y.new ≡ length y.old }
+    ensures near { specs.NearRowsAt x.now w.now (length x.now) first (at + length part.now) y.new }
+{
+    let k = part.len();
+    let mut i = 0;
+    while i < k {
+        y[at + i] = part[i];
+        i += 1;
     }
 }
 
