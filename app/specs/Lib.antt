@@ -3,7 +3,8 @@
 from Prim.Native.Nat use ℕ, ◌<◌
 from native.List use get_or, length
 from std.List use List, [], ◌∷◌
-import vespr.Run
+from std.Logic use Empty
+use vespr.Run as Run
 
 -- The files it reads: its first three arguments after its own name.
 abbrev pub paths_in : (arguments : List (List ℕ)) → List (List ℕ)
@@ -21,11 +22,11 @@ count_arg arguments = get_or arguments 4 []
 -- It prints `out`, by the Spec, given the three files' bytes and the prompt.
 abbrev pub Answers : (arguments : List (List ℕ)) (contents : List (List ℕ)) (prompt out : List ℕ) → Type 1
 Answers arguments [ weights, vocab, merges ] prompt out =
-    vespr.Run.Prints weights vocab merges (count_arg arguments) prompt out
-Answers _ _ _ _ = ⊥
+    Run.Prints weights vocab merges (count_arg arguments) prompt out
+Answers _ _ _ _ = Empty {1}
 
 -- The Spec refuses these bytes.
 abbrev pub Refuses : (arguments : List (List ℕ)) (contents : List (List ℕ)) (prompt : List ℕ) → Type 1
 Refuses arguments [ weights, vocab, merges ] prompt =
-    vespr.Run.Refuses weights vocab merges (count_arg arguments) prompt
-Refuses _ _ _ = ⊥
+    Run.Refuses weights vocab merges (count_arg arguments) prompt
+Refuses _ _ _ = Empty {1}

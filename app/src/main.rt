@@ -23,7 +23,10 @@ const USAGE: u8 = 2;
 const REFUSED: u8 = 3;
 
 #[never_panics]
-fn main() -> u8
+fn main<level l>() -> u8
+where
+    l >= 1,
+    logic l
     always io { Own (Safe (specs.paths_in this-call.inputs.arguments)) io.log }
     ensures io {
         Exits (specs.paths_in this-call.inputs.arguments) (specs.TooFew this-call.inputs.arguments)
