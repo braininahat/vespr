@@ -1,12 +1,14 @@
 -- What the GELU kernel promises, in the Spec's terms.
 from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌
-from native.List use length
+from native.List use get_or, length
 from reals.Field.CompleteField use abs
 from std.List use List
-from Rattle.kernels.specs use AllFinite, vec
+from Rattle.kernels.specs use AllFinite, vec, zero
+pub from Rattle.kernels.specs use IsFinite, real
 from Rattle.lemmas.specs.Prelude use Float
-from vespr.Faithful use NearGelu
-from vespr.Real use whole, ℝ, ℝ_field, ◌≤◌
+from vespr.Faithful use Near, NearGelu, tiny, unit
+from vespr.Ops use gelu
+from vespr.Real use whole, ℝ, ℝ_field, ◌*◌, ◌+◌, ◌≤◌
 
 -- The inputs: finite and at most 2⁵² in size, fewer than 2²⁴ of them.
 abbrev pub GeluFits : List Float → Type 0
@@ -16,3 +18,11 @@ GeluFits xs =
 -- The outputs are finite and each within its Stage tolerance of the exact GELU of its input.
 abbrev pub NearGeluAll : (xs ys : List Float) → Type 0
 NearGeluAll xs ys = AllFinite ys × NearGelu (length xs) (vec xs) (vec ys)
+
+-- r is finite and within GELU's Stage tolerance of the exact GELU of v.
+abbrev pub NearGeluOne : (v r : Float) → Type 0
+NearGeluOne v r = IsFinite r × Near (whole 32 * unit * abs (real v) + tiny) (real r) (gelu (real v))
+
+-- The first k outputs are done.
+abbrev pub NearGeluUpto : (xs : List Float) (k : ℕ) (ys : List Float) → Type 0
+NearGeluUpto xs k ys = (j : ℕ) → j < k → NearGeluOne (get_or xs j zero) (get_or ys j zero)

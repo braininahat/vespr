@@ -2,6 +2,29 @@
 
 #![targets("x86_64-linux")]
 
+/// GELU of one finite input. Beyond 10 in size, GELU is x or 0 to well within an f32 unit.
+#[total]
+pub fn gelu_one<level l>(v: f32) -> f32
+where
+    l >= 1,
+    logic l
+    requires { specs.IsFinite v }
+    ensures { specs.NearGeluOne v result }
+{
+    if v > 10.0f32 {
+        v
+    } else if v < -10.0f32 {
+        0.0f32
+    } else {
+        let q = v * v;
+        let r = 0.044715f32 * q;
+        let s = r.mul_add(v, v);
+        let a = 0.7978845608f32 * s;
+        let h = 0.5f32 * v;
+        h.mul_add(a.tanh(), h)
+    }
+}
+
 /// GELU of every entry of x.
 #[total]
 pub fn gelu<level l>(x: &[f32], y: &mut [f32])
@@ -16,9 +39,7 @@ where
     let n = x.len();
     let mut j = 0;
     while j < n {
-        let v = x[j];
-        let inner = 0.7978845608f32 * (v + 0.044715f32 * v * v * v);
-        y[j] = 0.5f32 * v * (1.0f32 + inner.tanh());
+        y[j] = gelu_one(x[j]);
         j += 1;
     }
 }
