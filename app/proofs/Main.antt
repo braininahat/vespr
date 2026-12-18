@@ -1,0 +1,735 @@
+-- `main`: each call keeps the calls safe, and each return is one way to exit: a failed call or a
+-- bad path (1), too few arguments (2), what the Spec refuses (3), or the Spec's answer (0).
+-- Generated in shape by hand: each goal starts from the same facts about the arguments and reads.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Main ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+use Rattle.vespr.crate.needs
+from Rattle.vespr.specs use Answers, Refuses, TooFew, paths_in
+from Rattle.files.specs use Exits
+from Rattle.files.specs.Claims use
+    Failed, HasBadPath, IsPath, ReadAll, ReadRest, ReadsFile, ReadsFiles, ReadsWhole, Safe, Served,
+    Visited, Wrote, nothing_yet
+from Rattle.files.specs.Lemmas use reading_input_safely, visiting_safely, writing_safely
+from Rattle.std.specs.Lemmas.Claims use only_own
+from Rattle.std.specs.System.Io use Exchange
+from RattleGenerated.Prelude use None, Option
+from RattleStatements.Proofs.OwnCalls use own_steps
+from native.List use get_or, length
+from std.List use
+    List, Mem, [], append-nil, append_assoc, mem-append_right, mem-cons_of_mem, mem-cons_self, ◌++◌,
+    ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from vespr.Files use TablesOf
+from vespr.Gpt2 use Weights, gpt2_small
+from vespr.Safetensors use WeightsOf
+from vespr.Tokenizer use IsText, Tables
+use vespr.Run as Run
+from Rattle.layout.specs use meaning
+from Rattle.tokenizer.specs use tables
+from Rattle.vespr.crate.proofs.Answer use
+    InVocab, accepts, follows, inputs, kept, no_count, no_encode, no_ids, no_room, no_tables, no_text,
+    no_vocab, no_weights
+
+-- ---- Lemmas
+
+visited_safely : {paths : List (List ℕ)} {path : List ℕ} {old now : List Exchange}
+    {result : Option (List ℕ)}
+    → Mem path paths
+    → Safe paths old
+    → Visited path old now result
+    → Safe paths now
+visited_safely {paths} named safe (calls, is, visit, _) = visiting_safely paths named safe (calls, is, visit)
+
+read_safely : {paths : List (List ℕ)} {old now : List Exchange} {result : Option (List ℕ)}
+    → Safe paths old
+    → ReadRest 0 old now result
+    → Safe paths now
+read_safely {paths} safe (calls, is, each, _) = reading_input_safely paths safe (calls, is, each)
+
+failed_in : {old calls now : List Exchange} → old ++ calls ≡ now → Failed calls → Failed now
+failed_in {old} is (call, was, code, gave) = (call, subst (Mem call) is (mem-append_right old was), code, gave)
+
+-- A visit that gave nothing.
+visit_failed : {paths : List (List ℕ)} {path : List ℕ} {old now : List Exchange}
+    → Mem path paths
+    → Visited path old now None
+    → Failed now ⊎ HasBadPath paths
+visit_failed named (_, is, _, inl failed) = inl (failed_in is failed)
+visit_failed {path = path} named (_, _, _, inr (_, bad)) = inr (path, named, bad)
+
+-- A failure, as a reason for a status other than 0.
+one_of {κ} : {A U : Type 0} {R : Type κ} {paths given : List (List ℕ)}
+    → paths ≡ given
+    → A ⊎ HasBadPath given
+    → A ⊎ U ⊎ HasBadPath paths ⊎ R
+one_of _ (inl it) = inl it
+one_of is (inr bad) = inr (inr (inl (subst HasBadPath (sym is) bad)))
+
+-- The three paths are arguments 1 to 3, and N is argument 4.
+named : {arguments r1 r2 r3 r4 r5 : List (List ℕ)} {program w v m c : List ℕ}
+    → arguments ≡ program ∷ r1
+    → r1 ≡ w ∷ r2
+    → r2 ≡ v ∷ r3
+    → r3 ≡ m ∷ r4
+    → r4 ≡ c ∷ r5
+    → (paths_in arguments ≡ [ w, v, m ]) × (get_or arguments 4 [] ≡ c)
+named {arguments} {r1} {r2} {r3} {r4} {r5} {program} {w} {v} {m} {c} is1 is2 is3 is4 is5 =
+    let whole : arguments ≡ program ∷ w ∷ v ∷ m ∷ c ∷ r5 =
+      is1 ∙ (λ i. program ∷ is2 i) ∙ (λ i. program ∷ w ∷ is3 i) ∙ (λ i. program ∷ w ∷ v ∷ is4 i)
+        ∙ (λ i. program ∷ w ∷ v ∷ m ∷ is5 i) in
+    (ap paths_in whole, ap (λ a. get_or a 4 []) whole)
+
+chain4 : {e1 e2 e3 e4 l1 l2 l3 l4 : List Exchange}
+    → [] ++ e1 ≡ l1
+    → l1 ++ e2 ≡ l2
+    → l2 ++ e3 ≡ l3
+    → l3 ++ e4 ≡ l4
+    → (e1 ++ (e2 ++ e3)) ++ e4 ≡ l4
+chain4 {e1} {e2} {e3} {e4} i1 i2 i3 i4 =
+    ap (◌++ e4) (sym (append_assoc e1 e2 e3) ∙ ap (λ x. (x ++ e2) ++ e3) i1 ∙ ap (◌++ e3) i2 ∙ i3) ∙ i4
+
+read_all : {w v m wf vf mf prompt : List ℕ} {e1 e2 e3 e4 : List Exchange}
+    → ReadsFile w e1 wf → ReadsFile v e2 vf → ReadsFile m e3 mf → ReadsWhole 0 e4 prompt
+    → ReadAll [ w, v, m ] ((e1 ++ (e2 ++ e3)) ++ e4) [ wf, vf, mf ] prompt
+read_all {e1 = e1} {e2} {e3} {e4} r1 r2 r3 r4 = record {
+    files = e1 ++ (e2 ++ e3);
+    stdin = e4;
+    shape = refl;
+    read_files = (e1, e2 ++ e3, refl, r1, (e2, e3, refl, r2, (e3, [], append-nil e3, r3, refl)));
+    read_input = r4;
+  }
+
+-- Status 3: it read everything whole, and the Spec refuses what it read.
+refusal : {arguments : List (List ℕ)} {w v m c wf vf mf prompt : List ℕ}
+    {e1 e2 e3 e4 l1 l2 l3 l4 : List Exchange}
+    → (paths_in arguments ≡ [ w, v, m ]) × (get_or arguments 4 [] ≡ c)
+    → [] ++ e1 ≡ l1 → l1 ++ e2 ≡ l2 → l2 ++ e3 ≡ l3 → l3 ++ e4 ≡ l4
+    → ReadsFile w e1 wf → ReadsFile v e2 vf → ReadsFile m e3 mf → ReadsWhole 0 e4 prompt
+    → Run.Refuses wf vf mf c prompt
+    → Exits (paths_in arguments) (TooFew arguments) (Answers arguments) (Refuses arguments) 3 l4
+refusal {arguments} {w} {v} {m} {c} {wf} {vf} {mf} {prompt} {e1} {e2} {e3} {e4} {l1} {l2} {l3} {l4}
+    names i1 i2 i3 i4 r1 r2 r3 r4 rejects =
+    let all : ReadAll (paths_in arguments) l4 [ wf, vf, mf ] prompt =
+      subst (λ ps. ReadAll ps l4 [ wf, vf, mf ] prompt) (sym names.0)
+        (subst (λ ls. ReadAll [ w, v, m ] ls [ wf, vf, mf ] prompt) (chain4 i1 i2 i3 i4)
+          (read_all r1 r2 r3 r4)) in
+    let why : Refuses arguments [ wf, vf, mf ] prompt =
+      subst (λ x. Run.Refuses wf vf mf x prompt) (sym names.1) rejects in
+    inr (omega, inr (inr (inr ([ wf, vf, mf ], prompt, l4, [], append-nil l4, all, why))))
+
+-- Status 0: it read everything whole, then wrote the Spec's answer.
+answer : {arguments : List (List ℕ)} {w v m c wf vf mf prompt out : List ℕ}
+    {e1 e2 e3 e4 e5 l1 l2 l3 l4 l5 : List Exchange}
+    → (paths_in arguments ≡ [ w, v, m ]) × (get_or arguments 4 [] ≡ c)
+    → [] ++ e1 ≡ l1 → l1 ++ e2 ≡ l2 → l2 ++ e3 ≡ l3 → l3 ++ e4 ≡ l4 → l4 ++ e5 ≡ l5
+    → ReadsFile w e1 wf → ReadsFile v e2 vf → ReadsFile m e3 mf → ReadsWhole 0 e4 prompt
+    → Wrote 1 e5 out
+    → Run.Prints wf vf mf c prompt out
+    → Exits (paths_in arguments) (TooFew arguments) (Answers arguments) (Refuses arguments) 0 l5
+answer {arguments} {w} {v} {m} {c} {wf} {vf} {mf} {prompt} {out} {e1} {e2} {e3} {e4} {e5}
+    {l1} {l2} {l3} {l4} {l5} names i1 i2 i3 i4 i5 r1 r2 r3 r4 r5 prints =
+    let served : Served [ w, v, m ] l5 [ wf, vf, mf ] prompt out = record {
+      reading = (e1 ++ (e2 ++ e3)) ++ e4;
+      writing = e5;
+      shape = ap (◌++ e5) (chain4 i1 i2 i3 i4) ∙ i5;
+      read = read_all r1 r2 r3 r4;
+      wrote = r5;
+    } in
+    let says : Answers arguments [ wf, vf, mf ] prompt out =
+      subst (λ x. Run.Prints wf vf mf x prompt out) (sym names.1) prints in
+    inl (refl, [ wf, vf, mf ], prompt, out,
+      subst (λ ps. Served ps l5 [ wf, vf, mf ] prompt out) (sym names.0) served, says)
+
+-- ---- The goals
+
+pub main-read_file-weights_file-always {𝓁} : needs.main-read_file-weights_file-always-goal {𝓁}
+main-read_file-weights_file-always known =
+    let names =
+      named
+        (sym known.args-arguments.ensures.value
+          ∙ rw known.in-Some.is at known.next_bytes-_program.ensures.value)
+        (rw known.in-Some-next_bytes.is at known.next_bytes-weights_path.ensures.value)
+        (rw known.in-Some-next_bytes-2.is at known.next_bytes-vocab_path.ensures.value)
+        (rw known.in-Some-next_bytes-3.is at known.next_bytes-merges_path.ensures.value)
+        (rw known.in-Some-next_bytes-4.is at known.next_bytes-count.ensures.value) in
+    let are_named = names.0 in
+    let wp = known.in-Some-next_bytes.field-0.now in
+    let vp = known.in-Some-next_bytes-2.field-0.now in
+    let mp = known.in-Some-next_bytes-3.field-0.now in
+    let paths = [ wp, vp, mp ] in
+    let m1 : Mem wp paths = mem-cons_self in
+    let m2 : Mem vp paths = mem-cons_of_mem wp mem-cons_self in
+    let m3 : Mem mp paths = mem-cons_of_mem wp (mem-cons_of_mem vp mem-cons_self) in
+    own_steps λ _ visit. rw are_named (visiting_safely paths m1 nothing_yet visit)
+
+pub main-read_file-vocab_file-always {𝓁} : needs.main-read_file-vocab_file-always-goal {𝓁}
+main-read_file-vocab_file-always known =
+    let names =
+      named
+        (sym known.args-arguments.ensures.value
+          ∙ rw known.in-Some.is at known.next_bytes-_program.ensures.value)
+        (rw known.in-Some-next_bytes.is at known.next_bytes-weights_path.ensures.value)
+        (rw known.in-Some-next_bytes-2.is at known.next_bytes-vocab_path.ensures.value)
+        (rw known.in-Some-next_bytes-3.is at known.next_bytes-merges_path.ensures.value)
+        (rw known.in-Some-next_bytes-4.is at known.next_bytes-count.ensures.value) in
+    let are_named = names.0 in
+    let wp = known.in-Some-next_bytes.field-0.now in
+    let vp = known.in-Some-next_bytes-2.field-0.now in
+    let mp = known.in-Some-next_bytes-3.field-0.now in
+    let paths = [ wp, vp, mp ] in
+    let m1 : Mem wp paths = mem-cons_self in
+    let m2 : Mem vp paths = mem-cons_of_mem wp mem-cons_self in
+    let m3 : Mem mp paths = mem-cons_of_mem wp (mem-cons_of_mem vp mem-cons_self) in
+    let safe1 = visited_safely m1 nothing_yet known.read_file-weights_file.ensures.io in
+    own_steps λ _ visit. rw are_named (visiting_safely paths m2 safe1 visit)
+
+pub main-read_file-merges_file-always {𝓁} : needs.main-read_file-merges_file-always-goal {𝓁}
+main-read_file-merges_file-always known =
+    let names =
+      named
+        (sym known.args-arguments.ensures.value
+          ∙ rw known.in-Some.is at known.next_bytes-_program.ensures.value)
+        (rw known.in-Some-next_bytes.is at known.next_bytes-weights_path.ensures.value)
+        (rw known.in-Some-next_bytes-2.is at known.next_bytes-vocab_path.ensures.value)
+        (rw known.in-Some-next_bytes-3.is at known.next_bytes-merges_path.ensures.value)
+        (rw known.in-Some-next_bytes-4.is at known.next_bytes-count.ensures.value) in
+    let are_named = names.0 in
+    let wp = known.in-Some-next_bytes.field-0.now in
+    let vp = known.in-Some-next_bytes-2.field-0.now in
+    let mp = known.in-Some-next_bytes-3.field-0.now in
+    let paths = [ wp, vp, mp ] in
+    let m1 : Mem wp paths = mem-cons_self in
+    let m2 : Mem vp paths = mem-cons_of_mem wp mem-cons_self in
+    let m3 : Mem mp paths = mem-cons_of_mem wp (mem-cons_of_mem vp mem-cons_self) in
+    let safe1 = visited_safely m1 nothing_yet known.read_file-weights_file.ensures.io in
+    let safe2 = visited_safely m2 safe1 known.read_file-vocab_file.ensures.io in
+    own_steps λ _ visit. rw are_named (visiting_safely paths m3 safe2 visit)
+
+pub main-read_input-prompt-always {𝓁} : needs.main-read_input-prompt-always-goal {𝓁}
+main-read_input-prompt-always known =
+    let names =
+      named
+        (sym known.args-arguments.ensures.value
+          ∙ rw known.in-Some.is at known.next_bytes-_program.ensures.value)
+        (rw known.in-Some-next_bytes.is at known.next_bytes-weights_path.ensures.value)
+        (rw known.in-Some-next_bytes-2.is at known.next_bytes-vocab_path.ensures.value)
+        (rw known.in-Some-next_bytes-3.is at known.next_bytes-merges_path.ensures.value)
+        (rw known.in-Some-next_bytes-4.is at known.next_bytes-count.ensures.value) in
+    let are_named = names.0 in
+    let wp = known.in-Some-next_bytes.field-0.now in
+    let vp = known.in-Some-next_bytes-2.field-0.now in
+    let mp = known.in-Some-next_bytes-3.field-0.now in
+    let paths = [ wp, vp, mp ] in
+    let m1 : Mem wp paths = mem-cons_self in
+    let m2 : Mem vp paths = mem-cons_of_mem wp mem-cons_self in
+    let m3 : Mem mp paths = mem-cons_of_mem wp (mem-cons_of_mem vp mem-cons_self) in
+    let safe1 = visited_safely m1 nothing_yet known.read_file-weights_file.ensures.io in
+    let safe2 = visited_safely m2 safe1 known.read_file-vocab_file.ensures.io in
+    let safe3 = visited_safely m3 safe2 known.read_file-merges_file.ensures.io in
+    own_steps λ _ reading. rw are_named (reading_input_safely paths safe3 reading)
+
+pub main-write_all-always {𝓁} : needs.main-write_all-always-goal {𝓁}
+main-write_all-always known =
+    let names =
+      named
+        (sym known.args-arguments.ensures.value
+          ∙ rw known.in-Some.is at known.next_bytes-_program.ensures.value)
+        (rw known.in-Some-next_bytes.is at known.next_bytes-weights_path.ensures.value)
+        (rw known.in-Some-next_bytes-2.is at known.next_bytes-vocab_path.ensures.value)
+        (rw known.in-Some-next_bytes-3.is at known.next_bytes-merges_path.ensures.value)
+        (rw known.in-Some-next_bytes-4.is at known.next_bytes-count.ensures.value) in
+    let are_named = names.0 in
+    let wp = known.in-Some-next_bytes.field-0.now in
+    let vp = known.in-Some-next_bytes-2.field-0.now in
+    let mp = known.in-Some-next_bytes-3.field-0.now in
+    let paths = [ wp, vp, mp ] in
+    let m1 : Mem wp paths = mem-cons_self in
+    let m2 : Mem vp paths = mem-cons_of_mem wp mem-cons_self in
+    let m3 : Mem mp paths = mem-cons_of_mem wp (mem-cons_of_mem vp mem-cons_self) in
+    let safe1 = visited_safely m1 nothing_yet known.read_file-weights_file.ensures.io in
+    let safe2 = visited_safely m2 safe1 known.read_file-vocab_file.ensures.io in
+    let safe3 = visited_safely m3 safe2 known.read_file-merges_file.ensures.io in
+    let safe4 = read_safely safe3 known.read_input-prompt.ensures.io in
+    own_steps λ _ writing. rw are_named (writing_safely paths (inl refl) safe4 writing)
+
+pub main-returns-else-read_file {𝓁} : needs.main-returns-else-read_file-goal {𝓁}
+main-returns-else-read_file known _ ends =
+    let names =
+      named
+        (sym known.args-arguments.ensures.value
+          ∙ rw known.in-Some.is at known.next_bytes-_program.ensures.value)
+        (rw known.in-Some-next_bytes.is at known.next_bytes-weights_path.ensures.value)
+        (rw known.in-Some-next_bytes-2.is at known.next_bytes-vocab_path.ensures.value)
+        (rw known.in-Some-next_bytes-3.is at known.next_bytes-merges_path.ensures.value)
+        (rw known.in-Some-next_bytes-4.is at known.next_bytes-count.ensures.value) in
+    let are_named = names.0 in
+    let wp = known.in-Some-next_bytes.field-0.now in
+    let vp = known.in-Some-next_bytes-2.field-0.now in
+    let mp = known.in-Some-next_bytes-3.field-0.now in
+    let paths = [ wp, vp, mp ] in
+    let m1 : Mem wp paths = mem-cons_self in
+    let m2 : Mem vp paths = mem-cons_of_mem wp mem-cons_self in
+    let m3 : Mem mp paths = mem-cons_of_mem wp (mem-cons_of_mem vp mem-cons_self) in
+    rw (only_own ends) (record { plain = tt; io = inr (omega, one_of are_named (visit_failed {old = []} {now = known.read_file-weights_file.io} m1 (rw known.in-None-read_file.is at known.read_file-weights_file.ensures.io))) })
+
+pub main-returns-else-read_file-2 {𝓁} : needs.main-returns-else-read_file-2-goal {𝓁}
+main-returns-else-read_file-2 known _ ends =
+    let names =
+      named
+        (sym known.args-arguments.ensures.value
+          ∙ rw known.in-Some.is at known.next_bytes-_program.ensures.value)
+        (rw known.in-Some-next_bytes.is at known.next_bytes-weights_path.ensures.value)
+        (rw known.in-Some-next_bytes-2.is at known.next_bytes-vocab_path.ensures.value)
+        (rw known.in-Some-next_bytes-3.is at known.next_bytes-merges_path.ensures.value)
+        (rw known.in-Some-next_bytes-4.is at known.next_bytes-count.ensures.value) in
+    let are_named = names.0 in
+    let wp = known.in-Some-next_bytes.field-0.now in
+    let vp = known.in-Some-next_bytes-2.field-0.now in
+    let mp = known.in-Some-next_bytes-3.field-0.now in
+    let paths = [ wp, vp, mp ] in
+    let m1 : Mem wp paths = mem-cons_self in
+    let m2 : Mem vp paths = mem-cons_of_mem wp mem-cons_self in
+    let m3 : Mem mp paths = mem-cons_of_mem wp (mem-cons_of_mem vp mem-cons_self) in
+    rw (only_own ends) (record { plain = tt; io = inr (omega, one_of are_named (visit_failed {old = known.read_file-weights_file.io} {now = known.read_file-vocab_file.io} m2 (rw known.in-None-read_file-2.is at known.read_file-vocab_file.ensures.io))) })
+
+pub main-returns-else-read_file-3 {𝓁} : needs.main-returns-else-read_file-3-goal {𝓁}
+main-returns-else-read_file-3 known _ ends =
+    let names =
+      named
+        (sym known.args-arguments.ensures.value
+          ∙ rw known.in-Some.is at known.next_bytes-_program.ensures.value)
+        (rw known.in-Some-next_bytes.is at known.next_bytes-weights_path.ensures.value)
+        (rw known.in-Some-next_bytes-2.is at known.next_bytes-vocab_path.ensures.value)
+        (rw known.in-Some-next_bytes-3.is at known.next_bytes-merges_path.ensures.value)
+        (rw known.in-Some-next_bytes-4.is at known.next_bytes-count.ensures.value) in
+    let are_named = names.0 in
+    let wp = known.in-Some-next_bytes.field-0.now in
+    let vp = known.in-Some-next_bytes-2.field-0.now in
+    let mp = known.in-Some-next_bytes-3.field-0.now in
+    let paths = [ wp, vp, mp ] in
+    let m1 : Mem wp paths = mem-cons_self in
+    let m2 : Mem vp paths = mem-cons_of_mem wp mem-cons_self in
+    let m3 : Mem mp paths = mem-cons_of_mem wp (mem-cons_of_mem vp mem-cons_self) in
+    rw (only_own ends) (record { plain = tt; io = inr (omega, one_of are_named (visit_failed {old = known.read_file-vocab_file.io} {now = known.read_file-merges_file.io} m3 (rw known.in-None-read_file-3.is at known.read_file-merges_file.ensures.io))) })
+
+pub main-returns-else-read_input {𝓁} : needs.main-returns-else-read_input-goal {𝓁}
+main-returns-else-read_input known _ ends =
+    let names =
+      named
+        (sym known.args-arguments.ensures.value
+          ∙ rw known.in-Some.is at known.next_bytes-_program.ensures.value)
+        (rw known.in-Some-next_bytes.is at known.next_bytes-weights_path.ensures.value)
+        (rw known.in-Some-next_bytes-2.is at known.next_bytes-vocab_path.ensures.value)
+        (rw known.in-Some-next_bytes-3.is at known.next_bytes-merges_path.ensures.value)
+        (rw known.in-Some-next_bytes-4.is at known.next_bytes-count.ensures.value) in
+    let are_named = names.0 in
+    let wp = known.in-Some-next_bytes.field-0.now in
+    let vp = known.in-Some-next_bytes-2.field-0.now in
+    let mp = known.in-Some-next_bytes-3.field-0.now in
+    let paths = [ wp, vp, mp ] in
+    let m1 : Mem wp paths = mem-cons_self in
+    let m2 : Mem vp paths = mem-cons_of_mem wp mem-cons_self in
+    let m3 : Mem mp paths = mem-cons_of_mem wp (mem-cons_of_mem vp mem-cons_self) in
+    let (_, is, _, failed) = rw known.in-None-read_input.is at known.read_input-prompt.ensures.io in
+    rw (only_own ends) (record { plain = tt; io = inr (omega, inl (failed_in is failed)) })
+
+pub main-returns-then-not-write_all {𝓁} : needs.main-returns-then-not-write_all-goal {𝓁}
+main-returns-then-not-write_all known _ ends =
+    let names =
+      named
+        (sym known.args-arguments.ensures.value
+          ∙ rw known.in-Some.is at known.next_bytes-_program.ensures.value)
+        (rw known.in-Some-next_bytes.is at known.next_bytes-weights_path.ensures.value)
+        (rw known.in-Some-next_bytes-2.is at known.next_bytes-vocab_path.ensures.value)
+        (rw known.in-Some-next_bytes-3.is at known.next_bytes-merges_path.ensures.value)
+        (rw known.in-Some-next_bytes-4.is at known.next_bytes-count.ensures.value) in
+    let are_named = names.0 in
+    let wp = known.in-Some-next_bytes.field-0.now in
+    let vp = known.in-Some-next_bytes-2.field-0.now in
+    let mp = known.in-Some-next_bytes-3.field-0.now in
+    let paths = [ wp, vp, mp ] in
+    let m1 : Mem wp paths = mem-cons_self in
+    let m2 : Mem vp paths = mem-cons_of_mem wp mem-cons_self in
+    let m3 : Mem mp paths = mem-cons_of_mem wp (mem-cons_of_mem vp mem-cons_self) in
+    let (_, is, _, failed) = rw known.if-not-write_all.is at known.write_all.ensures.io in
+    rw (only_own ends) (record { plain = tt; io = inr (omega, inl (failed_in is failed)) })
+
+pub main-returns-else-load {𝓁} : needs.main-returns-else-load-goal {𝓁}
+main-returns-else-load known _ ends =
+    let names =
+      named
+        (sym known.args-arguments.ensures.value
+          ∙ rw known.in-Some.is at known.next_bytes-_program.ensures.value)
+        (rw known.in-Some-next_bytes.is at known.next_bytes-weights_path.ensures.value)
+        (rw known.in-Some-next_bytes-2.is at known.next_bytes-vocab_path.ensures.value)
+        (rw known.in-Some-next_bytes-3.is at known.next_bytes-merges_path.ensures.value)
+        (rw known.in-Some-next_bytes-4.is at known.next_bytes-count.ensures.value) in
+    let are_named = names.0 in
+    let wp = known.in-Some-next_bytes.field-0.now in
+    let vp = known.in-Some-next_bytes-2.field-0.now in
+    let mp = known.in-Some-next_bytes-3.field-0.now in
+    let paths = [ wp, vp, mp ] in
+    let m1 : Mem wp paths = mem-cons_self in
+    let m2 : Mem vp paths = mem-cons_of_mem wp mem-cons_self in
+    let m3 : Mem mp paths = mem-cons_of_mem wp (mem-cons_of_mem vp mem-cons_self) in
+    let (e1, i1, _, r1) = rw known.in-Some-read_file.is at known.read_file-weights_file.ensures.io in
+    let (e2, i2, _, r2) = rw known.in-Some-read_file-2.is at known.read_file-vocab_file.ensures.io in
+    let (e3, i3, _, r3) = rw known.in-Some-read_file-3.is at known.read_file-merges_file.ensures.io in
+    let (e4, i4, _, r4) = rw known.in-Some-read_input.is at known.read_input-prompt.ensures.io in
+    let wf = known.in-Some-read_file.field-0 in
+    let vf = known.in-Some-read_file-2.field-0 in
+    let mf = known.in-Some-read_file-3.field-0 in
+    let prompt = known.in-Some-read_input.field-0 in
+    let cp = known.in-Some-next_bytes-4.field-0.now in
+    rw (only_own ends) (record { plain = tt; io = refusal names i1 i2 i3 i4 r1 r2 r3 r4 (no_tables (rw (known.in-None-load.is, known.deref.ensures.value, known.deref-2.ensures.value) at known.load-tables.ensures.value)) })
+
+pub main-returns-else-load-2 {𝓁} : needs.main-returns-else-load-2-goal {𝓁}
+main-returns-else-load-2 known _ ends =
+    let names =
+      named
+        (sym known.args-arguments.ensures.value
+          ∙ rw known.in-Some.is at known.next_bytes-_program.ensures.value)
+        (rw known.in-Some-next_bytes.is at known.next_bytes-weights_path.ensures.value)
+        (rw known.in-Some-next_bytes-2.is at known.next_bytes-vocab_path.ensures.value)
+        (rw known.in-Some-next_bytes-3.is at known.next_bytes-merges_path.ensures.value)
+        (rw known.in-Some-next_bytes-4.is at known.next_bytes-count.ensures.value) in
+    let are_named = names.0 in
+    let wp = known.in-Some-next_bytes.field-0.now in
+    let vp = known.in-Some-next_bytes-2.field-0.now in
+    let mp = known.in-Some-next_bytes-3.field-0.now in
+    let paths = [ wp, vp, mp ] in
+    let m1 : Mem wp paths = mem-cons_self in
+    let m2 : Mem vp paths = mem-cons_of_mem wp mem-cons_self in
+    let m3 : Mem mp paths = mem-cons_of_mem wp (mem-cons_of_mem vp mem-cons_self) in
+    let (e1, i1, _, r1) = rw known.in-Some-read_file.is at known.read_file-weights_file.ensures.io in
+    let (e2, i2, _, r2) = rw known.in-Some-read_file-2.is at known.read_file-vocab_file.ensures.io in
+    let (e3, i3, _, r3) = rw known.in-Some-read_file-3.is at known.read_file-merges_file.ensures.io in
+    let (e4, i4, _, r4) = rw known.in-Some-read_input.is at known.read_input-prompt.ensures.io in
+    let wf = known.in-Some-read_file.field-0 in
+    let vf = known.in-Some-read_file-2.field-0 in
+    let mf = known.in-Some-read_file-3.field-0 in
+    let prompt = known.in-Some-read_input.field-0 in
+    let cp = known.in-Some-next_bytes-4.field-0.now in
+    rw (only_own ends) (record { plain = tt; io = refusal names i1 i2 i3 i4 r1 r2 r3 r4 (no_weights (rw (known.in-None-load-2.is, known.deref-3.ensures.value) at known.load-weights.ensures.value)) })
+
+pub main-returns-else-count_of {𝓁} : needs.main-returns-else-count_of-goal {𝓁}
+main-returns-else-count_of known _ ends =
+    let names =
+      named
+        (sym known.args-arguments.ensures.value
+          ∙ rw known.in-Some.is at known.next_bytes-_program.ensures.value)
+        (rw known.in-Some-next_bytes.is at known.next_bytes-weights_path.ensures.value)
+        (rw known.in-Some-next_bytes-2.is at known.next_bytes-vocab_path.ensures.value)
+        (rw known.in-Some-next_bytes-3.is at known.next_bytes-merges_path.ensures.value)
+        (rw known.in-Some-next_bytes-4.is at known.next_bytes-count.ensures.value) in
+    let are_named = names.0 in
+    let wp = known.in-Some-next_bytes.field-0.now in
+    let vp = known.in-Some-next_bytes-2.field-0.now in
+    let mp = known.in-Some-next_bytes-3.field-0.now in
+    let paths = [ wp, vp, mp ] in
+    let m1 : Mem wp paths = mem-cons_self in
+    let m2 : Mem vp paths = mem-cons_of_mem wp mem-cons_self in
+    let m3 : Mem mp paths = mem-cons_of_mem wp (mem-cons_of_mem vp mem-cons_self) in
+    let (e1, i1, _, r1) = rw known.in-Some-read_file.is at known.read_file-weights_file.ensures.io in
+    let (e2, i2, _, r2) = rw known.in-Some-read_file-2.is at known.read_file-vocab_file.ensures.io in
+    let (e3, i3, _, r3) = rw known.in-Some-read_file-3.is at known.read_file-merges_file.ensures.io in
+    let (e4, i4, _, r4) = rw known.in-Some-read_input.is at known.read_input-prompt.ensures.io in
+    let wf = known.in-Some-read_file.field-0 in
+    let vf = known.in-Some-read_file-2.field-0 in
+    let mf = known.in-Some-read_file-3.field-0 in
+    let prompt = known.in-Some-read_input.field-0 in
+    let cp = known.in-Some-next_bytes-4.field-0.now in
+    rw (only_own ends) (record { plain = tt; io = refusal names i1 i2 i3 i4 r1 r2 r3 r4 (no_count (sym (rw known.in-None-count_of.is at known.count_of-n.ensures.value))) })
+
+pub main-returns-else-utf8 {𝓁} : needs.main-returns-else-utf8-goal {𝓁}
+main-returns-else-utf8 known _ ends =
+    let names =
+      named
+        (sym known.args-arguments.ensures.value
+          ∙ rw known.in-Some.is at known.next_bytes-_program.ensures.value)
+        (rw known.in-Some-next_bytes.is at known.next_bytes-weights_path.ensures.value)
+        (rw known.in-Some-next_bytes-2.is at known.next_bytes-vocab_path.ensures.value)
+        (rw known.in-Some-next_bytes-3.is at known.next_bytes-merges_path.ensures.value)
+        (rw known.in-Some-next_bytes-4.is at known.next_bytes-count.ensures.value) in
+    let are_named = names.0 in
+    let wp = known.in-Some-next_bytes.field-0.now in
+    let vp = known.in-Some-next_bytes-2.field-0.now in
+    let mp = known.in-Some-next_bytes-3.field-0.now in
+    let paths = [ wp, vp, mp ] in
+    let m1 : Mem wp paths = mem-cons_self in
+    let m2 : Mem vp paths = mem-cons_of_mem wp mem-cons_self in
+    let m3 : Mem mp paths = mem-cons_of_mem wp (mem-cons_of_mem vp mem-cons_self) in
+    let (e1, i1, _, r1) = rw known.in-Some-read_file.is at known.read_file-weights_file.ensures.io in
+    let (e2, i2, _, r2) = rw known.in-Some-read_file-2.is at known.read_file-vocab_file.ensures.io in
+    let (e3, i3, _, r3) = rw known.in-Some-read_file-3.is at known.read_file-merges_file.ensures.io in
+    let (e4, i4, _, r4) = rw known.in-Some-read_input.is at known.read_input-prompt.ensures.io in
+    let wf = known.in-Some-read_file.field-0 in
+    let vf = known.in-Some-read_file-2.field-0 in
+    let mf = known.in-Some-read_file-3.field-0 in
+    let prompt = known.in-Some-read_input.field-0 in
+    let cp = known.in-Some-next_bytes-4.field-0.now in
+    rw (only_own ends) (record { plain = tt; io = refusal names i1 i2 i3 i4 r1 r2 r3 r4 (no_text (rw (known.in-None-utf8.is, known.deref-4.ensures.value) at known.utf8-text.ensures.value)) })
+
+pub main-returns-else-encode {𝓁} : needs.main-returns-else-encode-goal {𝓁}
+main-returns-else-encode known _ ends =
+    let names =
+      named
+        (sym known.args-arguments.ensures.value
+          ∙ rw known.in-Some.is at known.next_bytes-_program.ensures.value)
+        (rw known.in-Some-next_bytes.is at known.next_bytes-weights_path.ensures.value)
+        (rw known.in-Some-next_bytes-2.is at known.next_bytes-vocab_path.ensures.value)
+        (rw known.in-Some-next_bytes-3.is at known.next_bytes-merges_path.ensures.value)
+        (rw known.in-Some-next_bytes-4.is at known.next_bytes-count.ensures.value) in
+    let are_named = names.0 in
+    let wp = known.in-Some-next_bytes.field-0.now in
+    let vp = known.in-Some-next_bytes-2.field-0.now in
+    let mp = known.in-Some-next_bytes-3.field-0.now in
+    let paths = [ wp, vp, mp ] in
+    let m1 : Mem wp paths = mem-cons_self in
+    let m2 : Mem vp paths = mem-cons_of_mem wp mem-cons_self in
+    let m3 : Mem mp paths = mem-cons_of_mem wp (mem-cons_of_mem vp mem-cons_self) in
+    let (e1, i1, _, r1) = rw known.in-Some-read_file.is at known.read_file-weights_file.ensures.io in
+    let (e2, i2, _, r2) = rw known.in-Some-read_file-2.is at known.read_file-vocab_file.ensures.io in
+    let (e3, i3, _, r3) = rw known.in-Some-read_file-3.is at known.read_file-merges_file.ensures.io in
+    let (e4, i4, _, r4) = rw known.in-Some-read_input.is at known.read_input-prompt.ensures.io in
+    let wf = known.in-Some-read_file.field-0 in
+    let vf = known.in-Some-read_file-2.field-0 in
+    let mf = known.in-Some-read_file-3.field-0 in
+    let prompt = known.in-Some-read_input.field-0 in
+    let cp = known.in-Some-next_bytes-4.field-0.now in
+    let tbl = known.in-Some-load.field-0 in
+    let has_t = rw (known.in-Some-load.is, known.deref.ensures.value, known.deref-2.ensures.value)
+      at known.load-tables.ensures.value in
+    let is_t = rw (known.in-Some-utf8.is, known.deref-4.ensures.value) at known.utf8-text.ensures.value in
+    rw (only_own ends) (record { plain = tt; io = refusal names i1 i2 i3 i4 r1 r2 r3 r4 (no_encode has_t is_t (sym (rw (known.in-None-encode.is, known.deref-5.ensures.value) at known.encode-ids.ensures.value))) })
+
+pub main-returns-then-len-eq0 {𝓁} : needs.main-returns-then-len-eq0-goal {𝓁}
+main-returns-then-len-eq0 known _ ends =
+    let names =
+      named
+        (sym known.args-arguments.ensures.value
+          ∙ rw known.in-Some.is at known.next_bytes-_program.ensures.value)
+        (rw known.in-Some-next_bytes.is at known.next_bytes-weights_path.ensures.value)
+        (rw known.in-Some-next_bytes-2.is at known.next_bytes-vocab_path.ensures.value)
+        (rw known.in-Some-next_bytes-3.is at known.next_bytes-merges_path.ensures.value)
+        (rw known.in-Some-next_bytes-4.is at known.next_bytes-count.ensures.value) in
+    let are_named = names.0 in
+    let wp = known.in-Some-next_bytes.field-0.now in
+    let vp = known.in-Some-next_bytes-2.field-0.now in
+    let mp = known.in-Some-next_bytes-3.field-0.now in
+    let paths = [ wp, vp, mp ] in
+    let m1 : Mem wp paths = mem-cons_self in
+    let m2 : Mem vp paths = mem-cons_of_mem wp mem-cons_self in
+    let m3 : Mem mp paths = mem-cons_of_mem wp (mem-cons_of_mem vp mem-cons_self) in
+    let (e1, i1, _, r1) = rw known.in-Some-read_file.is at known.read_file-weights_file.ensures.io in
+    let (e2, i2, _, r2) = rw known.in-Some-read_file-2.is at known.read_file-vocab_file.ensures.io in
+    let (e3, i3, _, r3) = rw known.in-Some-read_file-3.is at known.read_file-merges_file.ensures.io in
+    let (e4, i4, _, r4) = rw known.in-Some-read_input.is at known.read_input-prompt.ensures.io in
+    let wf = known.in-Some-read_file.field-0 in
+    let vf = known.in-Some-read_file-2.field-0 in
+    let mf = known.in-Some-read_file-3.field-0 in
+    let prompt = known.in-Some-read_input.field-0 in
+    let cp = known.in-Some-next_bytes-4.field-0.now in
+    let tbl = known.in-Some-load.field-0 in
+    let has_t = rw (known.in-Some-load.is, known.deref.ensures.value, known.deref-2.ensures.value)
+      at known.load-tables.ensures.value in
+    let n = known.in-Some-count_of.field-0 in
+    let cnt = kept _ n (rw known.in-Some-count_of.is at known.count_of-n.ensures.value) in
+    let is_t = rw (known.in-Some-utf8.is, known.deref-4.ensures.value) at known.utf8-text.ensures.value in
+    let enc = sym (rw (known.in-Some-encode.is, known.deref-5.ensures.value) at known.encode-ids.ensures.value) in
+    let ids = known.in-Some-encode.field-0 in
+    rw (only_own ends) (record { plain = tt; io = refusal names i1 i2 i3 i4 r1 r2 r3 r4 (no_ids has_t is_t enc cnt.0 (sym known.len.ensures.value ∙ known.if-len-eq0.is)) })
+
+pub main-returns-then-len-n {𝓁} : needs.main-returns-then-len-n-goal {𝓁}
+main-returns-then-len-n known _ ends =
+    let names =
+      named
+        (sym known.args-arguments.ensures.value
+          ∙ rw known.in-Some.is at known.next_bytes-_program.ensures.value)
+        (rw known.in-Some-next_bytes.is at known.next_bytes-weights_path.ensures.value)
+        (rw known.in-Some-next_bytes-2.is at known.next_bytes-vocab_path.ensures.value)
+        (rw known.in-Some-next_bytes-3.is at known.next_bytes-merges_path.ensures.value)
+        (rw known.in-Some-next_bytes-4.is at known.next_bytes-count.ensures.value) in
+    let are_named = names.0 in
+    let wp = known.in-Some-next_bytes.field-0.now in
+    let vp = known.in-Some-next_bytes-2.field-0.now in
+    let mp = known.in-Some-next_bytes-3.field-0.now in
+    let paths = [ wp, vp, mp ] in
+    let m1 : Mem wp paths = mem-cons_self in
+    let m2 : Mem vp paths = mem-cons_of_mem wp mem-cons_self in
+    let m3 : Mem mp paths = mem-cons_of_mem wp (mem-cons_of_mem vp mem-cons_self) in
+    let (e1, i1, _, r1) = rw known.in-Some-read_file.is at known.read_file-weights_file.ensures.io in
+    let (e2, i2, _, r2) = rw known.in-Some-read_file-2.is at known.read_file-vocab_file.ensures.io in
+    let (e3, i3, _, r3) = rw known.in-Some-read_file-3.is at known.read_file-merges_file.ensures.io in
+    let (e4, i4, _, r4) = rw known.in-Some-read_input.is at known.read_input-prompt.ensures.io in
+    let wf = known.in-Some-read_file.field-0 in
+    let vf = known.in-Some-read_file-2.field-0 in
+    let mf = known.in-Some-read_file-3.field-0 in
+    let prompt = known.in-Some-read_input.field-0 in
+    let cp = known.in-Some-next_bytes-4.field-0.now in
+    let tbl = known.in-Some-load.field-0 in
+    let has_t = rw (known.in-Some-load.is, known.deref.ensures.value, known.deref-2.ensures.value)
+      at known.load-tables.ensures.value in
+    let n = known.in-Some-count_of.field-0 in
+    let cnt = kept _ n (rw known.in-Some-count_of.is at known.count_of-n.ensures.value) in
+    let is_t = rw (known.in-Some-utf8.is, known.deref-4.ensures.value) at known.utf8-text.ensures.value in
+    let enc = sym (rw (known.in-Some-encode.is, known.deref-5.ensures.value) at known.encode-ids.ensures.value) in
+    let ids = known.in-Some-encode.field-0 in
+    let l = known.len-2.ensures.value in
+    let over = known.if-len-n.is in
+    let small = cnt.1 in
+    rw (only_own ends) (record { plain = tt; io = refusal names i1 i2 i3 i4 r1 r2 r3 r4 (no_room has_t is_t enc cnt.0 (omega only (l, over, small))) })
+
+pub main-returns-then-not-in_vocab {𝓁} : needs.main-returns-then-not-in_vocab-goal {𝓁}
+main-returns-then-not-in_vocab known _ ends =
+    let names =
+      named
+        (sym known.args-arguments.ensures.value
+          ∙ rw known.in-Some.is at known.next_bytes-_program.ensures.value)
+        (rw known.in-Some-next_bytes.is at known.next_bytes-weights_path.ensures.value)
+        (rw known.in-Some-next_bytes-2.is at known.next_bytes-vocab_path.ensures.value)
+        (rw known.in-Some-next_bytes-3.is at known.next_bytes-merges_path.ensures.value)
+        (rw known.in-Some-next_bytes-4.is at known.next_bytes-count.ensures.value) in
+    let are_named = names.0 in
+    let wp = known.in-Some-next_bytes.field-0.now in
+    let vp = known.in-Some-next_bytes-2.field-0.now in
+    let mp = known.in-Some-next_bytes-3.field-0.now in
+    let paths = [ wp, vp, mp ] in
+    let m1 : Mem wp paths = mem-cons_self in
+    let m2 : Mem vp paths = mem-cons_of_mem wp mem-cons_self in
+    let m3 : Mem mp paths = mem-cons_of_mem wp (mem-cons_of_mem vp mem-cons_self) in
+    let (e1, i1, _, r1) = rw known.in-Some-read_file.is at known.read_file-weights_file.ensures.io in
+    let (e2, i2, _, r2) = rw known.in-Some-read_file-2.is at known.read_file-vocab_file.ensures.io in
+    let (e3, i3, _, r3) = rw known.in-Some-read_file-3.is at known.read_file-merges_file.ensures.io in
+    let (e4, i4, _, r4) = rw known.in-Some-read_input.is at known.read_input-prompt.ensures.io in
+    let wf = known.in-Some-read_file.field-0 in
+    let vf = known.in-Some-read_file-2.field-0 in
+    let mf = known.in-Some-read_file-3.field-0 in
+    let prompt = known.in-Some-read_input.field-0 in
+    let cp = known.in-Some-next_bytes-4.field-0.now in
+    let tbl = known.in-Some-load.field-0 in
+    let has_t = rw (known.in-Some-load.is, known.deref.ensures.value, known.deref-2.ensures.value)
+      at known.load-tables.ensures.value in
+    let n = known.in-Some-count_of.field-0 in
+    let cnt = kept _ n (rw known.in-Some-count_of.is at known.count_of-n.ensures.value) in
+    let is_t = rw (known.in-Some-utf8.is, known.deref-4.ensures.value) at known.utf8-text.ensures.value in
+    let enc = sym (rw (known.in-Some-encode.is, known.deref-5.ensures.value) at known.encode-ids.ensures.value) in
+    let ids = known.in-Some-encode.field-0 in
+    rw (only_own ends) (record { plain = tt; io = refusal names i1 i2 i3 i4 r1 r2 r3 r4 (no_vocab has_t is_t enc cnt.0 (rw known.deref-6.ensures.value at known.in_vocab.ensures.no known.if-not-in_vocab.is)) })
+
+pub main-overflow_sub-n {𝓁} : needs.main-overflow_sub-n-goal {𝓁}
+main-overflow_sub-n known =
+    let n = known.in-Some-count_of.field-0 in
+    let cnt = kept _ n (rw known.in-Some-count_of.is at known.count_of-n.ensures.value) in
+    cnt.1
+
+pub main-returns-else-decode {𝓁} : needs.main-returns-else-decode-goal {𝓁}
+main-returns-else-decode known _ ends =
+    let names =
+      named
+        (sym known.args-arguments.ensures.value
+          ∙ rw known.in-Some.is at known.next_bytes-_program.ensures.value)
+        (rw known.in-Some-next_bytes.is at known.next_bytes-weights_path.ensures.value)
+        (rw known.in-Some-next_bytes-2.is at known.next_bytes-vocab_path.ensures.value)
+        (rw known.in-Some-next_bytes-3.is at known.next_bytes-merges_path.ensures.value)
+        (rw known.in-Some-next_bytes-4.is at known.next_bytes-count.ensures.value) in
+    let are_named = names.0 in
+    let wp = known.in-Some-next_bytes.field-0.now in
+    let vp = known.in-Some-next_bytes-2.field-0.now in
+    let mp = known.in-Some-next_bytes-3.field-0.now in
+    let paths = [ wp, vp, mp ] in
+    let m1 : Mem wp paths = mem-cons_self in
+    let m2 : Mem vp paths = mem-cons_of_mem wp mem-cons_self in
+    let m3 : Mem mp paths = mem-cons_of_mem wp (mem-cons_of_mem vp mem-cons_self) in
+    let (e1, i1, _, r1) = rw known.in-Some-read_file.is at known.read_file-weights_file.ensures.io in
+    let (e2, i2, _, r2) = rw known.in-Some-read_file-2.is at known.read_file-vocab_file.ensures.io in
+    let (e3, i3, _, r3) = rw known.in-Some-read_file-3.is at known.read_file-merges_file.ensures.io in
+    let (e4, i4, _, r4) = rw known.in-Some-read_input.is at known.read_input-prompt.ensures.io in
+    let wf = known.in-Some-read_file.field-0 in
+    let vf = known.in-Some-read_file-2.field-0 in
+    let mf = known.in-Some-read_file-3.field-0 in
+    let prompt = known.in-Some-read_input.field-0 in
+    let cp = known.in-Some-next_bytes-4.field-0.now in
+    let tbl = known.in-Some-load.field-0 in
+    let has_t = rw (known.in-Some-load.is, known.deref.ensures.value, known.deref-2.ensures.value)
+      at known.load-tables.ensures.value in
+    let loaded = rw (known.in-Some-load-2.is, known.deref-3.ensures.value) at known.load-weights.ensures.value in
+    let n = known.in-Some-count_of.field-0 in
+    let cnt = kept _ n (rw known.in-Some-count_of.is at known.count_of-n.ensures.value) in
+    let is_t = rw (known.in-Some-utf8.is, known.deref-4.ensures.value) at known.utf8-text.ensures.value in
+    let enc = sym (rw (known.in-Some-encode.is, known.deref-5.ensures.value) at known.encode-ids.ensures.value) in
+    let ids = known.in-Some-encode.field-0 in
+    let T = tables tbl in
+    let w = known.in-Some-load-2.field-0 in
+    let W = loaded.0.0 in
+    let has_w = loaded.0.1 in
+    let agree = loaded.0.2 in
+    let nonempty : 0 < length ids = omega only (known.if-len-eq0.is, known.len.ensures.value) in
+    let fits : length ids + n ≤ 1024 = omega only (known.if-len-n.is, known.len-2.ensures.value, cnt.1) in
+    let inside : InVocab ids =
+      rw known.deref-6.ensures.value at known.in_vocab.ensures.yes known.if-not-in_vocab.is in
+    let g = known.generate-generated.result in
+    let cont = rw known.deref-7.ensures.value at known.generate-generated.ensures.facts in
+    let lg : length g ≡ n = known.generate-generated.ensures.value in
+    let fol = follows T W (meaning w) ids g n cont lg agree nonempty fits inside in
+    let acc = accepts has_t has_w cnt.0 is_t enc nonempty fits inside in
+    let dec = rw (known.in-None-decode.is, known.deref-8.ensures.value) at known.decode-out.ensures.value in
+    rw (only_own ends) (record { plain = tt; io = refusal names i1 i2 i3 i4 r1 r2 r3 r4 (inr (inputs T W n ids, acc, g, fol, sym dec)) })
+
+pub main-returns {𝓁} : needs.main-returns-goal {𝓁}
+main-returns known _ ends =
+    let names =
+      named
+        (sym known.args-arguments.ensures.value
+          ∙ rw known.in-Some.is at known.next_bytes-_program.ensures.value)
+        (rw known.in-Some-next_bytes.is at known.next_bytes-weights_path.ensures.value)
+        (rw known.in-Some-next_bytes-2.is at known.next_bytes-vocab_path.ensures.value)
+        (rw known.in-Some-next_bytes-3.is at known.next_bytes-merges_path.ensures.value)
+        (rw known.in-Some-next_bytes-4.is at known.next_bytes-count.ensures.value) in
+    let are_named = names.0 in
+    let wp = known.in-Some-next_bytes.field-0.now in
+    let vp = known.in-Some-next_bytes-2.field-0.now in
+    let mp = known.in-Some-next_bytes-3.field-0.now in
+    let paths = [ wp, vp, mp ] in
+    let m1 : Mem wp paths = mem-cons_self in
+    let m2 : Mem vp paths = mem-cons_of_mem wp mem-cons_self in
+    let m3 : Mem mp paths = mem-cons_of_mem wp (mem-cons_of_mem vp mem-cons_self) in
+    let (e1, i1, _, r1) = rw known.in-Some-read_file.is at known.read_file-weights_file.ensures.io in
+    let (e2, i2, _, r2) = rw known.in-Some-read_file-2.is at known.read_file-vocab_file.ensures.io in
+    let (e3, i3, _, r3) = rw known.in-Some-read_file-3.is at known.read_file-merges_file.ensures.io in
+    let (e4, i4, _, r4) = rw known.in-Some-read_input.is at known.read_input-prompt.ensures.io in
+    let wf = known.in-Some-read_file.field-0 in
+    let vf = known.in-Some-read_file-2.field-0 in
+    let mf = known.in-Some-read_file-3.field-0 in
+    let prompt = known.in-Some-read_input.field-0 in
+    let cp = known.in-Some-next_bytes-4.field-0.now in
+    let tbl = known.in-Some-load.field-0 in
+    let has_t = rw (known.in-Some-load.is, known.deref.ensures.value, known.deref-2.ensures.value)
+      at known.load-tables.ensures.value in
+    let loaded = rw (known.in-Some-load-2.is, known.deref-3.ensures.value) at known.load-weights.ensures.value in
+    let n = known.in-Some-count_of.field-0 in
+    let cnt = kept _ n (rw known.in-Some-count_of.is at known.count_of-n.ensures.value) in
+    let is_t = rw (known.in-Some-utf8.is, known.deref-4.ensures.value) at known.utf8-text.ensures.value in
+    let enc = sym (rw (known.in-Some-encode.is, known.deref-5.ensures.value) at known.encode-ids.ensures.value) in
+    let ids = known.in-Some-encode.field-0 in
+    let T = tables tbl in
+    let w = known.in-Some-load-2.field-0 in
+    let W = loaded.0.0 in
+    let has_w = loaded.0.1 in
+    let agree = loaded.0.2 in
+    let nonempty : 0 < length ids = omega only (known.if-len-eq0.is, known.len.ensures.value) in
+    let fits : length ids + n ≤ 1024 = omega only (known.if-len-n.is, known.len-2.ensures.value, cnt.1) in
+    let inside : InVocab ids =
+      rw known.deref-6.ensures.value at known.in_vocab.ensures.yes known.if-not-in_vocab.is in
+    let g = known.generate-generated.result in
+    let cont = rw known.deref-7.ensures.value at known.generate-generated.ensures.facts in
+    let lg : length g ≡ n = known.generate-generated.ensures.value in
+    let fol = follows T W (meaning w) ids g n cont lg agree nonempty fits inside in
+    let acc = accepts has_t has_w cnt.0 is_t enc nonempty fits inside in
+    let dec = rw (known.in-Some-decode.is, known.deref-8.ensures.value) at known.decode-out.ensures.value in
+    let (e5, i5, _, r5) = rw known.if-not-write_all.is at known.write_all.ensures.io in
+    let wrote = rw known.deref-9.ensures.value at r5 in
+    rw (only_own ends) (record { plain = tt; io = answer names i1 i2 i3 i4 i5 r1 r2 r3 r4 wrote (inputs T W n ids, acc, g, fol, sym dec) })

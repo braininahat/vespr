@@ -1,0 +1,173 @@
+-- The answers for `count_of` and `in_vocab`.
+from RattleGenerated.Prelude use ThisTarget
+mod Helpers ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, suc, zero, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use inl, inr
+from Rattle.vespr.crate.needs use
+    count_of-returns-then-n-eq0-goal, count_of-returns-then-c-gt57-goal,
+    count_of-returns-then-next-ge1025-goal, count_of-loop-i-preserved-goal, count_of-returns-goal,
+    in_vocab-returns-then-ids-ge50257-clause-no-goal, in_vocab-loop-k-preserved-goal
+from Rattle.json.specs use below
+from native.Bool use leb, ltb
+from native.List use drop, drop_of_length-le, get_elem?, get_elem?-eq-get_or, get_or, length
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from vespr.Json use digits_value
+from vespr.Run use count_of as spec_count_of
+from Rattle.vespr.crate.proofs.Utf8 use split
+
+-- ---- Lemmas
+
+-- What is left after p, when the item at p is c.
+pub drop_at : {A : Type 0} (t : List A) (p : ℕ) (c : A) → get_elem? t p ≡ some c → drop p t ≡ c ∷ drop (p + 1) t
+drop_at [] p c e = absurd (cc only e)
+drop_at (x ∷ xs) zero c e = let s : x ≡ c = cc only e in λ k. s k ∷ xs
+drop_at (x ∷ xs) (suc p) c e =
+    let next : suc p + 1 ≡ suc (p + 1) = omega in
+    rw next (drop_at xs p c e)
+
+pub length_zero : {A : Type 0} (t : List A) → length t ≡ 0 → t ≡ []
+length_zero [] h = refl
+length_zero (x ∷ xs) h = absurd (omega only h)
+
+pub below_cond : (b : ℕ) (x : Bool) (o : Option ℕ) → below b o ≡ none → below b (cond x o none) ≡ none
+unfolding std.Option.Option-elim
+below_cond b true o h = h
+below_cond b false o h = refl
+
+-- Digits only make a number larger: from b on, it is never below b.
+pub digits_past : (b a : ℕ) (s : List ℕ) → b ≤ a → below b (digits_value a s) ≡ none
+unfolding digits_value std.Option.Option-elim
+digits_past b a [] h = grind_qf
+digits_past b a (c ∷ cs) h =
+    below_cond b (leb 48 c && leb c 57) _ (digits_past b (a * 10 + (c - 48)) cs (omega only h))
+
+pub below_some : (b n : ℕ) → n < b → below b (some n) ≡ some n
+unfolding std.Option.Option-elim
+below_some b n h = grind_qf
+
+pub below_none : (b : ℕ) → below b none ≡ none
+unfolding std.Option.Option-elim
+below_none b = refl
+
+pub not_digit_low : (c : ℕ) → c < 48 → (leb 48 c && leb c 57) ≡ false
+not_digit_low c h = grind_qf
+
+pub not_digit_high : (c : ℕ) → 57 < c → (leb 48 c && leb c 57) ≡ false
+not_digit_high c h = grind_qf
+
+pub digit_yes : (c : ℕ) → 48 ≤ c → c ≤ 57 → (leb 48 c && leb c 57) ≡ true
+digit_yes c h1 h2 = grind_qf
+
+pub digits_stop : (a c : ℕ) (rest : List ℕ) → (leb 48 c && leb c 57) ≡ false → digits_value a (c ∷ rest) ≡ none
+unfolding digits_value
+digits_stop a c rest h = rw h refl
+
+pub digits_more : (a c : ℕ) (rest : List ℕ) → (leb 48 c && leb c 57) ≡ true
+    → digits_value a (c ∷ rest) ≡ digits_value (a * 10 + (c - 48)) rest
+unfolding digits_value
+digits_more a c rest h = rw h refl
+
+pub digits_end : (a : ℕ) → digits_value a [] ≡ some a
+unfolding digits_value
+digits_end a = refl
+
+pub count_empty : spec_count_of [] ≡ none
+count_empty = refl
+
+-- ---- count_of
+
+pub count_of-returns-then-n-eq0 {𝓁} : count_of-returns-then-n-eq0-goal {𝓁}
+count_of-returns-then-n-eq0 known =
+    let a = known.args.arg.now in
+    let z : a ≡ [] = length_zero a (omega only (known.if-n-eq0.is, known.len-n.ensures.value)) in
+    sym (ap (λ s. below 1025 (spec_count_of s)) z ∙ below_none 1025)
+
+pub count_of-returns-then-c-gt57 {𝓁} : count_of-returns-then-c-gt57-goal {𝓁}
+count_of-returns-then-c-gt57 known =
+    let t = known.args.arg.now in
+    let i = known.loop-i.i in
+    let c = known.element-arg.value in
+    let inv = known.loop-i.invariant in
+    let d = drop_at t i c known.element-arg.is in
+    let nd : (leb 48 c && leb c 57) ≡ false = elim known.after-if-c-lt48-2.branch [
+      | inl way ↦ not_digit_low c way.if-c-lt48.is
+      | inr way ↦ not_digit_high c way.if-c-gt57.is
+      ] in
+    sym (inv.3 ∙ ap (λ s. below 1025 (digits_value known.loop-i.acc s)) d
+      ∙ ap (below 1025) (digits_stop known.loop-i.acc c _ nd) ∙ below_none 1025)
+
+pub count_of-returns-then-next-ge1025 {𝓁} : count_of-returns-then-next-ge1025-goal {𝓁}
+count_of-returns-then-next-ge1025 known =
+    let t = known.args.arg.now in
+    let i = known.loop-i.i in
+    let c = known.element-arg.value in
+    let inv = known.loop-i.invariant in
+    let d = drop_at t i c known.element-arg.is in
+    let yes = digit_yes c known.if-c-lt48.is known.if-c-gt57.is in
+    let rest = drop (i + 1) t in
+    sym (inv.3 ∙ ap (λ s. below 1025 (digits_value known.loop-i.acc s)) d
+      ∙ ap (below 1025) (digits_more known.loop-i.acc c rest yes)
+      ∙ ap (λ x. below 1025 (digits_value x rest)) (sym known.next.is)
+      ∙ digits_past 1025 known.next.result rest known.if-next-ge1025.is)
+
+pub count_of-loop-i-preserved {𝓁} : count_of-loop-i-preserved-goal {𝓁}
+count_of-loop-i-preserved known =
+    let t = known.args.arg.now in
+    let i = known.loop-i.i in
+    let c = known.element-arg.value in
+    let inv = known.loop-i.invariant in
+    let d = drop_at t i c known.element-arg.is in
+    let yes = digit_yes c known.if-c-lt48.is known.if-c-gt57.is in
+    let rest = drop (i + 1) t in
+    (omega only (known.i.is, known.loop-i-test.is),
+     inv.1, known.if-next-ge1025.is,
+     inv.3 ∙ ap (λ s. below 1025 (digits_value known.loop-i.acc s)) d
+       ∙ ap (below 1025) (digits_more known.loop-i.acc c rest yes)
+       ∙ ap (λ x. below 1025 (digits_value x rest)) (sym known.next.is)
+       ∙ ap (λ q. below 1025 (digits_value known.next.result (drop q t))) (sym known.i.is))
+
+pub count_of-returns {𝓁} : count_of-returns-goal {𝓁}
+count_of-returns known =
+    let t = known.args.arg.now in
+    let i = known.loop-i.i in
+    let inv = known.loop-i.invariant in
+    let gone : drop i t ≡ [] = drop_of_length-le t (omega only (known.loop-i-test.is, inv.0, inv.1)) in
+    sym (inv.3 ∙ ap (λ s. below 1025 (digits_value known.loop-i.acc s)) gone
+      ∙ ap (below 1025) (digits_end known.loop-i.acc)
+      ∙ below_some 1025 known.loop-i.acc inv.2)
+
+-- ---- in_vocab
+
+pub in_vocab-returns-then-ids-ge50257-clause-no {𝓁} : in_vocab-returns-then-ids-ge50257-clause-no-goal {𝓁}
+in_vocab-returns-then-ids-ge50257-clause-no known _ all =
+    let ids = known.args.ids.now in
+    let k = known.loop-k.k in
+    let lt : k < length ids = omega only (known.loop-k-test.is, known.len.ensures.value) in
+    let g : get_elem? ids k ≡ some (get_or ids k 0) = get_elem?-eq-get_or ids 0 lt in
+    let same : get_or ids k 0 ≡ known.element-ids.value = cc only (sym g ∙ known.element-ids.is) in
+    let small = all k lt in
+    let big = known.if-ids-ge50257.is in
+    absurd (omega only (same, small, big))
+
+pub in_vocab-loop-k-preserved {𝓁} : in_vocab-loop-k-preserved-goal {𝓁}
+in_vocab-loop-k-preserved known =
+    let ids = known.args.ids.now in
+    let k = known.loop-k.k in
+    let inv = known.loop-k.invariant in
+    let lt : k < length ids = omega only (known.loop-k-test.is, known.len.ensures.value) in
+    let g : get_elem? ids k ≡ some (get_or ids k 0) = get_elem?-eq-get_or ids 0 lt in
+    let same : get_or ids k 0 ≡ known.element-ids.value = cc only (sym g ∙ known.element-ids.is) in
+    let small = known.if-ids-ge50257.is in
+    (omega only (known.k.is, lt),
+     λ j hj.
+       let kr = known.k.is in
+       elim (split j k) [
+       | inl less ↦ inv.1 j less
+       | inr more ↦
+           let e : j ≡ k = omega only (more, hj, kr) in
+           rw e (omega only (same, small))
+       ])

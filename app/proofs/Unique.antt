@@ -1,0 +1,42 @@
+-- A text's characters are fixed by its UTF-8 bytes (copied from tables/proofs/Unique.antt).
+from Prim.Native.Nat use ℕ
+from std.Bool use So
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from vespr.Tokenizer use IsText, all_scalar, is_scalar, utf8, utf8_char
+
+scalar_head : (c : ℕ) (t : List ℕ) → So (all_scalar (c ∷ t)) → So (is_scalar c) × So (all_scalar t)
+unfolding all_scalar
+scalar_head c t h = (grind_qf, grind_qf)
+
+pub same_text : (d : List ℕ → Option (ℕ × List ℕ))
+    → ((c : ℕ) (r : List ℕ) → So (is_scalar c) → d (utf8_char c ++ r) ≡ some (c, r)) → d [] ≡ none
+    → (t1 t2 : List ℕ) → So (all_scalar t1) → So (all_scalar t2) → utf8 t1 ≡ utf8 t2 → t1 ≡ t2
+unfolding utf8
+same_text d comp dnil [] [] h1 h2 e = refl
+same_text d comp dnil [] (c ∷ cs) h1 h2 e =
+    let s = scalar_head c cs h2 in
+    let x : d [] ≡ some (c, utf8 cs) = ap d e ∙ comp c (utf8 cs) s.0 in
+    absurd (cc only (sym dnil ∙ x))
+same_text d comp dnil (c ∷ cs) [] h1 h2 e =
+    let s = scalar_head c cs h1 in
+    let x : d [] ≡ some (c, utf8 cs) = ap d (sym e) ∙ comp c (utf8 cs) s.0 in
+    absurd (cc only (sym dnil ∙ x))
+same_text d comp dnil (c ∷ cs) (c' ∷ cs') h1 h2 e =
+    let s1 = scalar_head c cs h1 in
+    let s2 = scalar_head c' cs' h2 in
+    let x : some (c, utf8 cs) ≡ some (c', utf8 cs') = sym (comp c (utf8 cs) s1.0) ∙ ap d e ∙ comp c' (utf8 cs') s2.0 in
+    let hc : c ≡ c' = cc only x in
+    let hr : utf8 cs ≡ utf8 cs' = cc only x in
+    let r : cs ≡ cs' = same_text d comp dnil cs cs' s1.1 s2.1 hr in
+    cc only (hc, r)
+
+-- What a function reads in some text that the bytes are, it reads in every such text.
+pub same_read : {A : Type 0} (d : List ℕ → Option (ℕ × List ℕ))
+    → ((c : ℕ) (r : List ℕ) → So (is_scalar c) → d (utf8_char c ++ r) ≡ some (c, r)) → d [] ≡ none
+    → (f : List ℕ → Option A) (bytes t : List ℕ) → IsText bytes t → f t ≡ none
+    → (t' : List ℕ) → IsText bytes t' → f t' ≡ none
+same_read d comp dnil f bytes t it n t' it' =
+    let e : t' ≡ t = same_text d comp dnil t' t it'.1 it.1 (it'.0 ∙ sym it.0) in
+    ap f e ∙ n

@@ -1,0 +1,162 @@
+-- The Spec's answer, from the facts that the calls in `main` give: the inputs it reads are the only
+-- ones that the bytes allow, so each failed check refuses them all, and the checks passed accept them.
+from RattleGenerated.Prelude use ThisTarget
+mod Answer ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.List use get_or, length
+from std.List use List
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Logic use inl, inr
+from compose.Agree use Agree
+from compose.Transfer use agree_sym, continuation_agree
+from vespr.Faithful use FaithfulContinuation
+from vespr.Files use TablesOf, merges_of, vocab_of
+from vespr.Gpt2 use Weights, gpt2_small
+from vespr.Run use Accepts, Follows, Inputs, Prints, Refuses, count_of
+from vespr.Safetensors use WeightsOf
+from vespr.Tokenizer use Bytes, IsText, Tables, decode, encode
+from Rattle.json.specs use below, decode1
+from Rattle.vespr.crate.proofs.Unique use same_text
+from Rattle.vespr.crate.proofs.Utf8 use complete, decode_nil, split
+from Rattle.vespr.crate.proofs.Helpers use below_none, below_some
+
+-- ---- Each Inputs that Accepts is the one that the code read
+
+-- The bytes are the UTF-8 of one text only.
+pub text_unique : {b t1 t2 : List ℕ} → IsText b t1 → IsText b t2 → t1 ≡ t2
+text_unique {t1 = t1} {t2} h1 h2 = same_text decode1 complete decode_nil t1 t2 h1.1 h2.1 (h1.0 ∙ sym h2.0)
+
+-- The two files hold one pair of tables only.
+pub tables_unique : {vf mf : Bytes} {T1 T2 : Tables} → TablesOf vf mf T1 → TablesOf vf mf T2 → T1 ≡ T2
+tables_unique {T1 = T1} {T2} (vt1, mt1, iv1, im1, ev1, em1) (vt2, mt2, iv2, im2, ev2, em2) =
+    let v : vt1 ≡ vt2 = text_unique iv1 iv2 in
+    let m : mt1 ≡ mt2 = text_unique im1 im2 in
+    let sv : some T1.vocab ≡ some T2.vocab = sym ev1 ∙ ap vocab_of v ∙ ev2 in
+    let sm : some T1.merges ≡ some T2.merges = sym em1 ∙ ap merges_of m ∙ em2 in
+    let ev : T1.vocab ≡ T2.vocab = cc only sv in
+    let em : T1.merges ≡ T2.merges = cc only sm in
+    λ k. record { vocab = ev k; merges = em k }
+
+-- A count that `below 1025` drops is above 1024.
+pub dropped : (n : ℕ) → below 1025 (some n) ≡ none → 1025 ≤ n
+dropped n h = elim (split n 1025) [
+    | inl lt ↦ let x : some n ≡ none = sym (below_some 1025 n lt) ∙ h in absurd (cc only x)
+    | inr ge ↦ ge
+    ]
+
+pub below_big : (n : ℕ) → 1025 ≤ n → below 1025 (some n) ≡ none
+unfolding std.Option.Option-elim
+below_big n h = grind_qf
+
+-- What `count_of` keeps is the Spec's N, at most 1024.
+pub kept : (o : Option ℕ) (n : ℕ) → some n ≡ below 1025 o → (o ≡ some n) × (n ≤ 1024)
+kept none n h = let x : some n ≡ none = h ∙ below_none 1025 in absurd (cc only x)
+kept (some k) n h = elim (split k 1025) [
+    | inl lt ↦
+        let e : some n ≡ some k = h ∙ below_some 1025 k lt in
+        let e' : n ≡ k = cc only e in
+        (ap some (sym e'), omega only (e', lt))
+    | inr ge ↦ let x : some n ≡ none = h ∙ below_big k ge in absurd (cc only x)
+    ]
+
+abbrev pub InVocab : List ℕ → Type 0
+InVocab ids = (k : ℕ) → k < length ids → get_or ids k 0 < 50257
+
+-- What the checks passed say of any Inputs that Accepts.
+pub same_inputs : {wf vf mf arg prompt : Bytes} {T : Tables} {t ids : List ℕ} {n : ℕ}
+    → TablesOf vf mf T → IsText prompt t → encode T t ≡ some ids → count_of arg ≡ some n
+    → (i : Inputs) → Accepts wf vf mf arg prompt i → (i.ids ≡ ids) × (i.count ≡ n)
+same_inputs {T = T} {t} {ids} {n} has_t is_t enc cnt i a =
+    let eT : i.tables ≡ T = tables_unique a.0 has_t in
+    let et : a.3 ≡ t = text_unique a.4 is_t in
+    let si : some i.ids ≡ some ids = sym a.5 ∙ ap₂ encode eT et ∙ enc in
+    let sc : some i.count ≡ some n = sym a.2 ∙ cnt in
+    (cc only si, cc only sc)
+
+-- ---- Refusals: no Inputs Accepts these bytes
+
+pub no_tables : {wf vf mf arg prompt : Bytes} → ((T : Tables) → TablesOf vf mf T → ⊥)
+    → Refuses wf vf mf arg prompt
+no_tables h = inl (λ i a. h i.tables a.0)
+
+pub no_weights : {wf vf mf arg prompt : Bytes} → ((W : Weights) → WeightsOf gpt2_small wf W → ⊥)
+    → Refuses wf vf mf arg prompt
+no_weights h = inl (λ i a. h i.weights a.1)
+
+pub no_count : {wf vf mf arg prompt : Bytes} → below 1025 (count_of arg) ≡ none
+    → Refuses wf vf mf arg prompt
+no_count h = inl (λ i a.
+    let big = dropped i.count (ap (below 1025) (sym a.2) ∙ h) in
+    let fits : length i.ids + i.count ≤ 1024 = a.7 in
+    absurd (omega only (big, fits)))
+
+pub no_text : {wf vf mf arg prompt : Bytes} → ((t : List ℕ) → IsText prompt t → ⊥)
+    → Refuses wf vf mf arg prompt
+no_text h = inl (λ i a. h a.3 a.4)
+
+pub no_encode : {wf vf mf arg prompt : Bytes} {T : Tables} {t : List ℕ}
+    → TablesOf vf mf T → IsText prompt t → encode T t ≡ none
+    → Refuses wf vf mf arg prompt
+no_encode {T = T} {t} has_t is_t enc = inl (λ i a.
+    let eT : i.tables ≡ T = tables_unique a.0 has_t in
+    let et : a.3 ≡ t = text_unique a.4 is_t in
+    let x : some i.ids ≡ none = sym a.5 ∙ ap₂ encode eT et ∙ enc in
+    absurd (cc only x))
+
+pub no_ids : {wf vf mf arg prompt : Bytes} {T : Tables} {t ids : List ℕ} {n : ℕ}
+    → TablesOf vf mf T → IsText prompt t → encode T t ≡ some ids → count_of arg ≡ some n
+    → length ids ≡ 0
+    → Refuses wf vf mf arg prompt
+no_ids has_t is_t enc cnt z = inl (λ i a.
+    let s = same_inputs has_t is_t enc cnt i a in
+    let l = ap length s.0 in
+    let p : 0 < length i.ids = a.6 in
+    absurd (omega only (l, p, z)))
+
+pub no_room : {wf vf mf arg prompt : Bytes} {T : Tables} {t ids : List ℕ} {n : ℕ}
+    → TablesOf vf mf T → IsText prompt t → encode T t ≡ some ids → count_of arg ≡ some n
+    → 1024 < length ids + n
+    → Refuses wf vf mf arg prompt
+no_room has_t is_t enc cnt over = inl (λ i a.
+    let s = same_inputs has_t is_t enc cnt i a in
+    let l = ap length s.0 in
+    let c = s.1 in
+    let fits : length i.ids + i.count ≤ 1024 = a.7 in
+    absurd (omega only (l, c, fits, over)))
+
+pub no_vocab : {wf vf mf arg prompt : Bytes} {T : Tables} {t ids : List ℕ} {n : ℕ}
+    → TablesOf vf mf T → IsText prompt t → encode T t ≡ some ids → count_of arg ≡ some n
+    → (InVocab ids → ⊥)
+    → Refuses wf vf mf arg prompt
+no_vocab has_t is_t enc cnt out = inl (λ i a.
+    let s = same_inputs has_t is_t enc cnt i a in
+    let inside : InVocab i.ids = a.8 in
+    out (subst InVocab s.0 inside))
+
+-- ---- The inputs read, when every check passed
+
+abbrev pub inputs : Tables → Weights → ℕ → List ℕ → Inputs
+inputs T W n ids = record { tables = T; weights = W; count = n; ids = ids }
+
+pub accepts : {wf vf mf arg prompt : Bytes} {T : Tables} {W : Weights} {t ids : List ℕ} {n : ℕ}
+    → TablesOf vf mf T → WeightsOf gpt2_small wf W → count_of arg ≡ some n
+    → IsText prompt t → encode T t ≡ some ids
+    → 0 < length ids → length ids + n ≤ 1024 → InVocab ids
+    → Accepts wf vf mf arg prompt (inputs T W n ids)
+accepts {t = t} has_t has_w cnt is_t enc nonempty fits inside =
+    (has_t, has_w, cnt, t, is_t, enc, nonempty, fits, inside)
+
+-- What the model generated by weights that agree with the file's follows the prompt by the file's.
+pub follows : (T : Tables) (W Wm : Weights) (ids g : List ℕ) (n : ℕ)
+    → FaithfulContinuation gpt2_small Wm (λ k. get_or ids k 0) (length ids - 1) (λ k. get_or g k 0) (length g)
+    → length g ≡ n → Agree W Wm
+    → 0 < length ids → length ids + n ≤ 1024 → InVocab ids
+    → Follows (inputs T W n ids) g
+follows T W Wm ids g n cont lg agree nonempty fits inside =
+    let p : ℕ → ℕ = λ k. get_or ids k 0 in
+    let k : ℕ = length ids - 1 in
+    let cont_n = subst (λ N. FaithfulContinuation gpt2_small Wm p k (λ j. get_or g j 0) N) lg cont in
+    let small : (u : ℕ) → u ≤ k → p u < 50257 = λ u hu. inside u (omega only (hu, nonempty)) in
+    let room : k + n ≤ 1024 = omega only (fits, nonempty) in
+    (lg, continuation_agree Wm W p k (λ j. get_or g j 0) n cont_n (agree_sym W Wm agree) small room)
