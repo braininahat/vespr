@@ -15,11 +15,10 @@ rattle_library(
     logic = ":logic",
     visibility = ["//visibility:public"],
     deps = [
-        "//gelu",
+        "//blocks",
         "//kernels",
         "//layout",
         "//norm",
-        "//softmax",
         "@rattle//examples/ray_tracer/lemmas",
         "@rattle//library/std",
     ],

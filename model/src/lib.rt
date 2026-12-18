@@ -6,107 +6,13 @@
 
 #![targets("x86_64-linux")]
 
-use gelu::gelu;
-use kernels::{add, dense, dot, first_best};
-use layout::{Block, Weights};
+use blocks::block;
+use kernels::{add, dot, first_best};
+use layout::Weights;
 use norm::layer_norm;
-use softmax::softmax;
 
 /// Floats in the cache: 12 blocks × 1024 positions × 2304.
 pub const CACHE: usize = 28311552;
-
-/// Head h of block l's attention at position pos: its scores for positions 0 to pos, its weights,
-/// and entries h·64 to h·64 + 63 of `mixed`. Pushes the scores and the weights.
-#[total]
-pub fn head<level k>(
-    cache: &[f32],
-    l: usize,
-    pos: usize,
-    h: usize,
-    mixed: &mut [f32],
-    scores: &mut Vec<Vec<f32>>,
-    weights: &mut Vec<Vec<f32>>,
-)
-where
-    k >= 1,
-    logic k
-    requires { l < 12 × pos < 1024 × h < 12 × length mixed.old ≡ 768 }
-    requires { length scores.old ≡ h × length weights.old ≡ h }
-    requires cache { specs.RowsFit cache.now l (pos + 1) }
-    requires done { specs.MixedUpto mixed.old (h * 64) }
-    ensures { length mixed.new ≡ 768 × length scores.new ≡ h + 1 × length weights.new ≡ h + 1 }
-    ensures kept { specs.Kept scores.old scores.new × specs.Kept weights.old weights.new }
-    ensures others { specs.SameOutside mixed.old mixed.new (h * 64) 64 }
-    ensures done { specs.MixedUpto mixed.new (h * 64 + 64) }
-    ensures facts { specs.HeadFacts cache.now l pos h scores.new weights.new mixed.new }
-{
-    let n = pos + 1;
-    let base = l * 2359296;
-    let mut s = vec![0.0f32; n];
-    let mut u = 0;
-    while u < n {
-        s[u] = dot(cache, base + pos * 2304 + h * 64, 1, cache, base + u * 2304 + 768 + h * 64, 1, 64) * 0.125f32;
-        u += 1;
-    }
-    let mut p = vec![0.0f32; n];
-    softmax(s.as_slice(), p.as_mut_slice());
-    let mut i = 0;
-    while i < 64 {
-        mixed[h * 64 + i] = dot(p.as_slice(), 0, 1, cache, base + 1536 + h * 64 + i, 2304, n);
-        i += 1;
-    }
-    scores.push(s);
-    weights.push(p);
-}
-
-/// Block l at position pos: computes its row of the cache, then x becomes the block's output.
-#[total]
-pub fn block<level k>(b: &Block, cache: &mut [f32], l: usize, pos: usize, x: &mut Vec<f32>)
-where
-    k >= 1,
-    logic k
-    requires { l < 12 × pos < 1024 }
-    requires shaped { specs.BlockShaped b.now }
-    requires cache { specs.RowsFit cache.old l pos }
-    requires input { specs.StreamFits l x.old }
-    ensures cache { specs.RowsFit cache.new l (pos + 1) × specs.OnlyRow cache.old cache.new l pos }
-    ensures output { specs.StreamFits (l + 1) x.new }
-    ensures facts { specs.BlockDone b.now cache.new l pos x.old x.new }
-{
-    let mut normed = vec![0.0f32; 768];
-    layer_norm(x.as_slice(), b.ln_1_g.as_slice(), b.ln_1_b.as_slice(), normed.as_mut_slice());
-    let mut qkv = vec![0.0f32; 2304];
-    dense(normed.as_slice(), b.attn_w.as_slice(), b.attn_b.as_slice(), qkv.as_mut_slice());
-    let row = (l * 1024 + pos) * 2304;
-    let mut j = 0;
-    while j < 2304 {
-        cache[row + j] = qkv[j];
-        j += 1;
-    }
-
-    let mut mixed = vec![0.0f32; 768];
-    let mut scores: Vec<Vec<f32>> = Vec::new();
-    let mut weights: Vec<Vec<f32>> = Vec::new();
-    let mut h = 0;
-    while h < 12 {
-        head(cache, l, pos, h, mixed.as_mut_slice(), &mut scores, &mut weights);
-        h += 1;
-    }
-
-    let mut attended = vec![0.0f32; 768];
-    dense(mixed.as_slice(), b.proj_w.as_slice(), b.proj_b.as_slice(), attended.as_mut_slice());
-    let mut middle = vec![0.0f32; 768];
-    add(x.as_slice(), 0, attended.as_slice(), 0, middle.as_mut_slice());
-    let mut normed_2 = vec![0.0f32; 768];
-    layer_norm(middle.as_slice(), b.ln_2_g.as_slice(), b.ln_2_b.as_slice(), normed_2.as_mut_slice());
-    let mut widened = vec![0.0f32; 3072];
-    dense(normed_2.as_slice(), b.fc_w.as_slice(), b.fc_b.as_slice(), widened.as_mut_slice());
-    let mut activated = vec![0.0f32; 3072];
-    gelu(widened.as_slice(), activated.as_mut_slice());
-    let mut narrowed = vec![0.0f32; 768];
-    dense(activated.as_slice(), b.out_w.as_slice(), b.out_b.as_slice(), narrowed.as_mut_slice());
-    add(middle.as_slice(), 0, narrowed.as_slice(), 0, x.as_mut_slice());
-}
 
 /// All twelve blocks at position pos, for the token there: fills the cache's rows at pos, and
 /// returns the stream after the last block.

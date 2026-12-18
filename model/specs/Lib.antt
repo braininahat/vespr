@@ -1,4 +1,4 @@
--- What the model's buffers stand for, and the sizes that keep every float finite.
+-- What the model's cache and results stand for.
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
 from native.List use get_or, length
 from std.List use List, []
@@ -18,49 +18,13 @@ from Rattle.kernels.specs use AllFinite, IsFinite, real, vec, zero
 from Rattle.layout.specs use block_meaning, meaning
 pub from Rattle.layout.specs use BlockShaped, Shaped
 from Rattle.layout.types use Block, Weights
-
--- ---- Sizes
-
--- Queries, keys, values and the first MLP layer's outputs: a dense layer of 768 normed inputs.
-abbrev pub qkv_bound : ℝ
-qkv_bound = whole (2 ^ 30)
-
--- Attention's mix of values, and GELU's outputs.
-abbrev pub mixed_bound : ℝ
-mixed_bound = whole (2 ^ 31)
-
--- The residual stream entering block l; after the last block it is 13 · 2⁴⁸ < 2⁵².
-abbrev pub stream_bound : ℕ → ℝ
-stream_bound l = whole (l + 1) *ℝ whole (2 ^ 48)
-
--- ---- The cache
-
-abbrev pub cache_size : ℕ
-cache_size = 28311552
-
--- Entry j of the row that block l computed at position u.
-abbrev pub row : List Float → ℕ → ℕ → Vector
-row cache l u = λ j. real (get_or cache ((l * 1024 + u) * 2304 + j) zero)
-
-abbrev pub CacheFits : List Float → Type 0
-CacheFits cache = (length cache ≡ cache_size) × AllFinite cache
-
--- Block l's rows at positions below n are within the bound for queries, keys and values.
-abbrev pub RowsFit : List Float → ℕ → ℕ → Type 0
-RowsFit cache l n =
-    CacheFits cache × ((u j : ℕ) → u < n → j < 2304 → abs (row cache l u j) ≤ℝ qkv_bound)
+pub from Rattle.blocks.specs use
+    CacheFits, StreamFits, cache_size, qkv_bound, row, stream_bound
 
 abbrev pub AllRowsFit : List Float → ℕ → Type 0
 AllRowsFit cache n =
     CacheFits cache
       × ((l u j : ℕ) → l < 12 → u < n → j < 2304 → abs (row cache l u j) ≤ℝ qkv_bound)
-
--- Only block l's row at pos changed.
-abbrev pub OnlyRow : (old new : List Float) → ℕ → ℕ → Type 0
-OnlyRow old new l pos =
-    (length new ≡ length old)
-      × ((k : ℕ) → k < length old → (k < (l * 1024 + pos) * 2304) ⊎ ((l * 1024 + pos) * 2304 + 2304 ≤ k)
-          → get_or new k zero ≡ get_or old k zero)
 
 -- The trace's rows at positions below n are the cache's.
 abbrev pub RowsAre : List Float → Trace → ℕ → Type 1
@@ -70,51 +34,6 @@ RowsAre cache e n =
 -- Positions 0 to n − 1 of a Faithful evaluation of the tokens, whose rows the cache holds.
 abbrev pub Ready : Weights → (ℕ → ℕ) → ℕ → List Float → Type 1
 Ready w tokens n cache = (e : Trace) × Prefix gpt2_small (meaning w) tokens n e × RowsAre cache e n
-
--- ---- Vectors
-
--- The residual stream entering block l.
-abbrev pub StreamFits : ℕ → List Float → Type 0
-StreamFits l x =
-    (length x ≡ 768) × AllFinite x × ((j : ℕ) → j < 768 → abs (vec x j) ≤ℝ stream_bound l)
-
--- Entries below k of attention's mix are finite and within their bound.
-abbrev pub MixedUpto : List Float → ℕ → Type 0
-MixedUpto m k = (j : ℕ) → j < k → IsFinite (get_or m j zero) × (abs (vec m j) ≤ℝ mixed_bound)
-
--- The entries of b outside start to start + n − 1 are a's.
-abbrev pub SameOutside : (a b : List Float) → ℕ → ℕ → Type 0
-SameOutside a b start n =
-    (length b ≡ length a)
-      × ((j : ℕ) → j < length a → (j < start) ⊎ (start + n ≤ j) → get_or b j zero ≡ get_or a j zero)
-
--- Pushing kept the lists that were there.
-abbrev pub Kept : List (List Float) → List (List Float) → Type 0
-Kept old new = (h : ℕ) → h < length old → get_or new h [] ≡ get_or old h []
-
--- ---- What each function computed
-
--- Head h at position pos, as block l's facts state it, with the scores and weights it pushed.
-abbrev pub HeadFacts : List Float → ℕ → ℕ → ℕ → List (List Float) → List (List Float) → List Float → Type 0
-HeadFacts cache l pos h scores weights mixed =
-    let rows : ℕ → Vector = row cache l in
-    let query : ℕ → ℝ = λ i. rows pos (h * 64 + i) in
-    let key : ℕ → ℕ → ℝ = λ u i. rows u (768 + (h * 64 + i)) in
-    let value : ℕ → ℕ → ℝ = λ u i. rows u (2 * 768 + (h * 64 + i)) in
-    let s : Vector = vec (get_or scores h []) in
-    let p : Vector = vec (get_or weights h []) in
-    ((u : ℕ) → u ≤ pos
-      → Near (attention_scale 64 *ℝ sum_tol 64 (sum (λ i. abs (query i *ℝ key u i)) 64))
-          (s u) (attention_scale 64 *ℝ dot 64 query (key u)))
-      × NearSoftmax (pos + 1) s p
-      × ((i : ℕ) → i < 64
-          → Near (sum_tol (pos + 1) (sum (λ u. abs (p u *ℝ value u i)) (pos + 1)))
-              (vec mixed (h * 64 + i)) (sum (λ u. p u *ℝ value u i) (pos + 1)))
-
--- Block l at position pos, by the rows of the cache, took x to y.
-abbrev pub BlockDone : Block → List Float → ℕ → ℕ → (x y : List Float) → Type 1
-BlockDone b cache l pos x y =
-    (s : Stages) × BlockFacts gpt2_small (block_meaning b) (row cache l) pos (vec x) (vec y) s
 
 -- Whatever tokens put this token at pos, a Faithful evaluation of the positions before pos whose
 -- rows the old cache held goes on to pos, whose rows the new cache holds, and x is its stream

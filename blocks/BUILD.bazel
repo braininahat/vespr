@@ -1,0 +1,28 @@
+load("@rattle//bazel:proofs.bzl", "rattle_logic")
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_logic(
+    name = "logic",
+    libraries = {
+        # Each after the libraries that it imports.
+        "//spec": "vespr",
+        "//compose": "compose",
+    },
+)
+
+# One block at one position, and its attention heads.
+rattle_library(
+    name = "blocks",
+    logic = ":logic",
+    proves_on_build = False,  # TEMPORARY: until work/blocks is merged
+    visibility = ["//visibility:public"],
+    deps = [
+        "//gelu",
+        "//kernels",
+        "//layout",
+        "//norm",
+        "//softmax",
+        "@rattle//examples/ray_tracer/lemmas",
+        "@rattle//library/std",
+    ],
+)
