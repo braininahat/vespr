@@ -1,15 +1,16 @@
 -- Facts about lists and the Spec's list functions, one step of a loop at a time.
 from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌/◌, ◌%◌
 from native.Bool use eqb, leb, ltb
-from native.List use drop, drop_of_length-le, drop-eq-get_or-cons, get_elem?, get_elem?-eq-get_or, get_or, length, take, take-suc, take-length
+from native.List use drop, drop-drop, length-drop, length-eq-zero_iff, drop_of_length-le, drop-eq-get_or-cons, get_elem?, get_elem?-eq-get_or, get_or, length, take, take-suc, take-length
 from native.Numerals use add-one
 from std.Bool use Bool, false, true, ◌&&◌, ◌||◌, cond
-from std.List use List, [], ◌∷◌, ◌++◌, append_assoc, append-nil
+from std.List use List, [], map, ◌∷◌, ◌++◌, append_assoc, append-nil
 from std.Option use Option, Option-elim, none, some, some-injective
+from std.Logic use ◌⊎◌
 from std.Path use Path, ◌≡◌, refl, ap, subst, sym, ◌∙◌
 use vespr.Tokenizer as T
 use Rattle.tokenizer.specs as S
-from native.Nat use add-zero, zero-add
+from native.Nat use add-zero, le_refl, zero-add
 
 pub drop_at_suc {ℓ} : {A : Type ℓ} (l : List A) (i : ℕ) (v : A) → get_elem? l i ≡ some v → drop i l ≡ v ∷ drop (suc i) l
 drop_at_suc [] i v h = grind
@@ -302,3 +303,237 @@ utf8-end cs i h = rw (drop_end cs i h) refl
 -- The prefix that a loop has built, then the rest.
 pub prefix-step {ℓ} : {A : Type ℓ} (o x r : List A) → o ++ (x ++ r) ≡ o ++ x ++ r
 prefix-step o x r = sym (append_assoc o x r)
+
+-- ---- optional lists
+
+pub after-nil {ℓ} : {A : Type ℓ} (o : Option (List A)) → S.after [] o ≡ o
+unfolding Option-elim
+after-nil none = refl
+after-nil (some ys) = refl
+
+pub after-none {ℓ} : {A : Type ℓ} (o : List A) → S.after o none ≡ none
+unfolding Option-elim
+after-none o = refl
+
+pub after-end {ℓ} : {A : Type ℓ} (o : List A) → S.after o (some []) ≡ some o
+unfolding Option-elim
+after-end o = ap some (append-nil o)
+
+pub after-after {ℓ} : {A : Type ℓ} (o x : List A) (g : Option (List A)) → S.after o (S.after x g) ≡ S.after (o ++ x) g
+unfolding Option-elim
+after-after o x none = refl
+after-after o x (some ys) = ap some (sym (append_assoc o x ys))
+
+pub after-cons {ℓ} : {A : Type ℓ} (o : List A) (v : A) (g : Option (List A))
+    → S.after o (Option-elim g none λ xs. some (v ∷ xs)) ≡ S.after (o ++ [ v ]) g
+unfolding Option-elim
+after-cons o v none = refl
+after-cons o v (some ys) = ap some (sym (append_assoc o [ v ] ys))
+
+pub gather-cons {ℓ κ} : {A : Type ℓ} {B : Type κ} (E : A → Option (List B)) (p : A) (ps : List A)
+    → S.gather E (p ∷ ps) ≡ Option-elim (E p) none (λ x. S.after x (S.gather E ps))
+unfolding Option-elim T.all_some T.concat
+gather-cons {B = B} E p ps = go (E p) (T.all_some (map E ps))
+  where
+    go : (e : Option (List B)) (g : Option (List (List B)))
+        → Option-elim (Option-elim e none λ x. Option-elim g none λ xs. some (x ∷ xs)) none (λ parts. some (T.concat parts))
+          ≡ Option-elim e none (λ x. S.after x (Option-elim g none λ parts. some (T.concat parts)))
+    go none g = refl
+    go (some x) none = refl
+    go (some x) (some xs) = refl
+
+pub gather-nil {ℓ κ} : {A : Type ℓ} {B : Type κ} (E : A → Option (List B)) → S.gather E [] ≡ some []
+unfolding Option-elim T.all_some T.concat
+gather-nil E = refl
+
+-- One part more: none if it has none, else its ids or bytes join those before.
+pub gather-miss {ℓ κ} : {A : Type ℓ} {B : Type κ} (E : A → Option (List B)) (p : A) (ps : List A) (o : List B)
+    → E p ≡ none → S.after o (S.gather E (p ∷ ps)) ≡ none
+unfolding Option-elim
+gather-miss E p ps o e = rw (gather-cons E p ps, e) refl
+
+pub gather-hit {ℓ κ} : {A : Type ℓ} {B : Type κ} (E : A → Option (List B)) (p : A) (ps : List A) (o x : List B)
+    → E p ≡ some x → S.after o (S.gather E (p ∷ ps)) ≡ S.after (o ++ x) (S.gather E ps)
+unfolding Option-elim
+gather-hit E p ps o x e = rw (gather-cons E p ps, e) (after-after o x (S.gather E ps))
+
+-- ---- all_some over a word
+
+pub all_some-miss : (V : List (List ℕ × ℕ)) (w : List (List ℕ)) (i : ℕ) (x : List ℕ) (o : List ℕ)
+    → get_elem? w i ≡ some x → T.lookup V x ≡ none
+    → S.after o (T.all_some (map (T.lookup V) (drop i w))) ≡ none
+unfolding T.all_some Option-elim
+all_some-miss V w i x o h e = rw (drop_at w i x h, e) refl
+
+pub all_some-hit : (V : List (List ℕ × ℕ)) (w : List (List ℕ)) (i : ℕ) (x : List ℕ) (o : List ℕ) (id : ℕ)
+    → get_elem? w i ≡ some x → T.lookup V x ≡ some id
+    → S.after o (T.all_some (map (T.lookup V) (drop i w))) ≡ S.after (o ++ [ id ]) (T.all_some (map (T.lookup V) (drop (i + 1) w)))
+unfolding T.all_some Option-elim
+all_some-hit V w i x o id h e = rw (drop_at w i x h, e) (after-cons o id _)
+
+pub all_some-end : (V : List (List ℕ × ℕ)) (w : List (List ℕ)) (i : ℕ) (o : List ℕ)
+    → length w ≤ i → S.after o (T.all_some (map (T.lookup V) (drop i w))) ≡ some o
+unfolding T.all_some
+all_some-end V w i o h = rw (drop_end w i h) (after-end o)
+
+pub get_elem?-lt {ℓ} : {A : Type ℓ} (l : List A) (i : ℕ) (v : A) → get_elem? l i ≡ some v → i < length l
+get_elem?-lt [] i v h = grind
+get_elem?-lt (x ∷ xs) zero v h = omega
+get_elem?-lt (x ∷ xs) (suc i) v h = let r = get_elem?-lt xs i v h in omega
+
+-- ---- join
+
+pub join-pair : (a b : List ℕ) (w : List (List ℕ)) (i : ℕ) (x y : List ℕ) → get_elem? w i ≡ some x
+    → get_elem? w (i + 1) ≡ some y → T.bytes_eq x a ≡ true → T.bytes_eq y b ≡ true
+    → T.join a b (drop i w) ≡ (x ++ y) ∷ T.join a b (drop (i + 2) w)
+unfolding T.join
+join-pair a b w i x y hx hy ea eb =
+    let two : i + 1 + 1 ≡ i + 2 = omega in
+    let d : drop i w ≡ x ∷ y ∷ drop (i + 2) w =
+      drop_at w i x hx ∙ ap (λ r. x ∷ r) (drop_at w (i + 1) y hy ∙ ap (λ k. y ∷ drop k w) two) in
+    rw (d, ea, eb) refl
+
+pub join-skip : (a b : List ℕ) (w : List (List ℕ)) (i : ℕ) (x y : List ℕ) → get_elem? w i ≡ some x
+    → get_elem? w (i + 1) ≡ some y → (T.bytes_eq x a && T.bytes_eq y b) ≡ false
+    → T.join a b (drop i w) ≡ x ∷ T.join a b (drop (i + 1) w)
+unfolding T.join
+join-skip a b w i x y hx hy e = rw (drop_at w i x hx, drop_at w (i + 1) y hy, e) refl
+
+pub join-last : (a b : List ℕ) (w : List (List ℕ)) (i : ℕ) (x : List ℕ) → get_elem? w i ≡ some x
+    → length w ≤ i + 1 → T.join a b (drop i w) ≡ x ∷ T.join a b (drop (i + 1) w)
+unfolding T.join
+join-last a b w i x hx l = rw (drop_at w i x hx, drop_end w (i + 1) l) refl
+
+pub join-end : (a b : List ℕ) (w : List (List ℕ)) (i : ℕ) → length w ≤ i → T.join a b (drop i w) ≡ []
+unfolding T.join
+join-end a b w i l = rw (drop_end w i l) refl
+
+-- ---- merge
+
+pub singles-step : (bytes : List ℕ) (i v : ℕ) → get_elem? bytes i ≡ some v
+    → map S.single (drop i bytes) ≡ [ v ] ∷ map S.single (drop (i + 1) bytes)
+singles-step bytes i v h = rw (drop_at bytes i v h) refl
+
+pub singles-end : (bytes : List ℕ) (i : ℕ) → length bytes ≤ i → map S.single (drop i bytes) ≡ []
+singles-end bytes i h = rw (drop_end bytes i h) refl
+
+pub merge-zero : (M : List (List ℕ × List ℕ)) (f : ℕ) (w : List (List ℕ)) → f ≤ 0 → T.merge M f w ≡ w
+unfolding T.merge
+merge-zero M zero w h = refl
+merge-zero M (suc f) w h = absurd omega
+
+pub merge-nil : (M : List (List ℕ × List ℕ)) (f : ℕ) → 0 < f → T.merge M f [] ≡ []
+unfolding T.merge
+merge-nil M zero h = absurd omega
+merge-nil M (suc f) h = refl
+
+pub merge-stop : (M : List (List ℕ × List ℕ)) (f : ℕ) (w : List (List ℕ)) → 0 < f → S.best M w ≡ none
+    → T.merge M f w ≡ w
+unfolding T.merge S.best Option-elim
+merge-stop M zero w h e = absurd omega
+merge-stop M (suc f) [] h e = refl
+merge-stop M (suc f) (a ∷ w) h e = rw e refl
+
+pub merge-step : (M : List (List ℕ × List ℕ)) (f : ℕ) (w : List (List ℕ)) (r : ℕ) (x y : List ℕ) → 0 < f
+    → S.best M w ≡ some (r, x, y) → T.merge M f w ≡ T.merge M (f - 1) (T.join x y w)
+unfolding T.merge S.best Option-elim
+merge-step M zero w r x y h e = absurd omega
+merge-step M (suc f) [] r x y h e = grind
+merge-step M (suc f) (a ∷ w) r x y h e =
+    let k : suc f - 1 ≡ f = omega in
+    rw (e, k) refl
+
+-- ---- the best pair
+
+pub best-init : (M : List (List ℕ × List ℕ)) (w : List (List ℕ)) (j : ℕ) → j + 1 ≡ length w
+    → S.ranked w none ≡ T.best_from M (get_or w j []) (drop (j + 1) w)
+unfolding T.best_from Option-elim
+best-init M w j e = rw (drop_end w (j + 1) (subst (λ k. length w ≤ k) (sym e) (le_refl (length w)))) refl
+
+pub best-end : (M : List (List ℕ × List ℕ)) (w : List (List ℕ)) → 0 < length w
+    → T.best_from M (get_or w 0 []) (drop (0 + 1) w) ≡ S.best M w
+unfolding S.best
+best-end M [] h = absurd omega
+best-end M (x ∷ xs) h = refl
+
+pub best-core : (M : List (List ℕ × List ℕ)) (w : List (List ℕ)) (j : ℕ) (x y : List ℕ)
+    → get_elem? w j ≡ some x → get_elem? w (j + 1) ≡ some y
+    → T.best_from M x (drop (j + 1) w)
+      ≡ T.lower (Option-elim (T.rank M x y) none λ r. some (r, x, y))
+          (T.best_from M (get_or w (j + 1) []) (drop (j + 1 + 1) w))
+unfolding T.best_from
+best-core M w j x y hx hy = rw (get_or_at w (j + 1) y [] hy, drop_at w (j + 1) y hy) refl
+
+pub ranked-at : (w : List (List ℕ)) (r j : ℕ) (x y : List ℕ) → get_elem? w j ≡ some x → get_elem? w (j + 1) ≡ some y
+    → S.ranked w (some (r, j)) ≡ some (r, x, y)
+unfolding Option-elim
+ranked-at w r j x y hx hy =
+    let gy : get_or w (suc j) [] ≡ y = subst (λ k. get_or w k [] ≡ y) (add-one j) (get_or_at w (j + 1) y [] hy) in
+    rw (get_or_at w j x [] hx, gy) refl
+
+pub pick-none : (w : List (List ℕ)) (x y : List ℕ) (o : Option ℕ) (acc acc' : Option (ℕ × ℕ))
+    → o ≡ none → acc' ≡ acc → S.ranked w acc' ≡ T.lower (Option-elim o none λ r. some (r, x, y)) (S.ranked w acc)
+unfolding T.lower Option-elim
+pick-none w x y o acc acc' e f = rw (e, f) refl
+
+pub pick-first : (w : List (List ℕ)) (j : ℕ) (x y : List ℕ) (o : Option ℕ) (r : ℕ) (acc acc' : Option (ℕ × ℕ))
+    → get_elem? w j ≡ some x → get_elem? w (j + 1) ≡ some y
+    → o ≡ some r → acc ≡ none → acc' ≡ some (r, j)
+    → S.ranked w acc' ≡ T.lower (Option-elim o none λ r. some (r, x, y)) (S.ranked w acc)
+unfolding T.lower Option-elim
+pick-first w j x y o r acc acc' hx hy e a f = rw (e, a, f, ranked-at w r j x y hx hy) refl
+
+pub pick-better : (w : List (List ℕ)) (j : ℕ) (x y : List ℕ) (o : Option ℕ) (r : ℕ) (q : ℕ × ℕ) (acc acc' : Option (ℕ × ℕ))
+    → get_elem? w j ≡ some x → get_elem? w (j + 1) ≡ some y
+    → o ≡ some r → acc ≡ some q → r ≤ q.0 → acc' ≡ some (r, j)
+    → S.ranked w acc' ≡ T.lower (Option-elim o none λ r. some (r, x, y)) (S.ranked w acc)
+unfolding T.lower Option-elim
+pick-better w j x y o r q acc acc' hx hy e a l f = rw (e, a, f, ranked-at w r j x y hx hy) grind_qf
+
+pub pick-worse : (w : List (List ℕ)) (x y : List ℕ) (o : Option ℕ) (r : ℕ) (q : ℕ × ℕ) (acc acc' : Option (ℕ × ℕ))
+    → o ≡ some r → acc ≡ some q → q.0 < r → acc' ≡ acc
+    → S.ranked w acc' ≡ T.lower (Option-elim o none λ r. some (r, x, y)) (S.ranked w acc)
+unfolding T.lower Option-elim
+pick-worse w x y o r q acc acc' e a l f = rw (e, f, a) grind_qf
+
+pub fits-keep : (n : ℕ) (acc acc' : Option (ℕ × ℕ)) → acc' ≡ acc → S.Fits n acc → S.Fits n acc'
+fits-keep n acc acc' e h = subst (S.Fits n) (sym e) h
+
+pub fits-new : (n r j : ℕ) (acc' : Option (ℕ × ℕ)) → acc' ≡ some (r, j) → j + 1 < n → S.Fits n acc'
+fits-new n r j acc' e h p f =
+    let q : (r, j) ≡ p = some-injective (r, j) p (sym e ∙ f) in
+    subst (λ z. suc z.1 < n) q (subst (λ k. k < n) (add-one j) h)
+
+pub fits-none : (n : ℕ) → S.Fits n none
+fits-none n p f = grind
+
+-- ---- split
+
+pub split-step : (f : ℕ) (s : List ℕ) (n : ℕ) → 0 < length s → length s ≤ f
+    → n ≡ cond (eqb (T.piece_length s) 0) 1 (T.piece_length s)
+    → T.split f s ≡ take n s ∷ T.split (f - 1) (drop n s)
+unfolding T.split
+split-step zero s n h l e = absurd omega
+split-step (suc f) [] n h l e = absurd omega
+split-step (suc f) (c ∷ cs) n h l e = let k : suc f - 1 ≡ f = omega in rw (k, e) refl
+
+pub split-end : (f : ℕ) (s : List ℕ) → length s ≡ 0 → T.split f s ≡ []
+unfolding T.split
+split-end zero s h = refl
+split-end (suc f) [] h = refl
+split-end (suc f) (c ∷ cs) h = absurd omega
+
+-- The length of a piece, as the Spec takes it.
+pub choose-n : (n found pl : ℕ) → found ≡ pl → ((found ≡ 0) × (n ≡ 1)) ⊎ (¬ (found ≡ 0) × (n ≡ found))
+    → n ≡ cond (eqb pl 0) 1 pl
+choose-n n found pl e h = grind_qf
+
+-- What is left of a text after the first i characters.
+pub rest-length {ℓ} : {A : Type ℓ} (l : List A) (i : ℕ) → length (drop i l) ≡ length l - i
+rest-length l i = length-drop i l
+
+pub rest-rest {ℓ} : {A : Type ℓ} (l : List A) (i n : ℕ) → drop n (drop i l) ≡ drop (i + n) l
+rest-rest l i n = drop-drop n i l
+
+pub empty {ℓ} : {A : Type ℓ} (l : List A) → length l ≡ 0 → l ≡ []
+empty l h = (length-eq-zero_iff l).0 h
