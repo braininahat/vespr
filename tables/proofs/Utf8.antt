@@ -1,0 +1,128 @@
+-- UTF-8: decode1 reads back each scalar's bytes (as json's proofs show; a crate's proofs are its own).
+from Prim.Native.Nat use ℕ, suc, zero, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, leb, ltb
+from native.List use drop, length
+from std.Bool use Bool, So, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Logic use inl, inr, ◌⊎◌
+from Rattle.json.specs use cont, decode1, decode2, decode3, decode4, second
+from vespr.Tokenizer use IsText, all_scalar, is_scalar, utf8, utf8_char
+
+pub dec_one : (x : ℕ) (r : List ℕ) → x < 128 → decode1 (x ∷ r) ≡ some (x, r)
+unfolding decode1
+dec_one x r h = let e : ltb x 128 ≡ true = grind_qf in rw e refl
+
+pub dec_two : (x y : ℕ) (r : List ℕ) → 194 ≤ x → x < 224 → cont y ≡ true
+    → decode1 (x ∷ y ∷ r) ≡ some ((x - 192) * 64 + (y - 128), r)
+unfolding decode1 decode2
+dec_two x y r h1 h2 h3 =
+    let e1 : ltb x 128 ≡ false = grind_qf in
+    let e2 : (ltb x 194 || ltb 244 x) ≡ false = grind_qf in
+    let e3 : ltb x 224 ≡ true = grind_qf in
+    rw (e1, e2, e3, h3) refl
+
+pub dec_three : (x y z : ℕ) (r : List ℕ) → 224 ≤ x → x < 240 → (second x y && cont z) ≡ true
+    → decode1 (x ∷ y ∷ z ∷ r) ≡ some ((x - 224) * 4096 + (y - 128) * 64 + (z - 128), r)
+unfolding decode1 decode3
+dec_three x y z r h1 h2 h3 =
+    let e1 : ltb x 128 ≡ false = grind_qf in
+    let e2 : (ltb x 194 || ltb 244 x) ≡ false = grind_qf in
+    let e3 : ltb x 224 ≡ false = grind_qf in
+    let e4 : ltb x 240 ≡ true = grind_qf in
+    rw (e1, e2, e3, e4, h3) refl
+
+pub dec_four : (x y z w : ℕ) (r : List ℕ) → 240 ≤ x → x ≤ 244 → (second x y && cont z && cont w) ≡ true
+    → decode1 (x ∷ y ∷ z ∷ w ∷ r)
+      ≡ some ((x - 240) * 262144 + (y - 128) * 4096 + (z - 128) * 64 + (w - 128), r)
+unfolding decode1 decode4
+dec_four x y z w r h1 h2 h3 =
+    let e1 : ltb x 128 ≡ false = grind_qf in
+    let e2 : (ltb x 194 || ltb 244 x) ≡ false = grind_qf in
+    let e3 : ltb x 224 ≡ false = grind_qf in
+    let e4 : ltb x 240 ≡ false = grind_qf in
+    rw (e1, e2, e3, e4, h3) refl
+
+-- Each range of scalars: its bytes, and what decode1 reads from them.
+pub bytes_one : (c : ℕ) → c < 128 → utf8_char c ≡ c ∷ []
+unfolding utf8_char
+bytes_one c h = let e : ltb c 128 ≡ true = grind_qf in rw e refl
+
+pub bytes_two : (c : ℕ) → 128 ≤ c → c < 2048 → utf8_char c ≡ (192 + c / 64) ∷ (128 + c % 64) ∷ []
+unfolding utf8_char
+bytes_two c h1 h2 =
+    let e1 : ltb c 128 ≡ false = grind_qf in
+    let e2 : ltb c 2048 ≡ true = grind_qf in
+    rw (e1, e2) refl
+
+pub bytes_three : (c : ℕ) → 2048 ≤ c → c < 65536
+    → utf8_char c ≡ (224 + c / 4096) ∷ (128 + c / 64 % 64) ∷ (128 + c % 64) ∷ []
+unfolding utf8_char
+bytes_three c h1 h2 =
+    let e1 : ltb c 128 ≡ false = grind_qf in
+    let e2 : ltb c 2048 ≡ false = grind_qf in
+    let e3 : ltb c 65536 ≡ true = grind_qf in
+    rw (e1, e2, e3) refl
+
+pub bytes_four : (c : ℕ) → 65536 ≤ c
+    → utf8_char c ≡ (240 + c / 262144) ∷ (128 + c / 4096 % 64) ∷ (128 + c / 64 % 64) ∷ (128 + c % 64) ∷ []
+unfolding utf8_char
+bytes_four c h1 =
+    let e1 : ltb c 128 ≡ false = grind_qf in
+    let e2 : ltb c 2048 ≡ false = grind_qf in
+    let e3 : ltb c 65536 ≡ false = grind_qf in
+    rw (e1, e2, e3) refl
+
+pub complete_one : (c : ℕ) (r : List ℕ) → c < 128 → decode1 (utf8_char c ++ r) ≡ some (c, r)
+complete_one c r h = rw (bytes_one c h) (dec_one c r h)
+
+pub complete_two : (c : ℕ) (r : List ℕ) → 128 ≤ c → c < 2048 → decode1 (utf8_char c ++ r) ≡ some (c, r)
+complete_two c r h1 h2 =
+    let y : cont (128 + c % 64) ≡ true = grind_qf in
+    let v : (192 + c / 64 - 192) * 64 + (128 + c % 64 - 128) ≡ c = omega in
+    rw (bytes_two c h1 h2) (dec_two (192 + c / 64) (128 + c % 64) r (omega) (omega) y ∙ ap (λ n. some (n, r)) v)
+
+pub complete_three : (c : ℕ) (r : List ℕ) → 2048 ≤ c → c < 65536 → So (is_scalar c)
+    → decode1 (utf8_char c ++ r) ≡ some (c, r)
+complete_three c r h1 h2 h3 =
+    let y : (second (224 + c / 4096) (128 + c / 64 % 64) && cont (128 + c % 64)) ≡ true = grind_qf in
+    let v : (224 + c / 4096 - 224) * 4096 + (128 + c / 64 % 64 - 128) * 64 + (128 + c % 64 - 128) ≡ c = omega in
+    rw (bytes_three c h1 h2)
+      (dec_three (224 + c / 4096) (128 + c / 64 % 64) (128 + c % 64) r (omega) (omega) y ∙ ap (λ n. some (n, r)) v)
+
+pub complete_four : (c : ℕ) (r : List ℕ) → 65536 ≤ c → So (is_scalar c)
+    → decode1 (utf8_char c ++ r) ≡ some (c, r)
+complete_four c r h1 h2 =
+    let top : c < 1114112 = grind_qf in
+    let y : (second (240 + c / 262144) (128 + c / 4096 % 64) && cont (128 + c / 64 % 64) && cont (128 + c % 64)) ≡ true =
+      grind_qf in
+    let v : (240 + c / 262144 - 240) * 262144 + (128 + c / 4096 % 64 - 128) * 4096 + (128 + c / 64 % 64 - 128) * 64
+        + (128 + c % 64 - 128) ≡ c = omega in
+    rw (bytes_four c h1)
+      (dec_four (240 + c / 262144) (128 + c / 4096 % 64) (128 + c / 64 % 64) (128 + c % 64) r (omega) (omega) y
+        ∙ ap (λ n. some (n, r)) v)
+
+split_at : (a b : ℕ) (x : Bool) → ltb a b ≡ x → (a < b) ⊎ (b ≤ a)
+split_at a b true h = inl (grind_qf)
+split_at a b false h = inr (grind_qf)
+
+pub split : (a b : ℕ) → (a < b) ⊎ (b ≤ a)
+split a b = split_at a b (ltb a b) refl
+
+-- decode1 reads back the bytes of each scalar.
+pub complete : (c : ℕ) (r : List ℕ) → So (is_scalar c) → decode1 (utf8_char c ++ r) ≡ some (c, r)
+complete c r h = elim (split c 128) [
+    | inl a ↦ complete_one c r a
+    | inr a ↦ elim (split c 2048) [
+      | inl b ↦ complete_two c r a b
+      | inr b ↦ elim (split c 65536) [
+        | inl d ↦ complete_three c r b d h
+        | inr d ↦ complete_four c r d h
+        ]
+      ]
+    ]
+
+pub decode_nil : decode1 [] ≡ none
+unfolding decode1
+decode_nil = refl

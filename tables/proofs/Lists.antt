@@ -1,0 +1,127 @@
+-- Facts about lists and the Spec's list functions, one step of a loop at a time.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, ltb, ltb-eq-true_iff
+from native.List use drop, get_elem?, length, take, drop_of_length-le
+from native.Numerals use add-one
+from std.Bool use Bool, false, true, cond
+from std.List use List, [], map, ◌∷◌, ◌++◌, append_assoc, append-nil
+from std.Option use Option, Option-elim, none, some, some-injective
+from std.Path use ◌≡◌, refl, ap, subst, sym, ◌∙◌
+from vespr.Tokenizer use all_some
+from vespr.Json use Json, as_nat, then
+from vespr.Files use token_bytes, vocab_entries
+from Rattle.tables.specs use after
+from Rattle.json.specs use below, members
+
+pub drop_at_suc {ℓ} : {A : Type ℓ} (l : List A) (i : ℕ) (v : A) → get_elem? l i ≡ some v → drop i l ≡ v ∷ drop (suc i) l
+drop_at_suc [] i v h = grind
+drop_at_suc (x ∷ xs) zero v h = grind
+drop_at_suc (x ∷ xs) (suc i) v h = drop_at_suc xs i v h
+
+pub drop_at {ℓ} : {A : Type ℓ} (l : List A) (i : ℕ) (v : A) → get_elem? l i ≡ some v → drop i l ≡ v ∷ drop (i + 1) l
+drop_at l i v h = subst (λ k. drop i l ≡ v ∷ drop k l) (sym (add-one i)) (drop_at_suc l i v h)
+
+pub take_at_suc {ℓ} : {A : Type ℓ} (l : List A) (i : ℕ) (v : A) → get_elem? l i ≡ some v → take (suc i) l ≡ take i l ++ [ v ]
+take_at_suc [] i v h = grind
+take_at_suc (x ∷ xs) zero v h = grind
+take_at_suc (x ∷ xs) (suc i) v h = ap (λ r. x ∷ r) (take_at_suc xs i v h)
+
+pub take_at {ℓ} : {A : Type ℓ} (l : List A) (i : ℕ) (v : A) → get_elem? l i ≡ some v → take (i + 1) l ≡ take i l ++ [ v ]
+take_at l i v h = subst (λ k. take k l ≡ take i l ++ [ v ]) (sym (add-one i)) (take_at_suc l i v h)
+
+pub drop_end {ℓ} : {A : Type ℓ} (l : List A) (i : ℕ) → length l ≤ i → drop i l ≡ []
+drop_end l i h = drop_of_length-le l h
+
+pub after-nil {ℓ} : {A : Type ℓ} (o : Option (List A)) → after [] o ≡ o
+unfolding Option-elim
+after-nil none = refl
+after-nil (some ys) = refl
+
+pub after-end {ℓ} : {A : Type ℓ} (o : List A) → after o (some []) ≡ some o
+unfolding Option-elim
+after-end o = ap some (append-nil o)
+
+pub after-cons {ℓ} : {A : Type ℓ} (o : List A) (v : A) (g : Option (List A))
+    → after o (Option-elim g none λ xs. some (v ∷ xs)) ≡ after (o ++ [ v ]) g
+unfolding Option-elim
+after-cons o v none = refl
+after-cons o v (some ys) = ap some (sym (append_assoc o [ v ] ys))
+
+-- ---- all_some over a text
+
+pub all-miss : (f : ℕ → Option ℕ) (w : List ℕ) (i x : ℕ) (o : List ℕ)
+    → get_elem? w i ≡ some x → f x ≡ none → after o (all_some (map f (drop i w))) ≡ none
+unfolding all_some Option-elim
+all-miss f w i x o h e = rw (drop_at w i x h, e) refl
+
+pub all-hit : (f : ℕ → Option ℕ) (w : List ℕ) (i x y : ℕ) (o : List ℕ)
+    → get_elem? w i ≡ some x → f x ≡ some y
+    → after o (all_some (map f (drop i w))) ≡ after (o ++ [ y ]) (all_some (map f (drop (i + 1) w)))
+unfolding all_some Option-elim
+all-hit f w i x y o h e = rw (drop_at w i x h, e) (after-cons o y _)
+
+pub all-end : (f : ℕ → Option ℕ) (w : List ℕ) (i : ℕ) (o : List ℕ)
+    → length w ≤ i → after o (all_some (map f (drop i w))) ≡ some o
+unfolding all_some
+all-end f w i o h = rw (drop_end w i h) (after-end o)
+
+-- ---- vocab_entries over an object's members
+
+abbrev VE : List (List ℕ × Json) → ℕ → Option (List (List ℕ × ℕ))
+VE ms i = vocab_entries (members (drop i ms))
+
+pub ve-key : (ms : List (List ℕ × Json)) (i : ℕ) (m : List ℕ × Json) (o : List (List ℕ × ℕ))
+    → get_elem? ms i ≡ some m → token_bytes m.0 ≡ none → after o (VE ms i) ≡ none
+unfolding vocab_entries Option-elim
+ve-key ms i m o h e = rw (drop_at ms i m h, e) refl
+
+ve-id-gen : (a : Option ℕ) (R : Option (List (List ℕ × ℕ))) (o : List (List ℕ × ℕ)) (b : List ℕ)
+    → below 4294967296 a ≡ none
+    → after o (then a (λ id. cond (ltb id 4294967296) (then R (λ rest. some ((b, id) ∷ rest))) none)) ≡ none
+unfolding Option-elim
+ve-id-gen none R o b n = refl
+ve-id-gen (some k) R o b n = grind
+
+cond-some : (x : Bool) (k id : ℕ) → cond x (some k) none ≡ some id → (x ≡ true) × (k ≡ id)
+cond-some true k id h = (refl, some-injective k id h)
+cond-some false k id h = grind
+
+ve-hit-gen : (a : Option ℕ) (R : Option (List (List ℕ × ℕ))) (o : List (List ℕ × ℕ)) (b : List ℕ) (id : ℕ)
+    → below 4294967296 a ≡ some id
+    → after o (then a (λ id. cond (ltb id 4294967296) (then R (λ rest. some ((b, id) ∷ rest))) none))
+      ≡ after (o ++ [ (b, id) ]) R
+unfolding Option-elim
+ve-hit-gen none R o b id n = grind
+ve-hit-gen (some k) R o b id n =
+    let c = cond-some (ltb k 4294967296) k id n in
+    rw (c.0) (subst (λ j. after o (then R (λ rest. some ((b, k) ∷ rest))) ≡ after (o ++ [ (b, j) ]) R) c.1 (after-cons o (b, k) R))
+
+pub ve-id : (ms : List (List ℕ × Json)) (i : ℕ) (m : List ℕ × Json) (o : List (List ℕ × ℕ)) (b : List ℕ)
+    → get_elem? ms i ≡ some m → token_bytes m.0 ≡ some b → below 4294967296 (as_nat m.1) ≡ none
+    → after o (VE ms i) ≡ none
+unfolding vocab_entries Option-elim
+ve-id ms i m o b h e n = rw (drop_at ms i m h, e) (ve-id-gen (as_nat m.1) (VE ms (i + 1)) o b n)
+
+pub ve-hit : (ms : List (List ℕ × Json)) (i : ℕ) (m : List ℕ × Json) (o : List (List ℕ × ℕ)) (b : List ℕ) (id : ℕ)
+    → get_elem? ms i ≡ some m → token_bytes m.0 ≡ some b → below 4294967296 (as_nat m.1) ≡ some id
+    → after o (VE ms i) ≡ after (o ++ [ (b, id) ]) (VE ms (i + 1))
+unfolding vocab_entries Option-elim
+ve-hit ms i m o b id h e n = rw (drop_at ms i m h, e) (ve-hit-gen (as_nat m.1) (VE ms (i + 1)) o b id n)
+
+pub ve-end : (ms : List (List ℕ × Json)) (i : ℕ) (o : List (List ℕ × ℕ))
+    → length ms ≤ i → after o (VE ms i) ≡ some o
+unfolding vocab_entries
+ve-end ms i o h = rw (drop_end ms i h) (after-end o)
+
+pub get_elem?-lt {ℓ} : {A : Type ℓ} (l : List A) (i : ℕ) (v : A) → get_elem? l i ≡ some v → i < length l
+get_elem?-lt [] i v h = grind
+get_elem?-lt (x ∷ xs) zero v h = omega
+get_elem?-lt (x ∷ xs) (suc i) v h = let r = get_elem?-lt xs i v h in omega
+
+pub below-lt : (o : Option ℕ) (id : ℕ) → below 4294967296 o ≡ some id → id < 4294967296
+unfolding Option-elim
+below-lt none id e = grind
+below-lt (some k) id e =
+    let c = cond-some (ltb k 4294967296) k id e in
+    let l : k < 4294967296 = (ltb-eq-true_iff k 4294967296).0 c.0 in
+    subst (λ j. j < 4294967296) c.1 l

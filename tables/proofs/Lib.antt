@@ -1,0 +1,25 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub mod Chars
+pub mod Lists
+pub mod Utf8
+pub mod Unique
+pub mod Lines
+pub mod Reads
+pub mod VocabGoals
+pub mod MergeGoals
+pub from Rattle.tables.crate.proofs.MergeGoals use
+    no_space-returns-then-s-eq32, no_space-loop-i-preserved,
+    line_length-loop-i-init, line_length-loop-i-preserved, line_length-returns,
+    merge_line-loop-i-init, merge_line-loop-i-preserved, merge_line-returns-then-i-n,
+    merge_line-returns-then-not-no_space, merge_line-returns-else-token_bytes,
+    merge_line-returns-else-token_bytes-2, merge_line-returns-then-len-eq0, merge_line-returns,
+    merges-returns-then-first-n, merges-loop-pos-init, merges-returns-in-None, merges-returns-then-k-len,
+    merges-loop-pos-preserved
+pub from Rattle.tables.crate.proofs.VocabGoals use
+    char_byte-returns-else-candidate, char_byte-returns,
+    token_bytes-loop-i-init, token_bytes-returns-in-None, token_bytes-loop-i-preserved, token_bytes-returns,
+    vocab_entries-loop-i-init, vocab_entries-returns-else-token_bytes, vocab_entries-returns-else-as_nat_below,
+    vocab_entries-cast-id, vocab_entries-loop-i-preserved, vocab_entries-returns,
+    read_vocab-returns-else-parse, read_vocab-returns-else-as_object, read_vocab-returns, read_merges-returns
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
