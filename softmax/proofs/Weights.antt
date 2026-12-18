@@ -6,8 +6,12 @@ from Rattle.kernels.specs use IsFinite, real, vec, zero
 from Rattle.lemmas.specs.Prelude use
     Float, abs, atom, binary32, follows, inl, inr, linear, ap, refl, subst, sym, whole, ℕ, ℝ,
     ℝ_field, ≤±-abs, 𝟘, 𝟙, ◌&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌∙◌, ◌≡◌, ◌≤±◌, ◌≤◌, ◌⊎◌, ◌✕◌, of_≡,
-    multiple, neg, ℝ_archimedean, ℝ_complete, ≤_antisymm, ≤_refl, min, le-min, fin, nan, false, true, Bool
-from Rattle.lemmas.specs.Floats use Rounds, huge, rounding_error, sub_rounds, tiny
+    multiple, neg, ℝ_archimedean, ℝ_complete, ≤_antisymm, ≤_refl, min, le-min, fin, nan, false, true, Bool, ≤_stable
+from Rattle.lemmas.specs.Floats use Rounds, huge, limits, rat-neg, rounding_error, sub_rounds, tiny
+from RattleIeee.Float use Format
+from RattleFloats.Value use largest, val
+from RattleFloats.Proofs.Rounding use fl_nonneg
+from RattleFloats.Proofs.Real use rat_nonneg
 from Rattle.lemmas.specs.Reals use bit
 from RattleFloats.Rounds use RoundsWithin, Within, round_rat
 use RattleFloats.Rounds as R
@@ -56,9 +60,20 @@ exp_rounds (nan _ _ _) r ft h = absurd ft
 mod _ where
   unfolding follows
 
+  -- Rounding a number that is not negative gives a float that is not negative.
+  pub rounds_nonneg : {f : Format} {a : Float} {x : ℝ} → Rounds f a x
+      → (size : ℝ) → (x ≤± size) × (size ≤ whole 2 * huge) → 𝟘 ≤ x → 𝟘 ≤ real a
+  rounds_nonneg {f} step size small pos =
+      let fits : rat {R = ℝ} step.0 ≤± rat (largest f) =
+        linear (small & of_≡ step.2 & limits f) (reify atom) in
+      let (finite, value) = step.1 (rat_reflects (Q.neg (largest f)) step.0 (rw rat-neg fits.0), rat_reflects step.0 (largest f) fits.1) in
+      let q0 : rat {R = ℝ} Q.𝟘 ≤ rat step.0 = linear (pos & of_≡ step.2) (reify atom) in
+      subst (λ v. 𝟘 ≤ rat {R = ℝ} v) (sym value) (rat_nonneg _ (fl_nonneg f step.0 (rat_reflects _ _ q0)))
+
   near_inner : (y : ℝ) (r : Float) (q : ℚ) → 𝟘 ≤ y → y ≤ whole 4
       → Within 52 y q → round_rat binary32 q ≡ r
       → IsFinite r × (real r - y ≤± (unit + rat (1 // (2 ^ℕ 50))) * y + unit * (tiny / 8))
+        × (𝟘 ≤ real r)
   unfolding Within
   near_inner y r q pos small w is =
       let a = ≤±-abs (rat q - y) in
@@ -69,18 +84,22 @@ mod _ where
         (q, λ range. subst (λ x. HasVal x (fl binary32 q)) is
               (HasVal-round_rat binary32 q (rat_reflects _ _ q0) range.1), refl) in
       let size : ℝ = y + rat (1 // (2 ^ℕ 52)) * y in
-      let (finite, err) = rounding_error rounds size
+      let small : (rat q ≤± size) × (size ≤ whole 2 * huge) =
         ((linear facts (reify atom), linear facts (reify atom)), linear facts (reify atom)) in
-      (finite, (linear (facts & err.0 & err.1) (reify atom), linear (facts & err.0 & err.1) (reify atom)))
+      let (finite, err) = rounding_error rounds size small in
+      (finite, (linear (facts & err.0 & err.1) (reify atom), linear (facts & err.0 & err.1) (reify atom)),
+        rounds_nonneg rounds size small (linear facts (reify atom)))
 
   -- A float that rounds a number within a part in 2^52 of y ≥ 0 is within about a unit of it.
   pub near_value : (y : ℝ) (r : Float) → 𝟘 ≤ y → y ≤ whole 4
       → RoundsWithin binary32 52 y r
       → IsFinite r × (real r - y ≤± (unit + rat (1 // (2 ^ℕ 50))) * y + unit * (tiny / 8))
+        × (𝟘 ≤ real r)
   unfolding RoundsWithin
   near_value y r pos small h =
       (finite_stable r λ n. h λ (q, w, is). n (near_inner y r q pos small w is).0,
-        ≤±_stable _ _ λ n. h λ (q, w, is). n (near_inner y r q pos small w is).1)
+        ≤±_stable _ _ λ n. h λ (q, w, is). n (near_inner y r q pos small w is).1,
+        ≤_stable _ _ λ n. h λ (q, w, is). n (near_inner y r q pos small w is).2)
 
   pub abs_nonneg : (v : ℝ) → 𝟘 ≤ abs v
   abs_nonneg v = let b = ≤±-abs v in linear (b.0 & b.1) (reify atom)
@@ -200,7 +219,7 @@ mod _ where
       let le1 : real t ≤ 𝟙 = linear facts (reify atom) in
       let e1 = exp_upper {R = ℝ} 𝟙 (linear tt (reify atom), linear tt (reify atom)) in
       let ysmall : exp (real t) ≤ whole 4 = linear (exp_mono _ _ le1 & e1) (reify atom) in
-      let (fe, errE) = near_value (exp (real t)) e (exp_nonneg _) ysmall (exp_rounds t e ft near) in
+      let (fe, errE, pe) = near_value (exp (real t)) e (exp_nonneg _) ysmall (exp_rounds t e ft near) in
       let DS = gap_le_size ss top j topf lt in
       let pS : 𝟘 ≤ size ss = sum_nonneg' (λ k. abs (vec ss k)) (λ i. abs_nonneg (vec ss i)) (length ss) in
       let close =
@@ -208,12 +227,13 @@ mod _ where
           (linear facts (reify atom)) (linear (facts & DS) (reify atom)) pS errT errE in
       (fe,
         subst (λ w. real e - exp (real w - real top) ≤± spread ss * exp (real w - real top) + stray)
-          (sym eq) close)
+          (sym eq) close,
+        pe)
 
   -- A computed weight is at most 2 in size.
   pub exp_small : (ss : List Float) (top e : Float) (j : ℕ)
       → TopUpto ss (length ss) top → j <ℕ length ss → ExpNear ss top j e → abs (real e) ≤ whole 2
-  exp_small ss top e j (ftop, _, below) lt (fe, close) =
+  exp_small ss top e j (ftop, _, below) lt (fe, close, _) =
       let E : ℝ = exp (vec ss j - real top) in
       let pE : 𝟘 ≤ E = exp_nonneg _ in
       let E1 : E ≤ 𝟙 = exp-≤-one _ (linear (below j lt) (reify atom)) in
