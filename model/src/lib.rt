@@ -20,7 +20,6 @@ const THREADS: usize = 7;
 
 /// All twelve blocks at position pos, for the token there: fills the cache's rows at pos, and
 /// returns the stream after the last block.
-#[total]
 pub fn position<level k>(w: &Weights, cache: &mut Vec<f32>, token: usize, pos: usize) -> Vec<f32>
 where
     k >= 1,
@@ -31,6 +30,8 @@ where
     ensures cache { specs.AllRowsFit cache.new (pos + 1) }
     ensures output { specs.StreamFits 12 result }
     ensures facts { specs.PositionDone w.now cache.old cache.new token pos result }
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
 {
     let mut x = vec![0.0f32; 768];
     add(w.wte.as_slice(), token * 768, w.wpe.as_slice(), pos * 768, x.as_mut_slice());

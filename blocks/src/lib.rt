@@ -6,10 +6,115 @@
 #![targets("x86_64-linux")]
 
 use gelu::gelu;
-use kernels::{add, dense, dot};
+use kernels::{add, dense_cols, dense_put, dot, put_cols};
 use layout::Block;
 use norm::layer_norm;
 use softmax::softmax;
+use std::thread;
+
+/// Threads that compute a large dense layer: one for each performance core.
+const THREADS: usize = 7;
+
+/// Outputs first to first + count − 1 of a dense layer, on this thread.
+#[total]
+fn dense_part<level k>(x: &[f32], w: &[f32], b: &[f32], first: usize, count: usize) -> Vec<f32>
+where
+    k >= 1,
+    logic k
+    requires { length w.now ≡ length x.now * length b.now × first + count ≤ length b.now }
+    requires fits { specs.DenseFitsAll x.now w.now b.now (length b.now) }
+    ensures { length result ≡ count }
+    ensures near { specs.NearDenseAt x.now w.now b.now (length b.now) first count result }
+{
+    let mut y = vec![0.0f32; count];
+    dense_cols(x, w, b, first, y.as_mut_slice());
+    y
+}
+
+/// Outputs first to first + lo.len() − 1 in lo, and the outputs after them in hi, as one list.
+#[total]
+fn dense_glue<level k>(x: &[f32], w: &[f32], b: &[f32], first: usize, lo: Vec<f32>, hi: Vec<f32>) -> Vec<f32>
+where
+    k >= 1,
+    logic k
+    requires near_lo { specs.NearDenseAt x.now w.now b.now (length b.now) first (length lo) lo }
+    requires near_hi { specs.NearDenseAt x.now w.now b.now (length b.now) (first + length lo) (length hi) hi }
+    ensures { length result ≡ length lo + length hi }
+    ensures near { specs.NearDenseAt x.now w.now b.now (length b.now) first (length lo + length hi) result }
+{
+    let mut out = vec![0.0f32; lo.len() + hi.len()];
+    put_cols(x, w, b, first, out.as_mut_slice(), 0, lo.as_slice());
+    put_cols(x, w, b, first, out.as_mut_slice(), lo.len(), hi.as_slice());
+    out
+}
+
+/// Outputs first to first + count − 1 of a dense layer, on `ways` threads: this one computes the
+/// last share, and each of the others one share of count / ways outputs.
+fn dense_span<level k>(x: &[f32], w: &[f32], b: &[f32], first: usize, count: usize, ways: usize) -> Vec<f32>
+where
+    k >= 1,
+    logic k
+    requires { 0 < ways × length w.now ≡ length x.now * length b.now × first + count ≤ length b.now }
+    requires fits { specs.DenseFitsAll x.now w.now b.now (length b.now) }
+    ensures { length result ≡ count }
+    ensures near { specs.NearDenseAt x.now w.now b.now (length b.now) first count result }
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    if ways == 1 {
+        return dense_part(x, w, b, first, count);
+    }
+    let size = count / ways;
+    let (lo, hi) = thread::join(
+        ||
+            requires {
+                length w.now ≡ length x.now * length b.now × first.now + size.now ≤ length b.now
+                  × specs.DenseFitsAll x.now w.now b.now (length b.now)
+            }
+            ensures {
+                length result ≡ size.now
+                  × specs.NearDenseAt x.now w.now b.now (length b.now) first.now size.now result
+            }
+            total_if { ⊤ }
+            panics_only_if { ⊥ }
+        { dense_part(x, w, b, first, size) },
+        ||
+            requires {
+                1 < ways.now × size.now ≤ count.now
+                  × length w.now ≡ length x.now * length b.now × first.now + count.now ≤ length b.now
+                  × specs.DenseFitsAll x.now w.now b.now (length b.now)
+            }
+            ensures {
+                length result ≡ count.now - size.now
+                  × specs.NearDenseAt x.now w.now b.now (length b.now) (first.now + size.now) (count.now - size.now) result
+            }
+            total_if { 2 < this-call.lock_limit }
+            panics_only_if { ⊥ }
+        { dense_span(x, w, b, first + size, count - size, ways - 1) },
+    );
+    dense_glue(x, w, b, first, lo, hi)
+}
+
+/// A dense layer: y[j] = Σᵢ x[i] w[i·m + j] + b[j] for every output j < m = y.len().
+///
+/// The outputs are split by column across threads, each share computed row by row by
+/// `kernels::dense_cols`, then copied into y. A layer under a million weights (attention's
+/// projection) uses three threads, where a fork costs more than it saves.
+fn dense<level k>(x: &[f32], w: &[f32], b: &[f32], y: &mut [f32])
+where
+    k >= 1,
+    logic k
+    requires { length w.now ≡ length x.now * length y.old × length b.now ≡ length y.old }
+    requires fits { specs.DenseFitsAll x.now w.now b.now (length y.old) }
+    ensures { length y.new ≡ length y.old }
+    ensures near { specs.NearDenseAll x.now w.now b.now (length y.old) y.new }
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    let ways = if y.len() * x.len() < 1000000 { 3 } else { THREADS };
+    let r = dense_span(x, w, b, 0, y.len(), ways);
+    dense_put(x, w, b, y, r.as_slice());
+}
 
 /// Head h of block l's attention at position pos: its scores for positions 0 to pos, its weights,
 /// and entries h·64 to h·64 + 63 of `mixed`. Pushes the scores and the weights.
@@ -56,7 +161,7 @@ where
 }
 
 /// Block l at position pos: computes its row of the cache, then x becomes the block's output.
-#[total]
+/// Its dense layers run on several threads.
 pub fn block<level k>(b: &Block, cache: &mut [f32], l: usize, pos: usize, x: &mut Vec<f32>)
 where
     k >= 1,
@@ -68,6 +173,8 @@ where
     ensures cache { specs.RowsFit cache.new l (pos + 1) × specs.OnlyRow cache.old cache.new l pos }
     ensures output { specs.StreamFits (l + 1) x.new }
     ensures facts { specs.BlockDone b.now cache.new l pos x.old x.new }
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
 {
     let mut normed = vec![0.0f32; 768];
     layer_norm(x.as_slice(), b.ln_1_g.as_slice(), b.ln_1_b.as_slice(), normed.as_mut_slice());

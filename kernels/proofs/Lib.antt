@@ -5,6 +5,7 @@ pub mod Dense
 pub mod Dot
 pub mod Add
 pub mod Rows
+pub mod Cols
 
 from Rattle.kernels.crate.needs use
     dots-loop-i-init-goal, dots-loop-i-preserved-goal, dots-loop-v-preserved-goal, dots-loop-v-2-preserved-goal,
@@ -12,9 +13,11 @@ from Rattle.kernels.crate.needs use
 from Rattle.kernels.crate.proofs.Rows use acc_done, acc_next, acc_start, rows_put, rows_put8, put_step, row_in_range
 from Rattle.kernels.crate.needs use
     dense_one-loop-i-init-goal, dense_one-loop-i-preserved-goal, dense_one-returns-goal,
-    dense-loop-j-preserved-goal, dense-loop-k-preserved-goal, dense-returns-clause-near-goal
-from Rattle.kernels.crate.proofs.Dense use
-    dense_start, dense_step, dense_end, upto_next, bias_step, row_step, partial_end
+    dense_cols-loop-j-preserved-goal, dense_cols-loop-k-preserved-goal, dense_cols-returns-clause-near-goal,
+    put_cols-loop-i-preserved-goal, dense_put-put_cols-requires-clause-done-goal, dense_put-returns-clause-near-goal
+from Rattle.kernels.specs use NearDenseAt, PartialAt
+from Rattle.kernels.crate.proofs.Dense use dense_start, dense_step, dense_end
+from Rattle.kernels.crate.proofs.Cols use at_end, at_none, at_put_step, at_zero, bias_at_step, col_step
 from Rattle.kernels.crate.proofs.Dot use dot_end, dot_start, dot_step, zero_bits
 from Rattle.kernels.crate.needs use
     dot-loop-i-init-goal, dot-in_bounds-a-goal, dot-in_bounds-b-goal, dot-overflow_mul-i-goal,
@@ -30,7 +33,7 @@ from native.List use get_elem?
 from std.Option use some
 from native.List use length
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
-from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
 
 pub dense_one-loop-i-init {𝓁} : dense_one-loop-i-init-goal {𝓁}
@@ -55,50 +58,63 @@ dense_one-returns known =
     dense_end known.args.x.now known.args.w.now known.args.b.now known.args.m known.args.j
       known.loop-i.i known.loop-i.acc inv.0 ge inv.1 inv.2
 
-pub dense-loop-j-preserved {𝓁} : dense-loop-j-preserved-goal {𝓁}
-dense-loop-j-preserved known =
+-- ---- dense_cols: the row-by-row loop from a first column
+
+pub dense_cols-loop-j-preserved {𝓁} : dense_cols-loop-j-preserved-goal {𝓁}
+dense_cols-loop-j-preserved known =
     let inv = known.loop-j.invariant in
     let lt = known.loop-j-test.is in
     let jj = known.j.is in
     let xs = known.args.x.now in
     let ws = known.args.w.now in
     let bs = known.args.b.now in
-    let len : length known.loop-j.y ≡ known.len-m.result = known.loop-j.y-keeps_length ∙ sym inv.1 in
-    let step : known.j.result ≤ known.len-m.result = omega in
-    let ly : known.loop-j.j < length known.loop-j.y = subst (λ L. known.loop-j.j < L) (sym len) lt in
-    let fits = known.requires.fits known.loop-j.j (subst (λ q. known.loop-j.j < q) inv.1 lt) in
-    (step, inv.1, inv.2,
-      bias_step xs ws bs known.len-m.result known.loop-j.j known.j.result known.loop-j.y
-        known.element-b.value jj ly (subst (λ q. DenseFits xs ws bs q known.loop-j.j) (sym inv.1) fits)
-        known.element-b.is inv.3)
+    let f = known.args.first in
+    let j = known.loop-j.j in
+    let m = known.len-m.result in
+    let len : length known.loop-j.y ≡ known.len-c.result = known.loop-j.y-keeps_length ∙ sym inv.1 in
+    let step : known.j.result ≤ known.len-c.result = omega in
+    let ly : j < length known.loop-j.y = subst (λ L. j < L) (sym len) lt in
+    let room = known.requires.unnamed-1.1 in
+    let ml = inv.3 in
+    let hb : f + j < length bs = omega in
+    let fits : DenseFits xs ws bs m (f + j) =
+      subst (λ q. DenseFits xs ws bs q (f + j)) (sym ml) (known.requires.fits (f + j) hb) in
+    (step, inv.1, inv.2, inv.3,
+      bias_at_step xs ws bs m f j known.j.result known.loop-j.y known.element-b.value jj ly fits
+        known.element-b.is inv.4)
 
-pub dense-loop-k-preserved {𝓁} : dense-loop-k-preserved-goal {𝓁}
-dense-loop-k-preserved known =
+pub dense_cols-loop-k-preserved {𝓁} : dense_cols-loop-k-preserved-goal {𝓁}
+dense_cols-loop-k-preserved known =
     let iinv = known.loop-i.invariant in
     let kinv = known.loop-k.invariant in
-    let jinv = known.loop-j.invariant in
     let lt = known.loop-k-test.is in
     let kk = known.k.is in
     let xs = known.args.x.now in
     let ws = known.args.w.now in
     let bs = known.args.b.now in
+    let f = known.args.first in
     let m = known.len-m.result in
+    let c = known.len-c.result in
     let i = known.loop-i.i in
     let k = known.loop-k.k in
-    let len : length known.loop-k.y ≡ m =
+    let len : length known.loop-k.y ≡ c =
       known.loop-k.y-keeps_length ∙ known.loop-i.y-keeps_length ∙ known.loop-j.y-keeps_length ∙ sym iinv.1 in
-    let step : known.k.result ≤ m = omega in
-    let fits = known.requires.fits k (subst (λ q. k < q) iinv.1 lt) in
+    let step : known.k.result ≤ c = omega in
+    let room = known.requires.unnamed-1.1 in
+    let ml = iinv.3 in
+    let yl = iinv.1 in
+    let hb : f + k < length bs = omega in
+    let fits : DenseFits xs ws bs m (f + k) =
+      subst (λ q. DenseFits xs ws bs q (f + k)) (sym ml) (known.requires.fits (f + k) hb) in
     let li : i < length xs = subst (λ q. i < q) iinv.2 known.loop-i-test.is in
     let gw = subst (λ r. get_elem? ws (r + k) ≡ some known.element-w.value) known.row.is known.element-w.is in
-    let both = row_step xs ws bs m i k known.k.result known.loop-k.y known.element-x.value
-      known.element-w.value known.element-y.value known.mul_add-y.result kk lt len
-      (subst (λ q. DenseFits xs ws bs q k) (sym iinv.1) fits) li known.element-x.is gw known.element-y.is
-      kinv.1 kinv.2 known.mul_add-y.ensures.number in
+    let both = col_step xs ws bs m f c i k known.k.result known.loop-k.y known.element-x.value
+      known.element-w.value known.element-y.value known.mul_add-y.result kk lt len fits li
+      known.element-x.is gw known.element-y.is kinv.1 kinv.2 known.mul_add-y.ensures.number in
     (step, both.0, both.1)
 
-pub dense-returns-clause-near {𝓁} : dense-returns-clause-near-goal {𝓁}
-dense-returns-clause-near known =
+pub dense_cols-returns-clause-near {𝓁} : dense_cols-returns-clause-near-goal {𝓁}
+dense_cols-returns-clause-near known =
     let inv = known.loop-i.invariant in
     let low = inv.0 in
     let high = known.loop-i-test.is in
@@ -106,12 +122,56 @@ dense-returns-clause-near known =
     let xs = known.args.x.now in
     let ws = known.args.w.now in
     let bs = known.args.b.now in
+    let f = known.args.first in
     let L = length known.args.y.old in
+    let M = length bs in
     let all : known.loop-i.i ≡ length xs = omega in
-    let done : (q : ℕ) → q < L → Partial xs ws bs L q known.loop-i.i known.loop-i.y =
-      subst (λ M. (q : ℕ) → q < M → Partial xs ws bs M q known.loop-i.i known.loop-i.y) inv.1 inv.3 in
-    subst (λ Y. NearDenseUpto xs ws bs L L Y) (sym known.end-y)
-      (partial_end xs ws bs L known.loop-i.i known.loop-i.y all done)
+    let done : (q : ℕ) → q < L → PartialAt xs ws bs M f q known.loop-i.i known.loop-i.y =
+      subst (λ C. (q : ℕ) → q < C → PartialAt xs ws bs M f q known.loop-i.i known.loop-i.y) inv.1
+        (subst (λ N. (q : ℕ) → q < known.len-c.result → PartialAt xs ws bs N f q known.loop-i.i known.loop-i.y)
+          inv.3 inv.4) in
+    subst (λ Y. NearDenseAt xs ws bs M f L Y) (sym known.end-y)
+      (at_end xs ws bs M f L known.loop-i.i known.loop-i.y all done)
+
+-- ---- put_cols
+
+pub put_cols-loop-i-preserved {𝓁} : put_cols-loop-i-preserved-goal {𝓁}
+put_cols-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let L = length known.args.y.old in
+    let i = known.loop-i.i in
+    let lt = known.loop-i-test.is in
+    let ke = inv.1 in
+    let room = known.requires.room in
+    let ii = known.i.is in
+    let li : i < length known.args.part.now = omega in
+    let lt2 : known.args.at + i < L = omega in
+    let p = at_put_step known.args.x.now known.args.w.now known.args.b.now known.loop-i.y known.args.part.now
+      (length known.args.b.now) known.args.first L known.args.at i known.i.result known.element-part.value
+      ii lt2 known.loop-i.y-keeps_length li inv.2 known.requires.near known.element-part.is in
+    let step : known.i.result ≤ known.len-k.result = omega in
+    (step, ke, p.0)
+
+-- ---- dense_put: a whole layer computed elsewhere, copied into y
+
+pub dense_put-put_cols-requires-clause-done {𝓁} : dense_put-put_cols-requires-clause-done-goal {𝓁}
+dense_put-put_cols-requires-clause-done known = at_none _ _ _ _ _ _
+
+pub dense_put-returns-clause-near {𝓁} : dense_put-returns-clause-near-goal {𝓁}
+dense_put-returns-clause-near known =
+    let xs = known.args.x.now in
+    let ws = known.args.w.now in
+    let bs = known.args.b.now in
+    let L = length known.args.y.old in
+    let near = known.put_cols.ensures.near in
+    let pl : length known.args.part.now ≡ L = known.requires.unnamed-1.0 in
+    let bl : length bs ≡ L = known.requires.unnamed-1.1 in
+    let e : 0 + length known.args.part.now ≡ L = omega in
+    let n0 : NearDenseAt xs ws bs L 0 L known.borrow-put_cols.new =
+      subst (λ q. NearDenseAt xs ws bs q 0 L known.borrow-put_cols.new) bl
+        (subst (λ q. NearDenseAt xs ws bs (length bs) 0 q known.borrow-put_cols.new) e near) in
+    let up = at_zero xs ws bs known.borrow-put_cols.new L L n0 in
+    subst (λ Y. NearDenseUpto xs ws bs L L Y) (sym known.end-y) up
 
 pub dot-loop-i-init {𝓁} : dot-loop-i-init-goal {𝓁}
 dot-loop-i-init known =

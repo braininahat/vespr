@@ -2,7 +2,6 @@
 
 #![targets("x86_64-linux")]
 
-
 /// Output j of a dense layer with n inputs and m outputs: Σᵢ x[i] w[i·m + j] + b[j].
 #[total]
 pub fn dense_one<level l>(x: &[f32], w: &[f32], b: &[f32], m: usize, j: usize) -> f32
@@ -22,39 +21,76 @@ where
     acc
 }
 
-/// A dense layer: y[j] = Σᵢ x[i] w[i·m + j] + b[j] for every output j < m = y.len().
+/// Outputs first to first + y.len() − 1 of a dense layer with m = b.len() outputs:
+/// y[q] = Σᵢ x[i] w[i·m + first + q] + b[first + q].
 ///
-/// Row by row: y starts as the bias, then row i of w adds x[i] w[i·m + j] to every y[j]. Each
-/// output gets the same fused multiply-adds in the same order as `dense_one`, so the same floats,
-/// but w is read in order and the m sums are independent of each other.
+/// Row by row: y starts as the bias, then row i of w adds x[i] w[i·m + first + q] to every y[q].
+/// Each output gets the same fused multiply-adds in the same order as `dense_one`, so the same
+/// floats, but w is read in order and the sums are independent of each other.
 #[total]
-pub fn dense<level l>(x: &[f32], w: &[f32], b: &[f32], y: &mut [f32])
+pub fn dense_cols<level l>(x: &[f32], w: &[f32], b: &[f32], first: usize, y: &mut [f32])
 where
     l >= 1,
     logic l
-    requires { length w.now ≡ length x.now * length y.old × length b.now ≡ length y.old }
-    requires fits { specs.DenseFitsAll x.now w.now b.now (length y.old) }
+    requires { length w.now ≡ length x.now * length b.now × first + length y.old ≤ length b.now }
+    requires fits { specs.DenseFitsAll x.now w.now b.now (length b.now) }
     ensures { length y.new ≡ length y.old }
-    ensures near { specs.NearDenseAll x.now w.now b.now (length y.old) y.new }
+    ensures near { specs.NearDenseAt x.now w.now b.now (length b.now) first (length y.old) y.new }
 {
-    let m = y.len();
+    let m = b.len();
+    let c = y.len();
     let n = x.len();
     let mut j = 0;
-    while j < m {
-        y[j] = b[j];
+    while j < c {
+        y[j] = b[first + j];
         j += 1;
     }
     let mut i = 0;
     while i < n {
         let xi = x[i];
-        let row = i * m;
+        let row = i * m + first;
         let mut k = 0;
-        while k < m {
+        while k < c {
             y[k] = xi.mul_add(w[row + k], y[k]);
             k += 1;
         }
         i += 1;
     }
+}
+
+/// y[at + u] = part[u] for every u < part.len(): outputs first + at to first + at + part.len() − 1
+/// of a dense layer, computed elsewhere, put after the outputs from first that y already holds.
+#[total]
+pub fn put_cols<level l>(x: &[f32], w: &[f32], b: &[f32], first: usize, y: &mut [f32], at: usize, part: &[f32])
+where
+    l >= 1,
+    logic l
+    requires room { at + length part.now ≤ length y.old }
+    requires done { specs.NearDenseAt x.now w.now b.now (length b.now) first at y.old }
+    requires near { specs.NearDenseAt x.now w.now b.now (length b.now) (first + at) (length part.now) part.now }
+    ensures { length y.new ≡ length y.old }
+    ensures near { specs.NearDenseAt x.now w.now b.now (length b.now) first (at + length part.now) y.new }
+{
+    let k = part.len();
+    let mut i = 0;
+    while i < k {
+        y[at + i] = part[i];
+        i += 1;
+    }
+}
+
+/// A dense layer's outputs, all m = y.len() of them, computed elsewhere into part, put into y.
+#[total]
+pub fn dense_put<level l>(x: &[f32], w: &[f32], b: &[f32], y: &mut [f32], part: &[f32])
+where
+    l >= 1,
+    logic l
+    requires { length part.now ≡ length y.old × length b.now ≡ length y.old }
+    requires near { specs.NearDenseAt x.now w.now b.now (length b.now) 0 (length part.now) part.now }
+    ensures { length y.new ≡ length y.old }
+    ensures near { specs.NearDenseAll x.now w.now b.now (length y.old) y.new }
+{
+    put_cols(x, w, b, 0, y, 0, part);
 }
 
 /// Σᵢ a[ao + i·sa] · b[bo + i·sb] over i < n, with fused multiply-adds.

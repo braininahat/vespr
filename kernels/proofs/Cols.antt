@@ -1,0 +1,152 @@
+-- A dense layer's outputs from a first column on: the row-by-row loop with an offset, proved by
+-- the lemmas of one output's sum, and outputs computed elsewhere put in place.
+
+from Prim.Native.Nat use ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
+from Rattle.kernels.specs use
+    DenseFits, IsFinite, NearDenseAt, NearDenseOne, NearDenseUpto, PartialAt, real, size_upto, tol,
+    value_upto, zero as float_zero
+from Rattle.lemmas.specs.Prelude use Float, binary32, inl, inr, subst, sym, ℕ, ◌∙◌, ◌≡◌, ◌⊎◌, false, refl, ◌-◌, ◌≤±◌, ℝ_field
+from RattleIeee.Arithmetic use mul_add
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, get_or-set-ne, get_or-set_same, length, length-set, set
+from RattleIeee.Float use is_nan
+from std.List use List
+from std.Option use some, some-injective
+from Rattle.kernels.crate.proofs.Dense use dense_start, dense_step, dense_end
+
+-- Writing entry k of ys leaves entry q's sum as it was.
+pub at_set : (xs ws bs : List Float) (m f q i k : ℕ) (ys : List Float) (r : Float)
+    → (q <ℕ k) ⊎ (k <ℕ q)
+    → PartialAt xs ws bs m f q i ys
+    → PartialAt xs ws bs m f q i (set ys k r)
+at_set xs ws bs m f q i k ys r apart before =
+    let same : get_or (set ys k r) q float_zero ≡ get_or ys q float_zero =
+      get_or-set-ne ys k q r float_zero
+        (λ e. elim apart [ | inl a ↦ absurd omega | inr b ↦ absurd omega ]) in
+    subst (λ v. IsFinite v
+                  × (real v - value_upto xs ws bs m (f +ℕ q) i ≤± tol i (size_upto xs ws bs m (f +ℕ q) i)))
+      (sym same) before
+
+-- Writing r at entry k makes entry k's sum r.
+pub at_here : (xs ws bs : List Float) (m f k i : ℕ) (ys : List Float) (r : Float)
+    → k <ℕ length ys
+    → IsFinite r × (real r - value_upto xs ws bs m (f +ℕ k) i ≤± tol i (size_upto xs ws bs m (f +ℕ k) i))
+    → PartialAt xs ws bs m f k i (set ys k r)
+at_here xs ws bs m f k i ys r lt now =
+    subst (λ v. IsFinite v
+                  × (real v - value_upto xs ws bs m (f +ℕ k) i ≤± tol i (size_upto xs ws bs m (f +ℕ k) i)))
+      (sym (get_or-set_same ys k r float_zero lt)) now
+
+-- The first loop: entry j becomes output f + j's bias, the sum of no terms.
+pub bias_at_step : (xs ws bs : List Float) (m f j j' : ℕ) (ys : List Float) (b0 : Float)
+    → j' ≡ j +ℕ 1
+    → j <ℕ length ys
+    → DenseFits xs ws bs m (f +ℕ j)
+    → get_elem? bs (f +ℕ j) ≡ some b0
+    → ((q : ℕ) → q <ℕ j → PartialAt xs ws bs m f q 0 ys)
+    → (q : ℕ) → q <ℕ j' → PartialAt xs ws bs m f q 0 (set ys j b0)
+bias_at_step xs ws bs m f j j' ys b0 jj lt fits gb done q hq =
+    let start = dense_start xs ws bs m (f +ℕ j) b0 fits gb in
+    let cases : (q ≡ j) ⊎ (q <ℕ j) = omega in
+    elim cases
+      [ inl same ↦ subst (λ p. PartialAt xs ws bs m f p 0 (set ys j b0)) (sym same)
+          (at_here xs ws bs m f j 0 ys b0 lt (start.1, start.2))
+      | inr less ↦ at_set xs ws bs m f q 0 j ys b0 (inl less) (done q less) ]
+
+-- One trip of the inner loop: entry k gains the term of row i; the entries before it have i + 1
+-- terms, the ones after it still i.
+pub col_step : (xs ws bs : List Float) (m f c i k k' : ℕ) (ys : List Float) (vx vw vy r : Float)
+    → k' ≡ k +ℕ 1
+    → k <ℕ c
+    → length ys ≡ c
+    → DenseFits xs ws bs m (f +ℕ k)
+    → i <ℕ length xs
+    → get_elem? xs i ≡ some vx
+    → get_elem? ws (i *ℕ m +ℕ f +ℕ k) ≡ some vw
+    → get_elem? ys k ≡ some vy
+    → ((q : ℕ) → q <ℕ k → PartialAt xs ws bs m f q (i +ℕ 1) ys)
+    → ((q : ℕ) → k ≤ℕ q → q <ℕ c → PartialAt xs ws bs m f q i ys)
+    → (is_nan (mul_add binary32 vx vw vy) ≡ false → r ≡ mul_add binary32 vx vw vy)
+    → ((q : ℕ) → q <ℕ k' → PartialAt xs ws bs m f q (i +ℕ 1) (set ys k r))
+      × ((q : ℕ) → k' ≤ℕ q → q <ℕ c → PartialAt xs ws bs m f q i (set ys k r))
+col_step xs ws bs m f c i k k' ys vx vw vy r kk lt len fits li gx gw gy done rest result =
+    let lk : k <ℕ length ys = omega in
+    let ey : get_or ys k float_zero ≡ vy =
+      some-injective _ _ (sym (get_elem?-eq-get_or ys float_zero lk) ∙ gy) in
+    let here = rest k omega lt in
+    let facc : IsFinite vy = subst IsFinite ey here.0 in
+    let close : real vy - value_upto xs ws bs m (f +ℕ k) i ≤± tol i (size_upto xs ws bs m (f +ℕ k) i) =
+      subst (λ v. real v - value_upto xs ws bs m (f +ℕ k) i ≤± tol i (size_upto xs ws bs m (f +ℕ k) i))
+        ey here.1 in
+    let assoc : i *ℕ m +ℕ f +ℕ k ≡ i *ℕ m +ℕ (f +ℕ k) = omega in
+    let gw' : get_elem? ws (i *ℕ m +ℕ (f +ℕ k)) ≡ some vw =
+      subst (λ o. get_elem? ws o ≡ some vw) assoc gw in
+    let step = dense_step xs ws bs m (f +ℕ k) i (i +ℕ 1) vy vx vw r refl fits li gx gw' facc close result in
+    let new = at_here xs ws bs m f k (i +ℕ 1) ys r lk (step.1, step.2) in
+    (λ q hq.
+        let cases : (q ≡ k) ⊎ (q <ℕ k) = omega in
+        elim cases
+          [ inl same ↦ subst (λ p. PartialAt xs ws bs m f p (i +ℕ 1) (set ys k r)) (sym same) new
+          | inr less ↦ at_set xs ws bs m f q (i +ℕ 1) k ys r (inl less) (done q less) ],
+      λ q h1 h2.
+        let after : k <ℕ q = omega in
+        at_set xs ws bs m f q i k ys r (inr after) (rest q omega h2))
+
+-- After every row, entry u of ys stands for output f + u.
+pub at_end : (xs ws bs : List Float) (m f c i : ℕ) (ys : List Float)
+    → i ≡ length xs
+    → ((q : ℕ) → q <ℕ c → PartialAt xs ws bs m f q i ys)
+    → NearDenseAt xs ws bs m f c ys
+at_end xs ws bs m f c i ys all done u hu =
+    let p = done u hu in
+    let le : i ≤ℕ length xs = omega in
+    let ge : length xs ≤ℕ i = omega in
+    dense_end xs ws bs m (f +ℕ u) i (get_or ys u float_zero) le ge p.0 p.1
+
+-- ---- Outputs computed elsewhere, put in place
+
+-- No outputs yet.
+pub at_none : (xs ws bs ys : List Float) (m f : ℕ) → NearDenseAt xs ws bs m f 0 ys
+at_none xs ws bs ys m f u hu = absurd omega
+
+-- Outputs from column 0 are a dense layer's first outputs.
+pub at_zero : (xs ws bs ys : List Float) (m k : ℕ)
+    → NearDenseAt xs ws bs m 0 k ys → NearDenseUpto xs ws bs m k ys
+at_zero xs ws bs ys m k near u hu =
+    let e : 0 +ℕ u ≡ u = omega in
+    subst (λ q. NearDenseOne xs ws bs m q (get_or ys u float_zero)) e (near u hu)
+
+-- Entry k becomes output f + k.
+pub at_put : (xs ws bs ys : List Float) (m f L k k' : ℕ) (r : Float)
+    → k' ≡ k +ℕ 1 → k <ℕ L → length ys ≡ L
+    → NearDenseAt xs ws bs m f k ys → NearDenseOne xs ws bs m (f +ℕ k) r
+    → NearDenseAt xs ws bs m f k' (set ys k r) × (length (set ys k r) ≡ L)
+at_put xs ws bs ys m f L k k' r kk lt len done near =
+    let lk : k <ℕ length ys = omega in
+    (λ u hu.
+        let cases : (u ≡ k) ⊎ (u <ℕ k) = omega in
+        elim cases
+          [ inl same ↦
+              let at_k : get_or (set ys k r) k float_zero ≡ r = get_or-set_same ys k r float_zero lk in
+              subst (λ p. NearDenseOne xs ws bs m (f +ℕ p) (get_or (set ys k r) p float_zero)) (sym same)
+                (subst (λ g. NearDenseOne xs ws bs m (f +ℕ k) g) (sym at_k) near)
+          | inr less ↦
+              subst (λ g. NearDenseOne xs ws bs m (f +ℕ u) g)
+                (sym (get_or-set-ne ys k u r float_zero (λ p. absurd omega)))
+                (done u less) ],
+      length-set ys k r ∙ len)
+
+-- One trip of put_cols: entry at + i becomes entry i of the part, which is output f + at + i.
+pub at_put_step : (xs ws bs ys part : List Float) (m f L at i i' : ℕ) (r : Float)
+    → i' ≡ i +ℕ 1 → at +ℕ i <ℕ L → length ys ≡ L → i <ℕ length part
+    → NearDenseAt xs ws bs m f (at +ℕ i) ys
+    → NearDenseAt xs ws bs m (f +ℕ at) (length part) part
+    → get_elem? part i ≡ some r
+    → NearDenseAt xs ws bs m f (at +ℕ i') (set ys (at +ℕ i) r) × (length (set ys (at +ℕ i) r) ≡ L)
+at_put_step xs ws bs ys part m f L at i i' r ii lt len li done near got =
+    let is : get_or part i float_zero ≡ r =
+      some-injective _ _ (sym (get_elem?-eq-get_or part float_zero li) ∙ got) in
+    let d0 : NearDenseOne xs ws bs m (f +ℕ at +ℕ i) r =
+      subst (λ g. NearDenseOne xs ws bs m (f +ℕ at +ℕ i) g) is (near i li) in
+    let e : f +ℕ at +ℕ i ≡ f +ℕ (at +ℕ i) = omega in
+    let d : NearDenseOne xs ws bs m (f +ℕ (at +ℕ i)) r = subst (λ o. NearDenseOne xs ws bs m o r) e d0 in
+    at_put xs ws bs ys m f L (at +ℕ i) (at +ℕ i') r omega lt len done d

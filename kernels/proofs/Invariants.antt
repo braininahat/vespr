@@ -1,10 +1,11 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌, ◌<◌, ◌+◌
+from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌, ◌<◌, ◌+◌, ◌*◌
 from native.List use length
-from Rattle.kernels.crate.given use dense-given, dense_one-given, dot-given, dots-given, put_rows-given, add-given, first_best-given
-from Rattle.kernels.specs use NearRowsAt, RowAcc, Partial, tol1, BestUpto, IsFinite, NearAddUpto, NearDenseUpto, dot_size, dot_upto, real, size_upto, tol, value_upto
+from Rattle.kernels.crate.given use
+    dense_cols-given, put_cols-given, dense_one-given, dot-given, dots-given, put_rows-given, add-given, first_best-given
+from Rattle.kernels.specs use NearRowsAt, RowAcc, PartialAt, NearDenseAt, tol1, BestUpto, IsFinite, NearAddUpto, NearDenseUpto, dot_size, dot_upto, real, size_upto, tol, value_upto
 from std.Path use ◌≡◌
 from Rattle.lemmas.specs.Prelude use ℝ_field, ◌-◌ as ◌-ℝ◌, ◌≤±◌
 
@@ -20,21 +21,32 @@ dense_one = record {
 
 -- First loop: after j trips, entries below j hold their bias. Then after i rows, every entry
 -- holds its output's first i terms; within row i, the entries below k hold i + 1 terms.
-abbrev pub dense {𝓁} : dense-given {𝓁, _}
-dense = record {
+abbrev pub dense_cols {𝓁} : dense_cols-given {𝓁, _}
+dense_cols = record {
   loop-j = λ now.
-    (now.j ≤ now.m) × (now.m ≡ length now.args.y.old) × (now.n ≡ length now.x.now)
-      × ((q : ℕ) → q < now.j → Partial now.x.now now.w.now now.b.now now.m q 0 now.y.old);
-  loop-j-measure = λ now. now.m - now.j;
+    (now.j ≤ now.c) × (now.c ≡ length now.args.y.old) × (now.n ≡ length now.x.now)
+      × (now.m ≡ length now.b.now)
+      × ((q : ℕ) → q < now.j → PartialAt now.x.now now.w.now now.b.now now.m now.first q 0 now.y.old);
+  loop-j-measure = λ now. now.c - now.j;
   loop-i = λ now.
-    (now.i ≤ now.n) × (now.m ≡ length now.args.y.old) × (now.n ≡ length now.x.now)
-      × ((q : ℕ) → q < now.m → Partial now.x.now now.w.now now.b.now now.m q now.i now.y.old);
+    (now.i ≤ now.n) × (now.c ≡ length now.args.y.old) × (now.n ≡ length now.x.now)
+      × (now.m ≡ length now.b.now)
+      × ((q : ℕ) → q < now.c → PartialAt now.x.now now.w.now now.b.now now.m now.first q now.i now.y.old);
   loop-i-measure = λ now. now.n - now.i;
   loop-k = λ now.
-    (now.k ≤ now.m)
-      × ((q : ℕ) → q < now.k → Partial now.x.now now.w.now now.b.now now.m q (now.i + 1) now.y.old)
-      × ((q : ℕ) → now.k ≤ q → q < now.m → Partial now.x.now now.w.now now.b.now now.m q now.i now.y.old);
-  loop-k-measure = λ now. now.m - now.k;
+    (now.k ≤ now.c)
+      × ((q : ℕ) → q < now.k → PartialAt now.x.now now.w.now now.b.now now.m now.first q (now.i + 1) now.y.old)
+      × ((q : ℕ) → now.k ≤ q → q < now.c → PartialAt now.x.now now.w.now now.b.now now.m now.first q now.i now.y.old);
+  loop-k-measure = λ now. now.c - now.k;
+}
+
+-- After i trips, y holds the outputs from first up to at + i: the part's first i entries are in.
+abbrev pub put_cols {𝓁} : put_cols-given {𝓁, _}
+put_cols = record {
+  loop-i = λ now.
+    (now.i ≤ now.k) × (now.k ≡ length now.part.now)
+      × NearDenseAt now.x.now now.w.now now.b.now (length now.b.now) now.first (now.at + now.i) now.y.old;
+  loop-i-measure = λ now. now.k - now.i;
 }
 
 -- After i trips, acc holds the first i terms, within the tolerance of i terms.

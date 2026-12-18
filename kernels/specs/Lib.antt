@@ -71,6 +71,16 @@ Partial xs ws bs m j i ys =
     IsFinite (get_or ys j zero)
       × (real (get_or ys j zero) -ℝ value_upto xs ws bs m j i ≤± tol i (size_upto xs ws bs m j i))
 
+-- Entry q of ys holds output f + q's bias and first i terms, within the tolerance of i terms.
+abbrev pub PartialAt : (xs ws bs : List Float) (m f q i : ℕ) (ys : List Float) → Type 0
+PartialAt xs ws bs m f q i ys =
+    IsFinite (get_or ys q zero)
+      × (real (get_or ys q zero) -ℝ value_upto xs ws bs m (f + q) i ≤± tol i (size_upto xs ws bs m (f + q) i))
+
+-- The first k entries of ys stand for a dense layer's outputs f to f + k − 1.
+abbrev pub NearDenseAt : (xs ws bs : List Float) (m f k : ℕ) (ys : List Float) → Type 0
+NearDenseAt xs ws bs m f k ys = (u : ℕ) → u < k → NearDenseOne xs ws bs m (f + u) (get_or ys u zero)
+
 -- ---- Dot products with offsets and strides
 
 -- Entry i of a strided view of a list: xs[o + i·s].
