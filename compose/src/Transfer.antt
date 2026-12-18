@@ -1,0 +1,186 @@
+-- Transfer: a Faithful evaluation by one set of weights is one by any weights that Agree with
+-- them, and by any tokens equal at the positions it reads. Every stage reads its weights only
+-- within their shapes, so each fact carries over term by term.
+from Prim.Native.Nat use ℕ, ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌-◌ as ◌-ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
+from native.Bool use ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use cond, false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, subst, subst₂, sym, ◌≡◌
+from reals.Field.CompleteField use abs
+from reals.Analysis.Sqrt use sqrt-pos
+from compose.Agree use Agree, BlockAgree, MatAgree, VecAgree
+from compose.Blocks use sum_ext
+from vespr.Faithful use
+    Faithful, FaithfulBlock, FaithfulContinuation, IsFirstBest, Near, NearAdd, NearDense, NearNorm,
+    Trace, sum_tol, tiny, unit
+from vespr.Gpt2 use Block, Config, Weights, gpt2_small, ln_ε, ln_ε-pos, width
+from vespr.Greedy use joined
+from vespr.Linear use Matrix, Vector, dense, dot
+from vespr.Ops use layer_norm, mean, variance, variance_nonneg
+from vespr.Real use divide, nonneg-add-pos, sqrt, whole, ℝ, ℝ_field, 𝟙, ◌*◌, ◌+◌, ◌-◌
+
+-- ---- Agree is symmetric
+
+pub vec_sym : (n : ℕ) (x y : Vector) → VecAgree n x y → VecAgree n y x
+vec_sym n x y h = λ k hk. sym (h k hk)
+
+pub mat_sym : (n m : ℕ) (A B : Matrix) → MatAgree n m A B → MatAgree n m B A
+mat_sym n m A B h = λ i j hi hj. sym (h i j hi hj)
+
+pub block_sym : (B B' : Block) → BlockAgree B B' → BlockAgree B' B
+block_sym B B' (g1, b1, aw, ab, pw, pb, g2, b2, fw, fb, ow, ob) =
+    (vec_sym _ _ _ g1, vec_sym _ _ _ b1, mat_sym _ _ _ _ aw, vec_sym _ _ _ ab,
+      mat_sym _ _ _ _ pw, vec_sym _ _ _ pb, vec_sym _ _ _ g2, vec_sym _ _ _ b2,
+      mat_sym _ _ _ _ fw, vec_sym _ _ _ fb, mat_sym _ _ _ _ ow, vec_sym _ _ _ ob)
+
+pub agree_sym : (W W' : Weights) → Agree W W' → Agree W' W
+agree_sym W W' (te, pe, bl, fg, fb) =
+    (mat_sym _ _ _ _ te, mat_sym _ _ _ _ pe, λ l hl. block_sym _ _ (bl l hl),
+      vec_sym _ _ _ fg, vec_sym _ _ _ fb)
+
+-- ---- Each stage, with weights that agree within its shape
+
+-- Near, with its tolerance and its exact value each replaced by an equal one.
+pub near_congr : (T T' ŷ y y' : ℝ) → T ≡ T' → y ≡ y' → Near T ŷ y → Near T' ŷ y'
+near_congr T T' ŷ y y' hT hy near = subst₂ (λ A V. Near A ŷ V) hT hy near
+
+pub dense_congr : (n : ℕ) (W W' : Matrix) (b b' x : Vector) (j : ℕ)
+    → ((i : ℕ) → i <ℕ n → W i j ≡ W' i j) → b j ≡ b' j
+    → dense n W b x j ≡ dense n W' b' x j
+unfolding dense
+dense_congr n W W' b b' x j hw hb =
+    ap₂ (λ s c. s + c)
+      (sum_ext (λ i. x i * W i j) (λ i. x i * W' i j) n (λ i hi. ap (λ a. x i * a) (hw i hi)))
+      hb
+
+pub near_dense_congr : (n m : ℕ) (W W' : Matrix) (b b' x ŷ : Vector)
+    → MatAgree n m W W' → VecAgree m b b' → NearDense n m W b x ŷ → NearDense n m W' b' x ŷ
+near_dense_congr n m W W' b b' x ŷ hw hb near =
+    λ j hj.
+      near_congr _ _ (ŷ j) _ _
+        (ap (λ s. sum_tol n s)
+          (ap₂ (λ s c. s + c)
+            (sum_ext (λ i. abs (x i * W i j)) (λ i. abs (x i * W' i j)) n
+              (λ i hi. ap (λ a. abs (x i * a)) (hw i j hi hj)))
+            (ap abs (hb j hj))))
+        (dense_congr n W W' b b' x j (λ i hi. hw i j hi hj) (hb j hj))
+        (near j hj)
+
+-- The tolerance of entry j of a layer norm of x, with gain G and bias Bj there.
+abbrev pub norm_tol : (n : ℕ) (x : Vector) (G Bj : ℝ) (j : ℕ) → ℝ
+norm_tol n x G Bj j =
+    let σ : ℝ = sqrt (variance n x + ln_ε) in
+    let σ-pos = sqrt-pos _ (nonneg-add-pos _ _ (variance_nonneg n x) ln_ε-pos) in
+    let over_σ : ℝ → ℝ = λ y. divide y σ σ-pos in
+    whole (4 *ℕ (n +ℕ 2)) * unit
+        * (abs G * (𝟙 + over_σ (abs (x j - mean n x))) * (𝟙 + over_σ (mean n (λ i. abs (x i))))
+          + abs Bj)
+      + whole (n +ℕ 2) * tiny
+
+pub layer_norm_congr : (n : ℕ) (g g' b b' x : Vector) (j : ℕ) → g j ≡ g' j → b j ≡ b' j
+    → layer_norm n ln_ε ln_ε-pos g b x j ≡ layer_norm n ln_ε ln_ε-pos g' b' x j
+unfolding layer_norm
+layer_norm_congr n g g' b b' x j hg hb =
+    ap₂ (λ G Bj.
+        G * divide (x j - mean n x) (sqrt (variance n x + ln_ε))
+              (sqrt-pos _ (nonneg-add-pos _ _ (variance_nonneg n x) ln_ε-pos))
+          + Bj)
+      hg hb
+
+pub near_norm_congr : (n : ℕ) (g g' b b' x ŷ : Vector)
+    → VecAgree n g g' → VecAgree n b b' → NearNorm n g b x ŷ → NearNorm n g' b' x ŷ
+near_norm_congr n g g' b b' x ŷ hg hb near =
+    λ j hj.
+      near_congr (norm_tol n x (g j) (b j) j) (norm_tol n x (g' j) (b' j) j) (ŷ j) _ _
+        (ap₂ (λ G Bj. norm_tol n x G Bj j) (hg j hj) (hb j hj))
+        (layer_norm_congr n g g' b b' x j (hg j hj) (hb j hj))
+        (near j hj)
+
+pub near_add_congr : (m : ℕ) (x x' y y' ẑ : Vector)
+    → VecAgree m x x' → VecAgree m y y' → NearAdd m x y ẑ → NearAdd m x' y' ẑ
+near_add_congr m x x' y y' ẑ hx hy near =
+    λ j hj.
+      subst₂ (λ a c. Near (whole 2 * unit * (abs a + abs c) + tiny) (ẑ j) (a + c))
+        (hx j hj) (hy j hj) (near j hj)
+
+-- ---- A block, and a whole evaluation
+
+pub block_agree : (B B' : Block) (e : Trace) (l t : ℕ)
+    → BlockAgree B B' → FaithfulBlock gpt2_small B e l t → FaithfulBlock gpt2_small B' e l t
+block_agree B B' e l t (g1, b1, aw, ab, pw, pb, g2, b2, fw, fb, ow, ob)
+    (n1, qkv, sc, sm, mx, pr, a1, n2, fc, ge, ou, a2) =
+    (near_norm_congr _ _ _ _ _ _ _ g1 b1 n1,
+      near_dense_congr _ _ _ _ _ _ _ _ aw ab qkv,
+      sc, sm, mx,
+      near_dense_congr _ _ _ _ _ _ _ _ pw pb pr,
+      a1,
+      near_norm_congr _ _ _ _ _ _ _ g2 b2 n2,
+      near_dense_congr _ _ _ _ _ _ _ _ fw fb fc,
+      ge,
+      near_dense_congr _ _ _ _ _ _ _ _ ow ob ou,
+      a2)
+
+pub dot_congr : (n : ℕ) (x y y' : Vector) → VecAgree n y y' → dot n x y ≡ dot n x y'
+unfolding dot
+dot_congr n x y y' h = sum_ext (λ k. x k * y k) (λ k. x k * y' k) n (λ k hk. ap (λ a. x k * a) (h k hk))
+
+pub faithful_agree : (W W' : Weights) (tokens : ℕ → ℕ) (t : ℕ) (e : Trace)
+    → Agree W W' → ((u : ℕ) → u ≤ℕ t → tokens u <ℕ 50257) → t <ℕ 1024
+    → Faithful gpt2_small W tokens t e → Faithful gpt2_small W' tokens t e
+faithful_agree W W' tokens t e (te, pe, bl, fg, fb) small short (embeds, blocks, final, logits) =
+    (λ u hu.
+       near_add_congr 768 (W.wte (tokens u)) (W'.wte (tokens u)) (W.wpe u) (W'.wpe u) (e.stream 0 u)
+         (λ j hj. te (tokens u) j (small u hu) hj)
+         (λ j hj. pe u j omega hj)
+         (embeds u hu),
+     λ l u hl hu. block_agree (W.blocks l) (W'.blocks l) e l u (bl l hl) (blocks l u hl hu),
+     near_norm_congr _ _ _ _ _ _ _ fg fb final,
+     λ v hv.
+       near_congr _ _ (e.logits v) _ _
+         (ap (λ s. sum_tol 768 s)
+           (sum_ext (λ i. abs (e.last i * W.wte v i)) (λ i. abs (e.last i * W'.wte v i)) 768
+             (λ i hi. ap (λ a. abs (e.last i * a)) (te v i hv hi))))
+         (dot_congr 768 e.last (W.wte v) (W'.wte v) (λ i hi. te v i hv hi))
+         (logits v hv))
+
+-- ---- Tokens
+
+pub faithful_tokens : (c : Config) (W : Weights) (tokens tokens' : ℕ → ℕ) (t : ℕ) (e : Trace)
+    → ((u : ℕ) → u ≤ℕ t → tokens u ≡ tokens' u)
+    → Faithful c W tokens t e → Faithful c W tokens' t e
+faithful_tokens c W tokens tokens' t e same (embeds, blocks, final, logits) =
+    (λ u hu.
+       subst (λ k. NearAdd (width c) (W.wte k) (W.wpe u) (e.stream 0 u)) (same u hu) (embeds u hu),
+     blocks, final, logits)
+
+-- ---- A continuation
+
+-- Every token a continuation reads is in the vocabulary: the prompt's by assumption, the
+-- generated ones because each is a first best token.
+pub joined_small : (W : Weights) (p : ℕ → ℕ) (k : ℕ) (g : ℕ → ℕ) (N : ℕ)
+    → FaithfulContinuation gpt2_small W p k g N → ((u : ℕ) → u ≤ℕ k → p u <ℕ 50257)
+    → (i : ℕ) → i <ℕ N → (u : ℕ) → u ≤ℕ k +ℕ i → joined p k g u <ℕ 50257
+joined_small W p k g N cont prompt i hi u hu =
+    let cases : (k <ℕ u) ⊎ (u ≤ℕ k) = omega in
+    elim cases
+      [ inl after ↦
+          let yes : ltb k u ≡ true = (ltb-eq-true_iff k u).1 after in
+          let j : ℕ = u -ℕ (k +ℕ 1) in
+          let hj : j <ℕ N = omega in
+          let best : IsFirstBest 50257 (cont j hj).0.logits (g j) = (cont j hj).2 in
+          subst (λ b. cond b (g j) (p u) <ℕ 50257) (sym yes) best.0.0
+      | inr before ↦
+          let no : ltb k u ≡ false = (ltb-eq-false_iff k u).1 before in
+          subst (λ b. cond b (g (u -ℕ (k +ℕ 1))) (p u) <ℕ 50257) (sym no) (prompt u before) ]
+
+pub continuation_agree : (W W' : Weights) (p : ℕ → ℕ) (k : ℕ) (g : ℕ → ℕ) (N : ℕ)
+    → FaithfulContinuation gpt2_small W p k g N → Agree W W'
+    → ((u : ℕ) → u ≤ℕ k → p u <ℕ 50257) → k +ℕ N ≤ℕ 1024
+    → FaithfulContinuation gpt2_small W' p k g N
+continuation_agree W W' p k g N cont agree prompt fits =
+    λ i hi.
+      let r = cont i hi in
+      (r.0,
+        faithful_agree W W' (joined p k g) (k +ℕ i) r.0 agree (joined_small W p k g N cont prompt i hi)
+          omega r.1,
+        r.2)
