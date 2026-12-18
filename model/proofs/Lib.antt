@@ -13,8 +13,9 @@ from Rattle.model.crate.needs use
     position-block-requires-clause-shaped-goal, position-loop-l-preserved-goal, position-returns-clause-facts-goal,
     next_token-layer_norm-requires-clause-fits-goal, next_token-dot-deref_mut-requires-clause-fits-goal,
     next_token-loop-v-preserved-goal, next_token-returns-clause-facts-goal,
-    generate-loop-pos-init-goal, generate-loop-pos-preserved-goal, generate-loop-i-preserved-goal
-from Rattle.model.crate.proofs.Glue use gen_next, gen_start, gen_step
+    generate-loop-i-init-goal, generate-loop-pos-init-goal, generate-loop-pos-preserved-goal,
+    generate-loop-i-preserved-goal
+from Rattle.model.crate.proofs.Glue use computed_push, gen_next, gen_start, gen_step
 from Rattle.model.specs use Computed, Continues, InVocab, joined_at
 from std.List use [], ◌++◌, ◌∷◌
 from Rattle.model.crate.proofs.Glue use dot_fits, logits_step, next_done, norm_fits
@@ -194,11 +195,20 @@ next_token-returns-clause-facts known =
 
 -- ---- generate
 
+pub generate-loop-i-init {𝓁} : generate-loop-i-init-goal {𝓁}
+generate-loop-i-init known =
+    let len : length known.new-out.result ≡ 0 = ap length known.new-out.ensures.value in
+    let start = gen_start known.args.w.now (joined_at known.args.prompt.now known.new-out.result)
+      known.vec!from_zero-cache.result known.vec!from_zero-x.result _ known.vec!from_zero-cache.ensures.elements tt in
+    (omega, len, λ k hk. absurd omega, λ j hj. absurd omega, omega, start.0, start.1)
+
 pub generate-loop-pos-init {𝓁} : generate-loop-pos-init-goal {𝓁}
 generate-loop-pos-init known =
-    let start = gen_start known.args.w.now (joined_at known.args.prompt.now known.loop-i.out)
-      known.vec!from_zero-cache.result known.vec!from_zero-x.result _ known.vec!from_zero-cache.ensures.elements tt in
-    (omega, start.0, start.1)
+    let inv = known.loop-i.invariant in
+    let le = inv.4 in
+    let lenp = known.len.ensures.value in
+    let lis = known.last.is in
+    (omega, inv.5, inv.6)
 
 pub generate-loop-pos-preserved {𝓁} : generate-loop-pos-preserved-goal {𝓁}
 generate-loop-pos-preserved known =
@@ -241,7 +251,16 @@ generate-loop-i-preserved known =
     let pushed : known.borrow-push.new ≡ known.loop-i.out ++ (known.next_token-next.result ∷ []) = known.push.ensures.value in
     let len : length known.borrow-push.new ≡ known.i.result =
       ap length pushed ∙ length-append known.loop-i.out (known.next_token-next.result ∷ []) ∙ ap (λ m. m + 1) outer.1 ∙ sym known.i.is in
-    (let ii = known.i.is in omega,
+    let computed' = computed_push known.args.w.now known.args.prompt.now known.loop-i.out known.next_token-next.result
+      (known.last.result + 1) known.loop-pos.cache known.loop-pos.x nonempty omega computed in
+    let ii = known.i.is in
+    (omega,
       len,
       subst (λ q. InVocab q) (sym pushed) r.0,
-      subst (λ q. Continues known.args.w.now known.args.prompt.now q) (sym pushed) r.1)
+      subst (λ q. Continues known.args.w.now known.args.prompt.now q) (sym pushed) r.1,
+      omega,
+      inner.1,
+      subst (λ q. Computed known.args.w.now (joined_at known.args.prompt.now q) known.loop-pos.pos known.loop-pos.cache
+          known.loop-pos.x) (sym pushed)
+        (subst (λ m. Computed known.args.w.now (joined_at known.args.prompt.now (known.loop-i.out ++ (known.next_token-next.result ∷ [])))
+            m known.loop-pos.cache known.loop-pos.x) (sym at) computed'))

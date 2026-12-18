@@ -75,7 +75,8 @@ fn token_at(prompt: &[u32], out: &[u32], pos: usize) -> usize
 }
 
 /// n tokens after the prompt, each the first best by a Faithful evaluation of everything before
-/// it. This version computes every position again for each token.
+/// it. The cache is kept across tokens: each token computes only the positions not yet computed
+/// (the whole prompt for the first, then the one token generated last).
 #[total]
 pub fn generate<level k>(w: &Weights, prompt: &[u32], n: usize) -> Vec<u32>
 where
@@ -88,12 +89,12 @@ where
     ensures facts { specs.Continues w.now prompt.now result }
 {
     let mut out: Vec<u32> = Vec::new();
+    let mut cache = vec![0.0f32; CACHE];
+    let mut x = vec![0.0f32; 768];
+    let mut pos = 0;
     let mut i = 0;
     while i < n {
-        let mut cache = vec![0.0f32; CACHE];
         let last = prompt.len() - 1 + i;
-        let mut x = vec![0.0f32; 768];
-        let mut pos = 0;
         while pos <= last {
             let token = token_at(prompt, out.as_slice(), pos);
             x = position(w, &mut cache, token, pos);

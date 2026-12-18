@@ -26,12 +26,14 @@ next_token = record {
   loop-v-measure = λ now. 50257 - now.v;
 }
 
--- i tokens generated, each the first best by a Faithful evaluation; then positions 0 to pos − 1
--- computed again for the next.
+-- i tokens generated, each the first best by a Faithful evaluation, and positions 0 to pos − 1
+-- of the prompt followed by them computed, pos at most the last; then positions up to the last.
 abbrev pub generate {𝓁} : generate-given {𝓁, _}
 generate = record {
   loop-i = λ now.
-    (now.i ≤ now.n) × (length now.out ≡ now.i) × InVocab now.out × Continues now.w.now now.prompt.now now.out;
+    (now.i ≤ now.n) × (length now.out ≡ now.i) × InVocab now.out × Continues now.w.now now.prompt.now now.out
+      × (now.pos ≤ length now.prompt.now - 1 + now.i) × AllRowsFit now.cache now.pos
+      × Computed now.w.now (joined_at now.prompt.now now.out) now.pos now.cache now.x;
   loop-i-measure = λ now. now.n - now.i;
   loop-pos = λ now.
     (now.pos ≤ now.last + 1) × AllRowsFit now.cache now.pos
