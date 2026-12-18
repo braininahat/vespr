@@ -64,7 +64,7 @@ where
 /// The token at position pos of the prompt followed by what was generated.
 #[total]
 fn token_at(prompt: &[u32], out: &[u32], pos: usize) -> usize
-    requires { pos < length prompt.now + length out.now }
+    requires { 0 < length prompt.now × pos < length prompt.now + length out.now }
     ensures { result ≡ specs.joined_at prompt.now out.now pos }
 {
     if pos < prompt.len() {
@@ -91,7 +91,7 @@ where
     let mut i = 0;
     while i < n {
         let mut cache = vec![0.0f32; CACHE];
-        let last = prompt.len() + i;
+        let last = prompt.len() - 1 + i;
         let mut x = vec![0.0f32; 768];
         let mut pos = 0;
         while pos <= last {

@@ -1,12 +1,13 @@
 -- What the model's cache and results stand for.
-from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from Prim.Native.Nat use ℕ, suc, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
 from native.List use get_or, length
 from std.List use List, []
 from std.Path use ◌≡◌
 from std.Logic use ◌⊎◌
 from reals.Field.CompleteField use abs
 from reals.Field.Sum use sum
-from vespr.Faithful use Faithful, IsFirstBest, Near, NearSoftmax, Trace, FaithfulContinuation, sum_tol
+from vespr.Faithful use Faithful, IsFirstBest, Near, NearAdd, NearSoftmax, Trace, FaithfulContinuation, sum_tol
+from vespr.Gpt2 use Weights as SpecWeights
 from vespr.Gpt2 use attention_scale, gpt2_small
 from vespr.Greedy use joined
 from vespr.Linear use Vector, dot
@@ -66,3 +67,19 @@ abbrev pub Continues : Weights → List ℕ → List ℕ → Type 1
 Continues w prompt out =
     FaithfulContinuation gpt2_small (meaning w) (λ k. get_or prompt k 0) (length prompt - 1)
       (λ k. get_or out k 0) (length out)
+
+-- ---- For the proofs' loop invariants
+
+-- Blocks 0 to l − 1 at pos, reading rows R, with the embedding of token at pos and x the stream
+-- entering block l.
+abbrev pub PosFacts : SpecWeights → ℕ → ℕ → (ℕ → ℕ → Vector) → ℕ → Vector → Type 1
+PosFacts W token pos R l x =
+    (S : ℕ → Vector) × (St : ℕ → Stages) × NearAdd 768 (W.wte token) (W.wpe pos) (S 0) × (S l ≡ x)
+      × ((k : ℕ) → k < l → BlockFacts gpt2_small (W.blocks k) (R k) pos (S k) (S (suc k)) (St k))
+
+-- Positions 0 to n − 1 done: a Faithful prefix whose rows the cache holds, and x is its stream
+-- after the last block at n − 1.
+abbrev pub Computed : Weights → (ℕ → ℕ) → ℕ → List Float → List Float → Type 1
+Computed w tokens n cache x =
+    (e : Trace) × Prefix gpt2_small (meaning w) tokens n e × RowsAre cache e n
+      × (0 < n → StreamFits 12 x × ((j : ℕ) → j < 768 → e.stream 12 (n - 1) j ≡ vec x j))
