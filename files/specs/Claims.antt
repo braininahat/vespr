@@ -1,4 +1,4 @@
--- The claims. What a program that reads some whole files and its whole standard input, and then writes to standard
+-- What a program that reads some whole files and its whole standard input, and then writes to standard
 -- output, claims of its system calls. Calls for memory and threads aren't among them.
 --
 -- `Safe` is for `main`'s `always io`, and `Exits` for its `ensures io`. The rest is what they are made of,
@@ -143,7 +143,8 @@ HasBadPath paths = (path : List ℕ) × Mem path paths × ¬ IsPath path
 
 -- Status 0: it read the files and standard input whole, then wrote `out`, and `Answers` allows that.
 -- Any other: a call failed, or the arguments were `Unusable` or named a bad path, or it first read the
--- files and standard input whole and `Refuses` holds of what it got.
+-- files and standard input whole and `Refuses` holds of what it got. `Unusable` is the program's own
+-- reason to give up whatever the files hold, such as too few arguments, so it should be false of good ones.
 mod _ {κ} (paths : List (List ℕ)) (Unusable : Type 0)
     (Answers : (contents : List (List ℕ)) (input out : List ℕ) → Type κ)
     (Refuses : (contents : List (List ℕ)) (input : List ℕ) → Type κ) where
