@@ -1,0 +1,240 @@
+-- The answers for merges.txt: lines, a line's two halves, and the merges in order.
+from RattleGenerated.Prelude use ThisTarget
+mod MergeGoals ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use inl, inr
+from Rattle.tables.crate.needs use
+    no_space-returns-then-s-eq32-goal, no_space-loop-i-preserved-goal,
+    line_length-loop-i-init-goal, line_length-loop-i-preserved-goal, line_length-returns-goal,
+    merge_line-loop-i-init-goal, merge_line-loop-i-preserved-goal, merge_line-returns-then-i-n-goal,
+    merge_line-returns-then-not-no_space-goal, merge_line-returns-else-token_bytes-goal,
+    merge_line-returns-else-token_bytes-2-goal, merge_line-returns-then-len-eq0-goal, merge_line-returns-goal
+from native.Bool use ltb, ltb-eq-true_iff, ltb-eq-false_iff
+from native.List use drop, get_elem?, length, length-drop, take
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, Option-elim, none, some
+from std.Path use ◌≡◌, refl, ap, sym, ◌∙◌, subst
+from vespr.Json use then
+from vespr.Files use halves, lines, merge_lines, merges_of, token_bytes
+from Rattle.tables.specs use FirstLine, LineGives, after, after_line, ml_step, no_space, pre, prepend
+from Rattle.tables.crate.proofs.Lists use after-cons, after-end, after-nil
+from Rattle.tables.crate.proofs.Lines use
+    al-end, al-next, and-false, hv-end, hv-init, hv-space, hv-step, line-end, line-feed, line-init, line-step,
+    ml-a, ml-b, ml-empty, ml-none, ml-pair, mo-empty, mo-header, mo-plain, ms-step, ns-hit, ns-step
+
+-- ---- no_space
+
+pub no_space-returns-then-s-eq32 {𝓁} : no_space-returns-then-s-eq32-goal {𝓁}
+no_space-returns-then-s-eq32 known =
+    let s = known.args.s.now in
+    let h : get_elem? s known.loop-i.i ≡ some 32 =
+      subst (λ z. get_elem? s known.loop-i.i ≡ some z) known.if-s-eq32.is known.element-s.is in
+    sym (known.loop-i.invariant.1 ∙ ns-hit s known.loop-i.i h)
+
+pub no_space-loop-i-preserved {𝓁} : no_space-loop-i-preserved-goal {𝓁}
+no_space-loop-i-preserved known =
+    let s = known.args.s.now in
+    let i = known.loop-i.i in
+    let inv = known.loop-i.invariant in
+    let t = known.loop-i-test.is in
+    let l = known.len.ensures.value in
+    let si = known.i.is in
+    (omega,
+      subst (λ k. no_space s ≡ no_space (drop k s)) (sym si)
+        (inv.1 ∙ ns-step s i known.element-s.value known.element-s.is known.if-s-eq32.is))
+
+-- ---- line_length
+
+pub line_length-loop-i-init {𝓁} : line_length-loop-i-init-goal {𝓁}
+line_length-loop-i-init known = (omega, line-init known.args.s.now)
+
+pub line_length-loop-i-preserved {𝓁} : line_length-loop-i-preserved-goal {𝓁}
+line_length-loop-i-preserved known =
+    let s = known.args.s.now in
+    let i = known.loop-i.i in
+    let inv = known.loop-i.invariant in
+    let t = known.if-i-len.is in
+    let l = known.len.ensures.value in
+    let si = known.i.is in
+    (omega,
+      subst (λ k. lines s ≡ prepend (take k s) (lines (drop k s))) (sym si)
+        (inv.1 ∙ line-step s i known.element-s.value known.element-s.is known.if-s-ne10.is))
+
+pub line_length-returns {𝓁} : line_length-returns-goal {𝓁}
+line_length-returns known =
+    let s = known.args.s.now in
+    let i = known.loop-i.i in
+    let inv = known.loop-i.invariant in
+    let l = known.len.ensures.value in
+    elim known.not-then-i-len.branch [
+    | inl way ↦ let a = way.if-i-len.is in let b = inv.0 in line-end s i b (omega) inv.1
+    | inr way ↦
+        line-feed s i (subst (λ z. get_elem? s i ≡ some z) way.if-s-ne10.is way.element-s.is) inv.1
+    ]
+
+-- ---- merge_line
+
+pub merge_line-loop-i-init {𝓁} : merge_line-loop-i-init-goal {𝓁}
+merge_line-loop-i-init known = (omega, known.len-n.ensures.value, hv-init known.args.line.now)
+
+pub merge_line-loop-i-preserved {𝓁} : merge_line-loop-i-preserved-goal {𝓁}
+merge_line-loop-i-preserved known =
+    let line = known.args.line.now in
+    let i = known.loop-i.i in
+    let inv = known.loop-i.invariant in
+    let t = known.if-i-n.is in
+    let n = inv.1 in
+    let b = inv.0 in
+    let si = known.i.is in
+    (omega, inv.1,
+      subst (λ k. halves line ≡ pre (take k line) (halves (drop k line))) (sym si)
+        (inv.2 ∙ hv-step line i known.element-line.value known.element-line.is known.if-line-ne32.is))
+
+pub merge_line-returns-then-i-n {𝓁} : merge_line-returns-then-i-n-goal {𝓁}
+merge_line-returns-then-i-n known =
+    let line = known.args.line.now in
+    let i = known.loop-i.i in
+    let inv = known.loop-i.invariant in
+    let e = known.if-i-n-2.is in
+    let n = inv.1 in
+    let z = known.if-n-eq0.is in
+    let p : 0 < length line = omega in
+    let hn : halves line ≡ none = inv.2 ∙ hv-end line i (omega) in
+    λ R. ml-none line R p hn
+
+pub merge_line-returns-then-not-no_space {𝓁} : merge_line-returns-then-not-no_space-goal {𝓁}
+merge_line-returns-then-not-no_space known =
+    let line = known.args.line.now in
+    let i = known.loop-i.i in
+    let inv = known.loop-i.invariant in
+    let n = inv.1 in
+    let b = inv.0 in
+    let ne = known.if-i-n-2.is in
+    let z = known.if-n-eq0.is in
+    let p : 0 < length line = omega in
+    let sp : get_elem? line i ≡ some 32 = elim known.not-then-i-n.branch [
+      | inl way ↦ let a = way.if-i-n.is in absurd omega
+      | inr way ↦ subst (λ v. get_elem? line i ≡ some v) way.if-line-ne32.is way.element-line.is
+      ] in
+    let ns : no_space (drop (i + 1) line) ≡ false =
+      ap no_space (sym known.index.ensures.value) ∙ sym known.no_space.ensures.value ∙ known.if-not-no_space.is in
+    let hn : halves line ≡ none = inv.2 ∙ hv-space line i sp ∙ rw (ns) refl in
+    λ R. ml-none line R p hn
+
+pub merge_line-returns-else-token_bytes {𝓁} : merge_line-returns-else-token_bytes-goal {𝓁}
+merge_line-returns-else-token_bytes known =
+    let line = known.args.line.now in
+    let i = known.loop-i.i in
+    let inv = known.loop-i.invariant in
+    let n = inv.1 in
+    let b = inv.0 in
+    let ne = known.if-i-n-2.is in
+    let z = known.if-n-eq0.is in
+    let p : 0 < length line = omega in
+    let sp : get_elem? line i ≡ some 32 = elim known.not-then-i-n.branch [
+      | inl way ↦ let a = way.if-i-n.is in absurd omega
+      | inr way ↦ subst (λ v. get_elem? line i ≡ some v) way.if-line-ne32.is way.element-line.is
+      ] in
+    let ns : no_space (drop (i + 1) line) ≡ true =
+      ap no_space (sym known.index.ensures.value) ∙ sym known.no_space.ensures.value ∙ known.if-not-no_space.is in
+    let hs : halves line ≡ some (take i line, drop (i + 1) line) = inv.2 ∙ hv-space line i sp ∙ rw (ns) refl in
+    let ta0 = known.token_bytes-a.ensures.value in
+    let xa : known.index-2.result.now ≡ take i line = known.index-2.ensures.value in
+    let ta : token_bytes (take i line) ≡ none = ap token_bytes (sym xa) ∙ sym ta0 ∙ known.in-None.is in
+    λ R. ml-a line (take i line) (drop (i + 1) line) R p hs ta
+
+pub merge_line-returns-else-token_bytes-2 {𝓁} : merge_line-returns-else-token_bytes-2-goal {𝓁}
+merge_line-returns-else-token_bytes-2 known =
+    let line = known.args.line.now in
+    let i = known.loop-i.i in
+    let inv = known.loop-i.invariant in
+    let n = inv.1 in
+    let b = inv.0 in
+    let ne = known.if-i-n-2.is in
+    let z = known.if-n-eq0.is in
+    let p : 0 < length line = omega in
+    let sp : get_elem? line i ≡ some 32 = elim known.not-then-i-n.branch [
+      | inl way ↦ let a = way.if-i-n.is in absurd omega
+      | inr way ↦ subst (λ v. get_elem? line i ≡ some v) way.if-line-ne32.is way.element-line.is
+      ] in
+    let ns : no_space (drop (i + 1) line) ≡ true =
+      ap no_space (sym known.index.ensures.value) ∙ sym known.no_space.ensures.value ∙ known.if-not-no_space.is in
+    let hs : halves line ≡ some (take i line, drop (i + 1) line) = inv.2 ∙ hv-space line i sp ∙ rw (ns) refl in
+    let ta0 = known.token_bytes-a.ensures.value in
+    let xa : known.index-2.result.now ≡ take i line = known.index-2.ensures.value in
+    let a = known.in-Some.field-0 in
+    let ta : token_bytes (take i line) ≡ some a = ap token_bytes (sym xa) ∙ sym ta0 ∙ known.in-Some.is in
+    let xb : known.index-3.result.now ≡ drop (i + 1) line = known.index-3.ensures.value in
+    let tb : token_bytes (drop (i + 1) line) ≡ none =
+      ap token_bytes (sym xb) ∙ sym known.token_bytes-b.ensures.value ∙ known.in-None-token_bytes.is in
+    λ R. ml-b line (take i line) (drop (i + 1) line) a R p hs ta tb
+
+pub merge_line-returns-then-len-eq0 {𝓁} : merge_line-returns-then-len-eq0-goal {𝓁}
+merge_line-returns-then-len-eq0 known =
+    let line = known.args.line.now in
+    let i = known.loop-i.i in
+    let inv = known.loop-i.invariant in
+    let n = inv.1 in
+    let b = inv.0 in
+    let ne = known.if-i-n-2.is in
+    let z = known.if-n-eq0.is in
+    let p : 0 < length line = omega in
+    let sp : get_elem? line i ≡ some 32 = elim known.not-then-i-n.branch [
+      | inl way ↦ let a = way.if-i-n.is in absurd omega
+      | inr way ↦ subst (λ v. get_elem? line i ≡ some v) way.if-line-ne32.is way.element-line.is
+      ] in
+    let ns : no_space (drop (i + 1) line) ≡ true =
+      ap no_space (sym known.index.ensures.value) ∙ sym known.no_space.ensures.value ∙ known.if-not-no_space.is in
+    let hs : halves line ≡ some (take i line, drop (i + 1) line) = inv.2 ∙ hv-space line i sp ∙ rw (ns) refl in
+    let ta0 = known.token_bytes-a.ensures.value in
+    let xa : known.index-2.result.now ≡ take i line = known.index-2.ensures.value in
+    let a = known.in-Some.field-0 in
+    let ta : token_bytes (take i line) ≡ some a = ap token_bytes (sym xa) ∙ sym ta0 ∙ known.in-Some.is in
+    let bb = known.in-Some-token_bytes.field-0 in
+    let xb : known.index-3.result.now ≡ drop (i + 1) line = known.index-3.ensures.value in
+    let tb : token_bytes (drop (i + 1) line) ≡ some bb =
+      ap token_bytes (sym xb) ∙ sym known.token_bytes-b.ensures.value ∙ known.in-Some-token_bytes.is in
+    let la = known.len.ensures.value in
+    let empty : (ltb 0 (length a) && ltb 0 (length bb)) ≡ false = elim known.after-if-len-eq0-2.branch [
+      | inl way ↦ let e : length a ≡ 0 = sym la ∙ way.if-len-eq0.is in rw (e) refl
+      | inr way ↦
+          let e : length bb ≡ 0 = sym way.len-else-len-eq0.ensures.value ∙ way.if-len-eq0-else-len-eq0.is in
+          rw (e) (and-false (ltb 0 (length a)))
+      ] in
+    λ R. ml-empty line (take i line) (drop (i + 1) line) a bb R p hs ta tb empty
+
+pub merge_line-returns {𝓁} : merge_line-returns-goal {𝓁}
+merge_line-returns known =
+    let line = known.args.line.now in
+    let i = known.loop-i.i in
+    let inv = known.loop-i.invariant in
+    let n = inv.1 in
+    let b = inv.0 in
+    let ne = known.if-i-n-2.is in
+    let z = known.if-n-eq0.is in
+    let p : 0 < length line = omega in
+    let sp : get_elem? line i ≡ some 32 = elim known.not-then-i-n.branch [
+      | inl way ↦ let a = way.if-i-n.is in absurd omega
+      | inr way ↦ subst (λ v. get_elem? line i ≡ some v) way.if-line-ne32.is way.element-line.is
+      ] in
+    let ns : no_space (drop (i + 1) line) ≡ true =
+      ap no_space (sym known.index.ensures.value) ∙ sym known.no_space.ensures.value ∙ known.if-not-no_space.is in
+    let hs : halves line ≡ some (take i line, drop (i + 1) line) = inv.2 ∙ hv-space line i sp ∙ rw (ns) refl in
+    let ta0 = known.token_bytes-a.ensures.value in
+    let xa : known.index-2.result.now ≡ take i line = known.index-2.ensures.value in
+    let a = known.in-Some.field-0 in
+    let ta : token_bytes (take i line) ≡ some a = ap token_bytes (sym xa) ∙ sym ta0 ∙ known.in-Some.is in
+    let bb = known.in-Some-token_bytes.field-0 in
+    let xb : known.index-3.result.now ≡ drop (i + 1) line = known.index-3.ensures.value in
+    let tb : token_bytes (drop (i + 1) line) ≡ some bb =
+      ap token_bytes (sym xb) ∙ sym known.token_bytes-b.ensures.value ∙ known.in-Some-token_bytes.is in
+    let la = known.len.ensures.value in
+    let lb = known.len-else-len-eq0.ensures.value in
+    let za = known.if-len-eq0.is in
+    let zb = known.if-len-eq0-else-len-eq0.is in
+    let pa : ltb 0 (length a) ≡ true = (ltb-eq-true_iff 0 (length a)).1 omega in
+    let pb : ltb 0 (length bb) ≡ true = (ltb-eq-true_iff 0 (length bb)).1 omega in
+    let full : (ltb 0 (length a) && ltb 0 (length bb)) ≡ true = rw (pa, pb) refl in
+    λ R. ml-pair line (take i line) (drop (i + 1) line) a bb R p hs ta tb full

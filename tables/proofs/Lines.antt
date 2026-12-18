@@ -1,14 +1,14 @@
 -- merges.txt: its lines, one at a time, and the pair that a line splits into.
 from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from native.Bool use eqb, ltb, eqb-eq-false_iff, eqb-eq-true_iff, ltb-eq-true_iff, ltb-eq-false_iff
-from native.List use drop, get_elem?, length, take, take-length
+from native.List use drop, drop-drop, get_elem?, length, take, take-length
 from std.Bool use Bool, cond, false, true, ◌&&◌
 from std.Path use ◌≡◌, refl, ap, sym, ◌∙◌, subst
 from std.List use List, [], ◌∷◌, ◌++◌, append_assoc, append-nil
 from std.Option use Option, Option-elim, none, some
 from vespr.Json use then
 from vespr.Files use lines, merge_lines, merges_of, halves, token_bytes
-from Rattle.tables.specs use FirstLine, after_line, len0, ml_step, no_space, pre, prepend
+from Rattle.tables.specs use FirstLine, after, after_line, len0, ml_step, no_space, pre, prepend
 from Rattle.tables.crate.proofs.Lists use drop_at, drop_end, take_at, get_elem?-lt
 
 pub ml_is : (l : List ℕ) (ls : List (List ℕ)) → merge_lines (l ∷ ls) ≡ ml_step l (merge_lines ls)
@@ -206,3 +206,27 @@ pub ml-pair : (l x y a b : List ℕ) (R : Option (List (List ℕ × List ℕ))) 
     → ml_step l R ≡ then R λ rest. some ((a, b) ∷ rest)
 unfolding Option-elim
 ml-pair l x y a b R h e ta tb n = rw (ml-open l R h, e, ta, tb, len0-is a, len0-is b, n) refl
+
+-- ---- merges.txt, a line at a time
+
+pub ms-step : (text rest : List ℕ) (pos k : ℕ) (out : List (List ℕ × List ℕ)) → rest ≡ drop pos text
+    → FirstLine rest k
+    → merges_of text ≡ after out (merge_lines (lines (drop pos text)))
+    → merges_of text ≡ after out (ml_step (take k rest) (merge_lines (after_line rest k)))
+ms-step text rest pos k out e f inv = inv ∙ rw (sym e) (ap (after out) (ml-first rest k f))
+
+pub al-end : (rest : List ℕ) (k : ℕ) → k ≡ length rest → merge_lines (after_line rest k) ≡ some []
+unfolding merge_lines
+al-end rest k e = let f : ltb k (length rest) ≡ false = (ltb-eq-false_iff k (length rest)).1 omega in rw (f) refl
+
+pub al-next : (text rest : List ℕ) (pos k : ℕ) → rest ≡ drop pos text → k < length rest
+    → after_line rest k ≡ lines (drop (pos + k + 1) text)
+al-next text rest pos k e h =
+    let f : ltb k (length rest) ≡ true = (ltb-eq-true_iff k (length rest)).1 h in
+    let d : drop (k + 1) (drop pos text) ≡ drop (pos + (k + 1)) text = drop-drop (k + 1) pos text in
+    let a : pos + (k + 1) ≡ pos + k + 1 = omega in
+    rw (f, e) (ap lines (d ∙ ap (λ j. drop j text) a))
+
+pub and-false : (x : Bool) → (x && false) ≡ false
+and-false true = refl
+and-false false = refl

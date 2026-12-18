@@ -186,13 +186,13 @@ fn merges(text: &[u32]) -> Option<Vec<(Vec<u8>, Vec<u8>)>>
     ensures { result ≡ merges_of text.now }
 {
     let n = text.len();
+    let first = line_length(text);
     let mut pos = 0;
     if n > 0 && text[0] == 35 {
-        let k = line_length(text);
-        if k == n {
+        if first == n {
             return Some(Vec::new());
         }
-        pos = k + 1;
+        pos = first + 1;
     }
     let mut out: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
     while pos <= n {

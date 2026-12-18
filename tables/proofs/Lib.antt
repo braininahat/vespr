@@ -7,6 +7,13 @@ pub mod Unique
 pub mod Lines
 pub mod Reads
 pub mod VocabGoals
+pub mod MergeGoals
+pub from Rattle.tables.crate.proofs.MergeGoals use
+    no_space-returns-then-s-eq32, no_space-loop-i-preserved,
+    line_length-loop-i-init, line_length-loop-i-preserved, line_length-returns,
+    merge_line-loop-i-init, merge_line-loop-i-preserved, merge_line-returns-then-i-n,
+    merge_line-returns-then-not-no_space, merge_line-returns-else-token_bytes,
+    merge_line-returns-else-token_bytes-2, merge_line-returns-then-len-eq0, merge_line-returns
 pub from Rattle.tables.crate.proofs.VocabGoals use
     char_byte-returns-else-candidate, char_byte-returns,
     token_bytes-loop-i-init, token_bytes-returns-in-None, token_bytes-loop-i-preserved, token_bytes-returns,
