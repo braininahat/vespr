@@ -1,0 +1,18 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+load("@rattle//tests:defs.bzl", "verdict_test")
+
+# `demo A B C` reads the files A, B and C whole, then standard input whole, and prints their four lengths.
+# Its `main` claims (a) and (b) of files/README.md, with the lengths as the answer.
+rattle_binary(
+    name = "demo",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//files",
+        "@rattle//library/std",
+    ],
+)
+
+verdict_test(
+    name = "verdict_test",
+    program = ":demo",
+)

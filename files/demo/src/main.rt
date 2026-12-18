@@ -1,0 +1,42 @@
+//! `demo A B C` reads the files A, B and C whole, then standard input whole, and writes their four lengths
+//! to standard output, in decimal.
+//!
+//! Only the contract of `main` has to be read, with `specs/` and the `files` crate's `specs/` that it names.
+
+#![never_panics]
+#![targets("x86_64-linux")]
+
+use std::env;
+
+ghost { from Rattle.files.specs use Exits, Safe };
+ghost { from Rattle.std.specs.System.Io use Own, all_calls };
+
+/// The arguments are too few.
+const USAGE: u8 = 2;
+
+/// A call failed, or a path was bad.
+const FAILED: u8 = 1;
+
+#[never_panics]
+fn main() -> u8
+    always io { Own (Safe (specs.paths_in this-call.inputs.arguments)) io.log }
+    ensures io {
+        Exits (specs.paths_in this-call.inputs.arguments) (specs.TooFew this-call.inputs.arguments)
+          specs.Answers specs.Refuses result (all_calls io.log)
+    }
+{
+    let mut arguments = env::args();
+    let Some(_program) = arguments.next_bytes() else { return USAGE };
+    let Some(first) = arguments.next_bytes() else { return USAGE };
+    let Some(second) = arguments.next_bytes() else { return USAGE };
+    let Some(third) = arguments.next_bytes() else { return USAGE };
+    let Some(a) = files::read_file(first) else { return FAILED };
+    let Some(b) = files::read_file(second) else { return FAILED };
+    let Some(c) = files::read_file(third) else { return FAILED };
+    let Some(input) = files::read_input() else { return FAILED };
+    let out = format!("{} {} {} {}\n", a.len(), b.len(), c.len(), input.len()).into_bytes();
+    if !files::write_all(1, &out) {
+        return FAILED;
+    }
+    0
+}

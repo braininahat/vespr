@@ -1,0 +1,324 @@
+-- `main`: each call keeps the calls safe, and each return is one way to exit.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Main ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ
+use Rattle.demo.crate.needs
+from Rattle.demo.specs use lengths, paths_in
+from Rattle.files.specs.Claims use
+    Failed, HasBadPath, IsPath, ReadRest, ReadsFiles, Safe, Served, Visited, nothing_yet
+from Rattle.files.specs.Lemmas use reading_input_safely, visiting_safely, writing_safely
+from Rattle.std.specs.Lemmas.Claims use only_own
+from Rattle.std.specs.System.Io use Exchange
+from RattleGenerated.Prelude use None, Option
+from RattleStatements.Proofs.OwnCalls use own_steps
+from std.List use
+    List, Mem, [], append-nil, append_assoc, mem-append_right, mem-cons_of_mem, mem-cons_self, ◌++◌,
+    ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Lemmas
+
+visited_safely : {paths : List (List ℕ)} {path : List ℕ} {old now : List Exchange}
+    {result : Option (List ℕ)}
+    → Mem path paths
+    → Safe paths old
+    → Visited path old now result
+    → Safe paths now
+visited_safely {paths} named safe (calls, is, visit, _) = visiting_safely paths named safe (calls, is, visit)
+
+read_safely : {paths : List (List ℕ)} {old now : List Exchange} {result : Option (List ℕ)}
+    → Safe paths old
+    → ReadRest 0 old now result
+    → Safe paths now
+read_safely {paths} safe (calls, is, each, _) = reading_input_safely paths safe (calls, is, each)
+
+failed_in : {old calls now : List Exchange} → old ++ calls ≡ now → Failed calls → Failed now
+failed_in {old} is (call, was, code, gave) = (call, subst (Mem call) is (mem-append_right old was), code, gave)
+
+-- A visit that gave nothing.
+visit_failed : {paths : List (List ℕ)} {path : List ℕ} {old now : List Exchange}
+    → Mem path paths
+    → Visited path old now None
+    → Failed now ⊎ HasBadPath paths
+visit_failed named (_, is, _, inl failed) = inl (failed_in is failed)
+visit_failed {path = path} named (_, _, _, inr (_, bad)) = inr (path, named, bad)
+
+chain : {c1 c2 c3 c4 c5 a b c i w : List Exchange}
+    → [] ++ c1 ≡ a
+    → a ++ c2 ≡ b
+    → b ++ c3 ≡ c
+    → c ++ c4 ≡ i
+    → i ++ c5 ≡ w
+    → ((c1 ++ (c2 ++ c3)) ++ c4) ++ c5 ≡ w
+chain {c1} {c2} {c3} {c4} {c5} ia ib ic ii iw =
+    ap (λ x. (x ++ c4) ++ c5)
+      (sym (append_assoc c1 c2 c3) ∙ ap (λ x. (x ++ c2) ++ c3) ia ∙ ap (◌++ c3) ib ∙ ic)
+    ∙ ap (◌++ c5) ii ∙ iw
+
+named : {arguments rest1 rest2 rest3 rest4 : List (List ℕ)} {program first second third : List ℕ}
+    → arguments ≡ program ∷ rest1
+    → rest1 ≡ first ∷ rest2
+    → rest2 ≡ second ∷ rest3
+    → rest3 ≡ third ∷ rest4
+    → paths_in arguments ≡ [ first, second, third ]
+named {program = program} {first} {second} is1 is2 is3 is4 =
+    ap paths_in
+      (is1 ∙ (λ i. program ∷ is2 i) ∙ (λ i. program ∷ first ∷ is3 i)
+        ∙ λ i. program ∷ first ∷ second ∷ is4 i)
+
+-- A failure, as a reason for a status other than 0.
+one_of : {A U R : Type 0} {paths given : List (List ℕ)}
+    → paths ≡ given
+    → A ⊎ HasBadPath given
+    → A ⊎ U ⊎ HasBadPath paths ⊎ R
+one_of _ (inl it) = inl it
+one_of is (inr bad) = inr (inr (inl (subst HasBadPath (sym is) bad)))
+
+-- ---- The goals
+
+pub main-read_file-a-always {𝓁} : needs.main-read_file-a-always-goal {𝓁}
+main-read_file-a-always known =
+    let are_named =
+      named
+        (sym known.args-arguments.ensures.value
+          ∙ rw known.in-Some.is at known.next_bytes-_program.ensures.value)
+        (rw known.in-Some-next_bytes.is at known.next_bytes-first.ensures.value)
+        (rw known.in-Some-next_bytes-2.is at known.next_bytes-second.ensures.value)
+        (rw known.in-Some-next_bytes-3.is at known.next_bytes-third.ensures.value) in
+    let first = known.in-Some-next_bytes.field-0.now in
+    let second = known.in-Some-next_bytes-2.field-0.now in
+    let third = known.in-Some-next_bytes-3.field-0.now in
+    let paths = [ first, second, third ] in
+    let m1 : Mem first paths = mem-cons_self in
+    let m2 : Mem second paths = mem-cons_of_mem first mem-cons_self in
+    let m3 : Mem third paths = mem-cons_of_mem first (mem-cons_of_mem second mem-cons_self) in
+    own_steps λ _ visit. rw are_named (visiting_safely paths m1 nothing_yet visit)
+
+pub main-returns-else-read_file {𝓁} : needs.main-returns-else-read_file-goal {𝓁}
+main-returns-else-read_file known _ ends =
+    let are_named =
+      named
+        (sym known.args-arguments.ensures.value
+          ∙ rw known.in-Some.is at known.next_bytes-_program.ensures.value)
+        (rw known.in-Some-next_bytes.is at known.next_bytes-first.ensures.value)
+        (rw known.in-Some-next_bytes-2.is at known.next_bytes-second.ensures.value)
+        (rw known.in-Some-next_bytes-3.is at known.next_bytes-third.ensures.value) in
+    let first = known.in-Some-next_bytes.field-0.now in
+    let second = known.in-Some-next_bytes-2.field-0.now in
+    let third = known.in-Some-next_bytes-3.field-0.now in
+    let paths = [ first, second, third ] in
+    let m1 : Mem first paths = mem-cons_self in
+    let m2 : Mem second paths = mem-cons_of_mem first mem-cons_self in
+    let m3 : Mem third paths = mem-cons_of_mem first (mem-cons_of_mem second mem-cons_self) in
+    rw (only_own ends) (record { plain = tt; io = inr (omega, one_of are_named (visit_failed {old = []} {now = known.read_file-a.io} m1 (rw known.in-None-read_file.is at known.read_file-a.ensures.io))) })
+
+pub main-read_file-b-always {𝓁} : needs.main-read_file-b-always-goal {𝓁}
+main-read_file-b-always known =
+    let are_named =
+      named
+        (sym known.args-arguments.ensures.value
+          ∙ rw known.in-Some.is at known.next_bytes-_program.ensures.value)
+        (rw known.in-Some-next_bytes.is at known.next_bytes-first.ensures.value)
+        (rw known.in-Some-next_bytes-2.is at known.next_bytes-second.ensures.value)
+        (rw known.in-Some-next_bytes-3.is at known.next_bytes-third.ensures.value) in
+    let first = known.in-Some-next_bytes.field-0.now in
+    let second = known.in-Some-next_bytes-2.field-0.now in
+    let third = known.in-Some-next_bytes-3.field-0.now in
+    let paths = [ first, second, third ] in
+    let m1 : Mem first paths = mem-cons_self in
+    let m2 : Mem second paths = mem-cons_of_mem first mem-cons_self in
+    let m3 : Mem third paths = mem-cons_of_mem first (mem-cons_of_mem second mem-cons_self) in
+    let start : Safe paths [] = nothing_yet in
+    let safe_a = visited_safely m1 start known.read_file-a.ensures.io in
+    own_steps λ _ visit. rw are_named (visiting_safely paths m2 safe_a visit)
+
+pub main-returns-else-read_file-2 {𝓁} : needs.main-returns-else-read_file-2-goal {𝓁}
+main-returns-else-read_file-2 known _ ends =
+    let are_named =
+      named
+        (sym known.args-arguments.ensures.value
+          ∙ rw known.in-Some.is at known.next_bytes-_program.ensures.value)
+        (rw known.in-Some-next_bytes.is at known.next_bytes-first.ensures.value)
+        (rw known.in-Some-next_bytes-2.is at known.next_bytes-second.ensures.value)
+        (rw known.in-Some-next_bytes-3.is at known.next_bytes-third.ensures.value) in
+    let first = known.in-Some-next_bytes.field-0.now in
+    let second = known.in-Some-next_bytes-2.field-0.now in
+    let third = known.in-Some-next_bytes-3.field-0.now in
+    let paths = [ first, second, third ] in
+    let m1 : Mem first paths = mem-cons_self in
+    let m2 : Mem second paths = mem-cons_of_mem first mem-cons_self in
+    let m3 : Mem third paths = mem-cons_of_mem first (mem-cons_of_mem second mem-cons_self) in
+    rw (only_own ends) (record { plain = tt; io = inr (omega, one_of are_named (visit_failed {old = known.read_file-a.io} {now = known.read_file-b.io} m2 (rw known.in-None-read_file-2.is at known.read_file-b.ensures.io))) })
+
+pub main-read_file-c-always {𝓁} : needs.main-read_file-c-always-goal {𝓁}
+main-read_file-c-always known =
+    let are_named =
+      named
+        (sym known.args-arguments.ensures.value
+          ∙ rw known.in-Some.is at known.next_bytes-_program.ensures.value)
+        (rw known.in-Some-next_bytes.is at known.next_bytes-first.ensures.value)
+        (rw known.in-Some-next_bytes-2.is at known.next_bytes-second.ensures.value)
+        (rw known.in-Some-next_bytes-3.is at known.next_bytes-third.ensures.value) in
+    let first = known.in-Some-next_bytes.field-0.now in
+    let second = known.in-Some-next_bytes-2.field-0.now in
+    let third = known.in-Some-next_bytes-3.field-0.now in
+    let paths = [ first, second, third ] in
+    let m1 : Mem first paths = mem-cons_self in
+    let m2 : Mem second paths = mem-cons_of_mem first mem-cons_self in
+    let m3 : Mem third paths = mem-cons_of_mem first (mem-cons_of_mem second mem-cons_self) in
+    let start : Safe paths [] = nothing_yet in
+    let safe_a = visited_safely m1 start known.read_file-a.ensures.io in
+    let safe_b = visited_safely m2 safe_a known.read_file-b.ensures.io in
+    own_steps λ _ visit. rw are_named (visiting_safely paths m3 safe_b visit)
+
+pub main-returns-else-read_file-3 {𝓁} : needs.main-returns-else-read_file-3-goal {𝓁}
+main-returns-else-read_file-3 known _ ends =
+    let are_named =
+      named
+        (sym known.args-arguments.ensures.value
+          ∙ rw known.in-Some.is at known.next_bytes-_program.ensures.value)
+        (rw known.in-Some-next_bytes.is at known.next_bytes-first.ensures.value)
+        (rw known.in-Some-next_bytes-2.is at known.next_bytes-second.ensures.value)
+        (rw known.in-Some-next_bytes-3.is at known.next_bytes-third.ensures.value) in
+    let first = known.in-Some-next_bytes.field-0.now in
+    let second = known.in-Some-next_bytes-2.field-0.now in
+    let third = known.in-Some-next_bytes-3.field-0.now in
+    let paths = [ first, second, third ] in
+    let m1 : Mem first paths = mem-cons_self in
+    let m2 : Mem second paths = mem-cons_of_mem first mem-cons_self in
+    let m3 : Mem third paths = mem-cons_of_mem first (mem-cons_of_mem second mem-cons_self) in
+    rw (only_own ends) (record { plain = tt; io = inr (omega, one_of are_named (visit_failed {old = known.read_file-b.io} {now = known.read_file-c.io} m3 (rw known.in-None-read_file-3.is at known.read_file-c.ensures.io))) })
+
+pub main-read_input-input-always {𝓁} : needs.main-read_input-input-always-goal {𝓁}
+main-read_input-input-always known =
+    let are_named =
+      named
+        (sym known.args-arguments.ensures.value
+          ∙ rw known.in-Some.is at known.next_bytes-_program.ensures.value)
+        (rw known.in-Some-next_bytes.is at known.next_bytes-first.ensures.value)
+        (rw known.in-Some-next_bytes-2.is at known.next_bytes-second.ensures.value)
+        (rw known.in-Some-next_bytes-3.is at known.next_bytes-third.ensures.value) in
+    let first = known.in-Some-next_bytes.field-0.now in
+    let second = known.in-Some-next_bytes-2.field-0.now in
+    let third = known.in-Some-next_bytes-3.field-0.now in
+    let paths = [ first, second, third ] in
+    let m1 : Mem first paths = mem-cons_self in
+    let m2 : Mem second paths = mem-cons_of_mem first mem-cons_self in
+    let m3 : Mem third paths = mem-cons_of_mem first (mem-cons_of_mem second mem-cons_self) in
+    let start : Safe paths [] = nothing_yet in
+    let safe_a = visited_safely m1 start known.read_file-a.ensures.io in
+    let safe_b = visited_safely m2 safe_a known.read_file-b.ensures.io in
+    let safe_c = visited_safely m3 safe_b known.read_file-c.ensures.io in
+    own_steps λ _ reading. rw are_named (reading_input_safely paths safe_c reading)
+
+pub main-returns-else-read_input {𝓁} : needs.main-returns-else-read_input-goal {𝓁}
+main-returns-else-read_input known _ ends =
+    let are_named =
+      named
+        (sym known.args-arguments.ensures.value
+          ∙ rw known.in-Some.is at known.next_bytes-_program.ensures.value)
+        (rw known.in-Some-next_bytes.is at known.next_bytes-first.ensures.value)
+        (rw known.in-Some-next_bytes-2.is at known.next_bytes-second.ensures.value)
+        (rw known.in-Some-next_bytes-3.is at known.next_bytes-third.ensures.value) in
+    let first = known.in-Some-next_bytes.field-0.now in
+    let second = known.in-Some-next_bytes-2.field-0.now in
+    let third = known.in-Some-next_bytes-3.field-0.now in
+    let paths = [ first, second, third ] in
+    let m1 : Mem first paths = mem-cons_self in
+    let m2 : Mem second paths = mem-cons_of_mem first mem-cons_self in
+    let m3 : Mem third paths = mem-cons_of_mem first (mem-cons_of_mem second mem-cons_self) in
+    rw (only_own ends) (record { plain = tt; io = 
+          let (_, is, _, failed) = rw known.in-None-read_input.is at known.read_input-input.ensures.io in
+          inr (omega, inl (failed_in is failed)) })
+
+pub main-write_all-always {𝓁} : needs.main-write_all-always-goal {𝓁}
+main-write_all-always known =
+    let are_named =
+      named
+        (sym known.args-arguments.ensures.value
+          ∙ rw known.in-Some.is at known.next_bytes-_program.ensures.value)
+        (rw known.in-Some-next_bytes.is at known.next_bytes-first.ensures.value)
+        (rw known.in-Some-next_bytes-2.is at known.next_bytes-second.ensures.value)
+        (rw known.in-Some-next_bytes-3.is at known.next_bytes-third.ensures.value) in
+    let first = known.in-Some-next_bytes.field-0.now in
+    let second = known.in-Some-next_bytes-2.field-0.now in
+    let third = known.in-Some-next_bytes-3.field-0.now in
+    let paths = [ first, second, third ] in
+    let m1 : Mem first paths = mem-cons_self in
+    let m2 : Mem second paths = mem-cons_of_mem first mem-cons_self in
+    let m3 : Mem third paths = mem-cons_of_mem first (mem-cons_of_mem second mem-cons_self) in
+    let start : Safe paths [] = nothing_yet in
+    let safe_a = visited_safely m1 start known.read_file-a.ensures.io in
+    let safe_b = visited_safely m2 safe_a known.read_file-b.ensures.io in
+    let safe_c = visited_safely m3 safe_b known.read_file-c.ensures.io in
+    let safe_i = read_safely safe_c known.read_input-input.ensures.io in
+    own_steps λ _ writing. rw are_named (writing_safely paths (inl refl) safe_i writing)
+
+pub main-returns-then-not-write_all {𝓁} : needs.main-returns-then-not-write_all-goal {𝓁}
+main-returns-then-not-write_all known _ ends =
+    let are_named =
+      named
+        (sym known.args-arguments.ensures.value
+          ∙ rw known.in-Some.is at known.next_bytes-_program.ensures.value)
+        (rw known.in-Some-next_bytes.is at known.next_bytes-first.ensures.value)
+        (rw known.in-Some-next_bytes-2.is at known.next_bytes-second.ensures.value)
+        (rw known.in-Some-next_bytes-3.is at known.next_bytes-third.ensures.value) in
+    let first = known.in-Some-next_bytes.field-0.now in
+    let second = known.in-Some-next_bytes-2.field-0.now in
+    let third = known.in-Some-next_bytes-3.field-0.now in
+    let paths = [ first, second, third ] in
+    let m1 : Mem first paths = mem-cons_self in
+    let m2 : Mem second paths = mem-cons_of_mem first mem-cons_self in
+    let m3 : Mem third paths = mem-cons_of_mem first (mem-cons_of_mem second mem-cons_self) in
+    rw (only_own ends) (record { plain = tt; io = 
+          let (_, is, _, failed) = rw known.if-not-write_all.is at known.write_all.ensures.io in
+          inr (omega, inl (failed_in is failed)) })
+
+pub main-returns {𝓁} : needs.main-returns-goal {𝓁}
+main-returns known _ ends =
+    let are_named =
+      named
+        (sym known.args-arguments.ensures.value
+          ∙ rw known.in-Some.is at known.next_bytes-_program.ensures.value)
+        (rw known.in-Some-next_bytes.is at known.next_bytes-first.ensures.value)
+        (rw known.in-Some-next_bytes-2.is at known.next_bytes-second.ensures.value)
+        (rw known.in-Some-next_bytes-3.is at known.next_bytes-third.ensures.value) in
+    let first = known.in-Some-next_bytes.field-0.now in
+    let second = known.in-Some-next_bytes-2.field-0.now in
+    let third = known.in-Some-next_bytes-3.field-0.now in
+    let paths = [ first, second, third ] in
+    let m1 : Mem first paths = mem-cons_self in
+    let m2 : Mem second paths = mem-cons_of_mem first mem-cons_self in
+    let m3 : Mem third paths = mem-cons_of_mem first (mem-cons_of_mem second mem-cons_self) in
+    let (c1, is1, _, r1) = rw known.in-Some-read_file.is at known.read_file-a.ensures.io in
+    let (c2, is2, _, r2) = rw known.in-Some-read_file-2.is at known.read_file-b.ensures.io in
+    let (c3, is3, _, r3) = rw known.in-Some-read_file-3.is at known.read_file-c.ensures.io in
+    let (c4, is4, _, r4) = rw known.in-Some-read_input.is at known.read_input-input.ensures.io in
+    let (c5, is5, _, r5) = rw known.if-not-write_all.is at known.write_all.ensures.io in
+    let a = known.in-Some-read_file.field-0 in
+    let b = known.in-Some-read_file-2.field-0 in
+    let c = known.in-Some-read_file-3.field-0 in
+    let input = known.in-Some-read_input.field-0 in
+    let out = known.deref.result.now in
+    let files : ReadsFiles paths (c1 ++ (c2 ++ c3)) [ a, b, c ] =
+      (c1, c2 ++ c3, refl, r1, (c2, c3, refl, r2, (c3, [], append-nil c3, r3, refl))) in
+    let served : Served paths known.write_all.io [ a, b, c ] input out = record {
+      reading = (c1 ++ (c2 ++ c3)) ++ c4;
+      writing = c5;
+      shape = chain is1 is2 is3 is4 is5;
+      read = record {
+        files = c1 ++ (c2 ++ c3);
+        stdin = c4;
+        shape = refl;
+        read_files = files;
+        read_input = r4;
+      };
+      wrote = r5;
+    } in
+    let answers : out ≡ lengths [ a, b, c ] input = grind in
+    rw (only_own ends) (record {
+      plain = tt;
+      io = inl (refl, [ a, b, c ], input, out, rw are_named served, answers);
+    })

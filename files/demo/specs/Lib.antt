@@ -1,0 +1,31 @@
+-- What `demo A B C` answers: the lengths of the three files and of standard input, in decimal, each after
+-- a space but the first, and then a newline.
+
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.core.specs.Numbers.Decimal use of_natural
+from native.List use length
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+from text.TextBytes use bytes
+
+-- The files it reads: its first three arguments after its own name.
+abbrev pub paths_in : (arguments : List (List ℕ)) → List (List ℕ)
+paths_in (_ ∷ first ∷ second ∷ third ∷ _) = [ first, second, third ]
+paths_in _ = []
+
+-- It has fewer than three.
+abbrev pub TooFew : (arguments : List (List ℕ)) → Type 0
+TooFew arguments = length arguments < 4
+
+abbrev pub lengths : (contents : List (List ℕ)) (input : List ℕ) → List ℕ
+lengths [ first, second, third ] input =
+    of_natural (length first) ++ bytes " " ++ of_natural (length second) ++ bytes " "
+    ++ of_natural (length third) ++ bytes " " ++ of_natural (length input) ++ bytes "\n"
+lengths _ _ = []
+
+abbrev pub Answers : (contents : List (List ℕ)) (input out : List ℕ) → Type 0
+Answers contents input out = out ≡ lengths contents input
+
+-- It never refuses what it read.
+abbrev pub Refuses : (contents : List (List ℕ)) (input : List ℕ) → Type 0
+Refuses _ _ = ⊥
