@@ -5,7 +5,7 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.json.crate.proofs.Collections use members_after, values_after
 from native.List use drop, length
 use Rattle.json.crate.given as given
-from Rattle.json.crate.given use same-given, field-given, as_nat_below-given, array-given, object-given, chars-given, copy-given, digits-given, lit-given, skip_ws-given
+from Rattle.json.crate.given use utf8-given, same-given, field-given, as_nat_below-given, array-given, object-given, chars-given, copy-given, digits-given, lit-given, skip_ws-given
 from native.List use take
 from vespr.Tokenizer use run
 from Rattle.json.crate.proofs.Strings use chars_after
@@ -13,6 +13,9 @@ from Rattle.json.crate.proofs.Sizes use size
 from std.Path use ◌≡◌
 use vespr.Json as spec
 use Rattle.json.specs as specs
+use vespr.Tokenizer as tokenizer
+from std.Bool use So
+from std.List use List, ◌++◌
 
 abbrev pub Json-impl-Drop-drop-size {𝓁} : given.Json-impl-Drop-drop-size-type {𝓁}
 Json-impl-Drop-drop-size = size
@@ -104,4 +107,15 @@ as_nat_below = record {
       × (specs.below now.bound (spec.as_nat now.j.now)
           ≡ specs.below now.bound (spec.digits_value now.acc (drop now.i now.t.now)));
   loop-i-measure = λ now. now.n - now.i;
+}
+
+-- The bytes so far are the text out; if the rest is no text, the whole is none.
+abbrev pub utf8 {𝓁} : utf8-given {𝓁, _}
+utf8 = record {
+  loop-p = λ now. (now.p ≤ now.n) × (now.n ≡ length now.bytes.now)
+      × (tokenizer.utf8 now.out ++ drop now.p now.bytes.now ≡ now.bytes.now)
+      × So (tokenizer.all_scalar now.out)
+      × (((t : List ℕ) → tokenizer.IsText (drop now.p now.bytes.now) t → ⊥)
+          → (t : List ℕ) → tokenizer.IsText now.bytes.now t → ⊥);
+  loop-p-measure = λ now. now.n - now.p;
 }

@@ -10,6 +10,7 @@ pub mod Numbers
 pub mod Collections
 pub mod Values
 pub mod Fields
+pub mod Utf8
 pub mod Drops
 pub mod Skips
 pub mod Words

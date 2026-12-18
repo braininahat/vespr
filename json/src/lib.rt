@@ -500,3 +500,107 @@ pub fn as_nat_below(j: &Json, bound: u64) -> Option<u64>
     }
     Some(acc as u64)
 }
+
+/// A byte that continues a character: 128 to 191.
+#[total]
+pub fn cont(b: u32) -> bool
+    ensures { result ≡ specs.cont b }
+{
+    128 <= b && b <= 191
+}
+
+/// Whether b1 may follow the first byte b0 of a character of three or four bytes.
+#[total]
+pub fn second(b0: u32, b1: u32) -> bool
+    ensures { result ≡ specs.second b0 b1 }
+{
+    let lo: u32 = if b0 == 224 { 160 } else if b0 == 240 { 144 } else { 128 };
+    let hi: u32 = if b0 == 237 { 159 } else if b0 == 244 { 143 } else { 191 };
+    lo <= b1 && b1 <= hi
+}
+
+/// Whether b1 b2 may follow b0 in a character of three bytes.
+#[total]
+pub fn three_ok(b0: u32, b1: u32, b2: u32) -> bool
+    ensures { result ≡ (specs.second b0 b1 && specs.cont b2) }
+{
+    if second(b0, b1) { cont(b2) } else { false }
+}
+
+/// Whether b1 b2 b3 may follow b0 in a character of four bytes.
+#[total]
+pub fn four_ok(b0: u32, b1: u32, b2: u32, b3: u32) -> bool
+    ensures { result ≡ (specs.second b0 b1 && specs.cont b2 && specs.cont b3) }
+{
+    if second(b0, b1) {
+        if cont(b2) { cont(b3) } else { false }
+    } else {
+        false
+    }
+}
+
+/// One character's UTF-8 bytes at p: the character and where its bytes end.
+#[total]
+pub fn decode_at(bytes: &[u8], p: usize) -> Option<(u32, usize)>
+    requires { p < length bytes.now }
+    ensures { specs.Decodes bytes.now p result }
+{
+    let n = bytes.len();
+    let b0 = bytes[p] as u32;
+    if b0 < 128 {
+        return Some((b0, p + 1));
+    }
+    if b0 < 194 {
+        return None;
+    }
+    if b0 > 244 {
+        return None;
+    }
+    if b0 < 224 {
+        if n - p < 2 {
+            return None;
+        }
+        let b1 = bytes[p + 1] as u32;
+        if !cont(b1) {
+            return None;
+        }
+        return Some(((b0 - 192) * 64 + (b1 - 128), p + 2));
+    }
+    if b0 < 240 {
+        if n - p < 3 {
+            return None;
+        }
+        let b1 = bytes[p + 1] as u32;
+        let b2 = bytes[p + 2] as u32;
+        if !three_ok(b0, b1, b2) {
+            return None;
+        }
+        return Some(((b0 - 224) * 4096 + (b1 - 128) * 64 + (b2 - 128), p + 3));
+    }
+    if n - p < 4 {
+        return None;
+    }
+    let b1 = bytes[p + 1] as u32;
+    let b2 = bytes[p + 2] as u32;
+    let b3 = bytes[p + 3] as u32;
+    if !four_ok(b0, b1, b2, b3) {
+        return None;
+    }
+    Some(((b0 - 240) * 262144 + (b1 - 128) * 4096 + (b2 - 128) * 64 + (b3 - 128), p + 4))
+}
+
+/// Decodes UTF-8 bytes to code points: none if the bytes are not the UTF-8 text of any.
+#[total]
+pub fn utf8(bytes: &[u8]) -> Option<Vec<u32>>
+    ensures { specs.Decoded bytes.now result }
+{
+    let n = bytes.len();
+    let mut out: Vec<u32> = Vec::new();
+    let mut p = 0;
+    while p < n {
+        let Some((c, q)) = decode_at(bytes, p) else { return None };
+        out.push(c);
+        p = q;
+    }
+    Some(out)
+}
