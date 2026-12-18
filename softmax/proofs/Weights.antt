@@ -15,6 +15,7 @@ from RattleFloats.Proofs.RoundRat use HasVal-round_rat
 from RattleFloats.Proofs.Real use rat_reflects
 from RattleFloats.Value use HasVal, fl
 from RattleIeee.Float use inf, is_nan
+from RattleSep.Proofs.Ieee.Class use NotNan
 from RattleIeee.Arithmetic use sub
 from Rattle.core.specs.Numbers.Elementary use Near32
 use Rattle.core.specs.Numbers.Elementary as Elem
@@ -39,6 +40,11 @@ pub finite_not_nan : (a : Float) → IsFinite a → is_nan a ≡ false
 finite_not_nan (fin _ _ _) h = refl
 finite_not_nan (inf _) h = absurd h
 finite_not_nan (nan _ _ _) h = absurd h
+
+pub not_nan : (a : Float) → IsFinite a → NotNan a
+not_nan (fin _ _ _) h = tt
+not_nan (inf _) h = absurd h
+not_nan (nan _ _ _) h = absurd h
 
 -- The f32 exp of a finite float rounds a number near its real exp.
 pub exp_rounds : (t r : Float) → IsFinite t → Near32 (Elem.exp t) r
@@ -165,26 +171,33 @@ mod _ where
             linear (exp_mono _ _ tlow & e200) (reify atom) in
           close_B E X R Λ pE E0 (exp_nonneg T) X0 pΛ errR)
 
-  -- What the second loop computes for score j: the difference is finite, and its exp is near
-  -- the weight.
-  pub weight_near : (ss : List Float) (top v e : Float) (j : ℕ)
+  -- The difference s j − top rounds once, to a finite float.
+  pub diff_close : (ss : List Float) (top v : Float) (j : ℕ)
       → SoftmaxFits ss → TopUpto ss (length ss) top → j <ℕ length ss → get_or ss j zero ≡ v
-      → Near32 (Elem.exp (sub binary32 v top)) e
-      → IsFinite (sub binary32 v top) × ExpNear ss top j e
-  weight_near ss top v e j fits topf lt eq near =
+      → IsFinite v × IsFinite (sub binary32 v top)
+        × (real (sub binary32 v top) - (real v - real top) ≤± unit * ((real top - real v) + tiny / 8))
+  diff_close ss top v j fits topf lt eq =
       let (fs, npos, nsmall, bound) = fits in
       let (ftop, (m, mlt, meq), below) = topf in
       let fv : IsFinite v = subst IsFinite eq (fs j lt) in
-      let xv = of_≡ (ap real eq) in
-      let mv = of_≡ (ap real meq) in
-      let bj = ≤±-abs (vec ss j) in
-      let bm = ≤±-abs (vec ss m) in
       let facts =
-        xv & mv & bj.0 & bj.1 & bm.0 & bm.1 & bound j lt & bound m mlt & below j lt in
-      let t : Float = sub binary32 v top in
+        of_≡ (ap real eq) & of_≡ (ap real meq) & (≤±-abs (vec ss j)).0 & (≤±-abs (vec ss j)).1
+          & (≤±-abs (vec ss m)).0 & (≤±-abs (vec ss m)).1 & bound j lt & bound m mlt & below j lt in
       let (ft, errT) = rounding_error (sub_rounds binary32 v top fv ftop) (real top - real v)
         ((linear facts (reify atom), linear facts (reify atom)), linear facts (reify atom)) in
-      let le1 : real t ≤ 𝟙 = linear (facts & errT.0 & errT.1) (reify atom) in
+      (fv, ft, (linear errT.0 (reify atom), linear errT.1 (reify atom)))
+
+  -- What the second loop computes for score j: its exp is near the weight.
+  pub weight_near : (ss : List Float) (top v e : Float) (j : ℕ)
+      → SoftmaxFits ss → TopUpto ss (length ss) top → j <ℕ length ss → get_or ss j zero ≡ v
+      → Near32 (Elem.exp (sub binary32 v top)) e
+      → ExpNear ss top j e
+  weight_near ss top v e j fits topf lt eq near =
+      let (ftop, (m, mlt, meq), below) = topf in
+      let (fv, ft, errT) = diff_close ss top v j fits topf lt eq in
+      let t : Float = sub binary32 v top in
+      let facts = of_≡ (ap real eq) & below j lt & errT.0 & errT.1 in
+      let le1 : real t ≤ 𝟙 = linear facts (reify atom) in
       let e1 = exp_upper {R = ℝ} 𝟙 (linear tt (reify atom), linear tt (reify atom)) in
       let ysmall : exp (real t) ≤ whole 4 = linear (exp_mono _ _ le1 & e1) (reify atom) in
       let (fe, errE) = near_value (exp (real t)) e (exp_nonneg _) ysmall (exp_rounds t e ft near) in
@@ -192,8 +205,19 @@ mod _ where
       let pS : 𝟘 ≤ size ss = sum_nonneg' (λ k. abs (vec ss k)) (λ i. abs_nonneg (vec ss i)) (length ss) in
       let close =
         weight_real (real v) (real top) (real t) (size ss) (real e)
-          (linear facts (reify atom)) (linear (facts & DS) (reify atom)) pS
-          (linear (facts & errT.0 & errT.1) (reify atom), linear (facts & errT.0 & errT.1) (reify atom)) errE in
-      (ft, (fe,
+          (linear facts (reify atom)) (linear (facts & DS) (reify atom)) pS errT errE in
+      (fe,
         subst (λ w. real e - exp (real w - real top) ≤± spread ss * exp (real w - real top) + stray)
-          (sym eq) close))
+          (sym eq) close)
+
+  -- A computed weight is at most 2 in size.
+  pub exp_small : (ss : List Float) (top e : Float) (j : ℕ)
+      → TopUpto ss (length ss) top → j <ℕ length ss → ExpNear ss top j e → abs (real e) ≤ whole 2
+  exp_small ss top e j (ftop, _, below) lt (fe, close) =
+      let E : ℝ = exp (vec ss j - real top) in
+      let pE : 𝟘 ≤ E = exp_nonneg _ in
+      let E1 : E ≤ 𝟙 = exp-≤-one _ (linear (below j lt) (reify atom)) in
+      let Λ : ℝ = min (size ss) (whole 202) in
+      let Λ202 : Λ ≤ whole 202 = ((le-min (size ss) (whole 202) Λ).0 (≤_refl Λ)).1 in
+      let facts = pE & E1 & Λ202 & close.0 & close.1 & Λ202 ✕ pE in
+      abs-≤ (real e) (whole 2) (linear facts (reify atom), linear facts (reify atom))

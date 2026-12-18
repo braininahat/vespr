@@ -1,0 +1,84 @@
+-- The second loop's running total: each addition rounds once, and the error stays within 9/8 k
+-- units of the size of the first k weights.
+
+from Prim.Native.Nat use ◌+◌ as ◌+ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌, ◌^◌ as ◌^ℕ◌
+from Rattle.softmax.specs use ExpNear, ExpsUpto, TotalNear
+from Rattle.kernels.specs use IsFinite, real, vec, zero
+from Rattle.lemmas.specs.Prelude use
+    Float, abs, atom, binary32, follows, inl, inr, linear, ap, refl, subst, sym, whole, whole-suc,
+    whole_mono, whole_nonneg, ℕ, ℝ, ℝ_field, ≤±-abs, 𝟘, 𝟙, ◌&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌∙◌, ◌≡◌,
+    ◌≤±◌, ◌≤◌, ◌⊎◌, ◌✕◌, of_≡, multiple, suc
+from Rattle.lemmas.specs.Floats use add_rounds, rounding_error, tiny
+from RattleIeee.Arithmetic use add
+from RattleIeee.Bits use of_bits as float_of_bits
+from reals.Field.CompleteField use rat
+from reals.Rational.Rat use ◌//◌
+from vespr.Faithful use unit
+use vespr.Faithful as V
+from native.List use get_or, get_or-set-ne, get_or-set_same, length, set
+from std.List use List
+from Rattle.softmax.crate.proofs.Sums use sum_set, sum_within
+from Rattle.softmax.crate.proofs.Weights use abs_nonneg
+from reals.Field.Sum use sum
+
+mod _ where
+  unfolding follows
+
+  total_next : (es : List Float) (k : ℕ) (T e : Float)
+      → k <ℕ length es → k <ℕ 1048576
+      → TotalNear k es T → IsFinite e → abs (real e) ≤ whole 2
+      → TotalNear (suc k) (set es k e) (add binary32 T e)
+  total_next es k T e lt few (fT, close, grow) fe small =
+      let P : ℝ = sum (vec es) k in
+      let A : ℝ = sum (λ j. abs (vec es j)) k in
+      let es' : List Float = set es k e in
+      let eqP = of_≡ (sum_set (λ w. real w) es k e zero lt) in
+      let eqA = of_≡ (sum_set (λ w. abs (real w)) es k e zero lt) in
+      let within = sum_within (vec es) k in
+      let ae = ≤±-abs (real e) in
+      let pA : 𝟘 ≤ A = linear (within.0 & within.1) (reify atom) in
+      let pe = abs_nonneg (real e) in
+      let kb : whole k ≤ whole 1048576 = whole_mono ℝ k 1048576 omega in
+      let pk = whole_nonneg ℝ k in
+      let W = of_≡ (whole-suc {R = ℝ} k) in
+      let facts =
+        close.0 & close.1 & grow & within.0 & within.1 & ae.0 & ae.1 & pA & pe & small & kb & pk
+          & kb ✕ pA & pk ✕ pe in
+      let size : ℝ = A + abs (real e) + rat (9 // 8) * unit * whole k * A + whole k * unit * tiny in
+      let (fR, err) = rounding_error (add_rounds binary32 T e fT fe) size
+        ((linear facts (reify atom), linear facts (reify atom)), linear facts (reify atom)) in
+      let A' : ℝ = sum (λ j. abs (vec es' j)) (suc k) in
+      let more =
+        facts & err.0 & err.1 & eqP & eqA & W & multiple A (of_≡ (whole-suc {R = ℝ} k))
+          & multiple (abs (real e)) (of_≡ (whole-suc {R = ℝ} k))
+          & multiple (whole (suc k)) eqA in
+      (fR, (linear more (reify atom), linear more (reify atom)), linear more (reify atom))
+
+  -- One trip of the second loop keeps the total.
+  pub total_step : (es : List Float) (k k' : ℕ) (T e : Float) → k' ≡ k +ℕ 1
+      → k <ℕ length es → k <ℕ 1048576
+      → TotalNear k es T → IsFinite e → abs (real e) ≤ whole 2
+      → TotalNear k' (set es k e) (add binary32 T e)
+  total_step es k k' T e kk lt few before fe small =
+      let one : k' ≡ suc k = kk ∙ omega in
+      subst (λ q. TotalNear q (set es k e) (add binary32 T e)) (sym one)
+        (total_next es k T e lt few before fe small)
+
+  -- Before the second loop, the total is 0.
+  pub total_start : (es : List Float) → TotalNear 0 es (float_of_bits binary32 0)
+  unfolding sum RattleFloats.Value.val
+  total_start es =
+      let z : real (float_of_bits binary32 0) ≡ 𝟘 = refl in
+      (tt, (linear (of_≡ z) (reify atom), linear (of_≡ z) (reify atom)), linear tt (reify atom))
+
+  -- One more weight in the list.
+  pub exps_next : (ss es : List Float) (top e : Float) (k k' : ℕ) → k' ≡ k +ℕ 1
+      → k <ℕ length es → ExpsUpto ss top k es → ExpNear ss top k e → ExpsUpto ss top k' (set es k e)
+  exps_next ss es top e k k' kk lt before now j h =
+      let cases : (j ≡ k) ⊎ (j <ℕ k) = omega in
+      elim cases
+        [ inl same ↦ subst (λ q. ExpNear ss top q (get_or (set es k e) q zero)) (sym same)
+            (subst (λ v. ExpNear ss top k v) (sym (get_or-set_same es k e zero lt)) now)
+        | inr less ↦ subst (λ v. ExpNear ss top j v)
+            (sym (get_or-set-ne es k j e zero (λ q. absurd omega)))
+            (before j less) ]
