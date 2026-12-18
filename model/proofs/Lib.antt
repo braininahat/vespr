@@ -5,21 +5,25 @@ pub mod Glue
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from native.List use get_elem?, get_or, length, set
+from native.List use get_elem?, get_or, length, length-append, set
 from std.Option use some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 from Rattle.model.crate.needs use
     token_at-returns-goal, position-add-requires-clause-fits-goal, position-loop-l-init-goal,
     position-block-requires-clause-shaped-goal, position-loop-l-preserved-goal, position-returns-clause-facts-goal,
     next_token-layer_norm-requires-clause-fits-goal, next_token-dot-deref_mut-requires-clause-fits-goal,
-    next_token-loop-v-preserved-goal, next_token-returns-clause-facts-goal
+    next_token-loop-v-preserved-goal, next_token-returns-clause-facts-goal,
+    generate-loop-pos-init-goal, generate-loop-pos-preserved-goal, generate-loop-i-preserved-goal
+from Rattle.model.crate.proofs.Glue use gen_next, gen_start, gen_step
+from Rattle.model.specs use Computed, Continues, InVocab, joined_at
+from std.List use [], ◌++◌, ◌∷◌
 from Rattle.model.crate.proofs.Glue use dot_fits, logits_step, next_done, norm_fits
 from Rattle.kernels.specs use DotFits, FirstBest, NearDot
 from Rattle.norm.specs use NearNormAll, NormBounded, NormFits
 from Rattle.model.specs use NextDone
 from Rattle.model.crate.proofs.Glue use add_fits, elem_is, joined_out, joined_prompt, pos_done, pos_init, pos_preserve
 from Rattle.kernels.specs use AddFits, AllFinite, NearAddAll, zero
-from Rattle.model.specs use PosLoop, PositionDone
+from Rattle.model.specs use AllRowsFit, PosLoop, PositionDone
 from Rattle.layout.specs use BlockShaped, empty
 
 -- ---- token_at
@@ -187,3 +191,57 @@ next_token-returns-clause-facts known =
     let first = subst (λ q. FirstBest q known.first_best.result) known.as_slice-5.ensures.value known.first_best.ensures.value in
     next_done w known.args.x.now last known.loop-v.logits known.first_best.result known.requires.shaped
       known.requires.input.0 near inv.1 dots first
+
+-- ---- generate
+
+pub generate-loop-pos-init {𝓁} : generate-loop-pos-init-goal {𝓁}
+generate-loop-pos-init known =
+    let start = gen_start known.args.w.now (joined_at known.args.prompt.now known.loop-i.out)
+      known.vec!from_zero-cache.result known.vec!from_zero-x.result _ known.vec!from_zero-cache.ensures.elements tt in
+    (omega, start.0, start.1)
+
+pub generate-loop-pos-preserved {𝓁} : generate-loop-pos-preserved-goal {𝓁}
+generate-loop-pos-preserved known =
+    let inv = known.loop-pos.invariant in
+    let test = known.loop-pos-test.is in
+    let next = known.pos.is in
+    let out = known.loop-i.out in
+    let prompt = known.args.prompt.now in
+    let htok : joined_at prompt out known.loop-pos.pos ≡ known.token_at-token.result =
+      sym (subst (λ q. known.token_at-token.result ≡ joined_at prompt q known.loop-pos.pos)
+        known.as_slice.ensures.value known.token_at-token.ensures.value) in
+    let ens = known.position-x.ensures in
+    (omega,
+      subst (λ m. AllRowsFit known.borrow-position.new m) (sym next) ens.cache,
+      gen_step known.args.w.now (joined_at prompt out) known.loop-pos.pos known.pos.result known.token_at-token.result
+        known.loop-pos.cache known.borrow-position.new known.loop-pos.x known.position-x.result
+        next htok inv.2 ens.facts ens.output)
+
+pub generate-loop-i-preserved {𝓁} : generate-loop-i-preserved-goal {𝓁}
+generate-loop-i-preserved known =
+    let outer = known.loop-i.invariant in
+    let inner = known.loop-pos.invariant in
+    let test = known.loop-pos-test.is in
+    let req = known.requires.unnamed-1 in
+    let nonempty = req.0 in
+    let lenp = known.len.ensures.value in
+    let lis = known.last.is in
+    let itest = known.loop-i-test.is in
+    let li = outer.1 in
+    let le = inner.0 in
+    let at : known.loop-pos.pos ≡ known.last.result + 1 = omega in
+    let hlast : known.last.result ≡ length known.args.prompt.now - 1 + known.loop-i.i = omega in
+    let computed = subst (λ m. Computed known.args.w.now (joined_at known.args.prompt.now known.loop-i.out) m known.loop-pos.cache known.loop-pos.x)
+      at inner.2 in
+    let done = subst (λ q. NextDone known.args.w.now q known.next_token-next.result) known.as_slice-2.ensures.value
+      known.next_token-next.ensures.facts in
+    let r = gen_next known.args.w.now known.args.prompt.now known.loop-i.out known.next_token-next.result known.last.result
+      known.loop-i.i known.loop-pos.cache known.loop-pos.x nonempty hlast outer.1 outer.2 outer.3 computed done
+      known.next_token-next.ensures.value in
+    let pushed : known.borrow-push.new ≡ known.loop-i.out ++ (known.next_token-next.result ∷ []) = known.push.ensures.value in
+    let len : length known.borrow-push.new ≡ known.i.result =
+      ap length pushed ∙ length-append known.loop-i.out (known.next_token-next.result ∷ []) ∙ ap (λ m. m + 1) outer.1 ∙ sym known.i.is in
+    (let ii = known.i.is in omega,
+      len,
+      subst (λ q. InVocab q) (sym pushed) r.0,
+      subst (λ q. Continues known.args.w.now known.args.prompt.now q) (sym pushed) r.1)

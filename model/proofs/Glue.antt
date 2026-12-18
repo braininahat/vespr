@@ -13,12 +13,18 @@ from Rattle.kernels.specs use
     AddFits, AllFinite, DotFits, FirstBest, IsFinite, NearAddAll, NearDot, at, dot_size, dot_upto, from, limit,
     mat, real, tol1, vec, zero
 from Rattle.norm.specs use NearNormAll, NormBounded, NormFits
-from Rattle.model.specs use NextDone
+from Rattle.model.specs use NextDone, Computed, Continues, InVocab, RowsAre
+from vespr.Greedy use joined
+from Rattle.model.crate.proofs.Pure use cont_step, prefix_tokens, joined_agree, pushed_at, pushed_below
+from native.List use get_or-replicate, replicate
+from std.List use [], ◌++◌, ◌∷◌
+from vespr.Faithful use Faithful, Trace
+from compose.Traces use Prefix
 from Rattle.model.crate.proofs.Pure use next_faithful
 from compose.Blocks use sum_ext
 from compose.Bounds use prod_le, sum_le_const
 from reals.Field.Sum use sum
-from native.List use get_or-set-ne, get_or-set_same, length-set, set
+from native.List use get_or-set-ne, get_or-set_same, length-set, set, length-replicate, length-append
 from vespr.Faithful use IsFirstBest, NearNorm, sum_tol
 from vespr.Linear use dot
 from Rattle.lemmas.specs.Prelude use ≤±_more
@@ -252,3 +258,63 @@ next_done w x last logits best shaped len (finite, norm) llen dots first tokens 
     (r.0, r.1,
       subst (λ L. IsFirstBest 50257 L best) (sym r.2)
         (subst (λ m. IsFirstBest m (vec logits) best) llen first))
+
+-- ---- generate
+
+abbrev pub no_trace : Trace
+no_trace = record {
+  stream = λ l t j. 𝟘; normed = λ l t j. 𝟘; qkv = λ l t j. 𝟘; score = λ l h t j. 𝟘; weight = λ l h t j. 𝟘;
+  mixed = λ l t j. 𝟘; attended = λ l t j. 𝟘; middle = λ l t j. 𝟘; normed_2 = λ l t j. 𝟘;
+  widened = λ l t j. 𝟘; activated = λ l t j. 𝟘; narrowed = λ l t j. 𝟘; last = λ j. 𝟘; logits = λ j. 𝟘 }
+
+-- A fresh cache: no positions computed yet.
+pub gen_start : (w : Weights) (tokens : ℕ → ℕ) (cache x : List Float) (v : Float)
+    → cache ≡ replicate 28311552 v → IsFinite v
+    → AllRowsFit cache 0 × Computed w tokens 0 cache x
+gen_start w tokens cache x v is finite =
+    let len : length cache ≡ 28311552 = ap length is ∙ length-replicate 28311552 v in
+    (((len,
+        λ k hk. subst (λ f. IsFinite f) (sym (ap (λ q. get_or q k zero) is ∙ get_or-replicate v zero 28311552 omega)) finite),
+       λ l u j hl hu hj. absurd omega),
+     (no_trace, (λ u hu. absurd omega, λ l u hl hu. absurd omega), λ l u j hl hu hj. absurd omega, λ h. absurd omega))
+
+-- One more position computed.
+pub gen_step : (w : Weights) (tokens : ℕ → ℕ) (pos pos' token : ℕ) (cache cache' x x' : List Float)
+    → pos' ≡ pos + 1 → tokens pos ≡ token
+    → Computed w tokens pos cache x → PositionDone w cache cache' token pos x' → StreamFits 12 x'
+    → Computed w tokens pos' cache' x'
+gen_step w tokens pos pos' token cache cache' x x' next htok (e, prefix, rows, after) done fits =
+    let r = done tokens htok (e, prefix, rows) in
+    let back : pos' - 1 ≡ pos = omega in
+    subst (λ m. Computed w tokens m cache' x') (sym next)
+      (r.0, r.1, r.2,
+        λ h. (fits, λ j hj. subst (λ m. r.0.stream 12 m j ≡ vec x' j) (let b : pos ≡ pos + 1 - 1 = omega in b) (r.3 j hj)))
+
+-- The next token after positions 0 to last continues the prompt.
+pub gen_next : (w : Weights) (prompt out : List ℕ) (next last i : ℕ) (cache x : List Float)
+    → 0 < length prompt → last ≡ length prompt - 1 + i → length out ≡ i
+    → InVocab out → Continues w prompt out
+    → Computed w (joined_at prompt out) (last + 1) cache x
+    → NextDone w x next → next < 50257
+    → InVocab (out ++ (next ∷ [])) × Continues w prompt (out ++ (next ∷ []))
+gen_next w prompt out next last i cache x nonempty hlast len vocab cont (e, prefix, rows, after) done small =
+    let p : ℕ → ℕ = λ k. get_or prompt k 0 in
+    let k : ℕ = length prompt - 1 in
+    let g : ℕ → ℕ = λ j. get_or out j 0 in
+    let g' : ℕ → ℕ = λ j. get_or (out ++ (next ∷ [])) j 0 in
+    let tail = after omega in
+    let stream : (j : ℕ) → j < 768 → e.stream 12 last j ≡ vec x j =
+      λ j hj. subst (λ m. e.stream 12 m j ≡ vec x j) (let b : last + 1 - 1 ≡ last = omega in b) (tail.1 j hj) in
+    let prefix' : Prefix gpt2_small (meaning w) (joined p k g') (last + 1) e =
+      prefix_tokens (meaning w) (joined p k g) (joined p k g') (last + 1) e
+        (λ u hu. joined_agree p k g g' i (λ j hj. pushed_below out next j omega) u omega) prefix in
+    let r = done (joined p k g') last e prefix' stream in
+    let at : last ≡ k + length out = omega in
+    let faithful = subst (λ m. Faithful gpt2_small (meaning w) (joined p k g') m r.0) at r.1 in
+    let plen : length (out ++ (next ∷ [])) ≡ length out + 1 = length-append out (next ∷ []) in
+    (λ j hj.
+       let cases : (j < length out) ⊎ (j ≡ length out) = omega in
+       elim cases
+         [ inl less ↦ subst (λ q. q < 50257) (pushed_below out next j less) (vocab j less)
+         | inr same ↦ subst (λ q. q < 50257) (sym (pushed_at out next) ∙ ap (λ m. g' m) (sym same)) small ],
+     cont_step (meaning w) p k out next cont (r.0, faithful, r.2))
