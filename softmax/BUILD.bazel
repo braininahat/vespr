@@ -9,7 +9,6 @@ rattle_logic(
 rattle_library(
     name = "softmax",
     logic = ":logic",
-    proves_on_build = False,  # TEMPORARY: until work/softmax is merged
     visibility = ["//visibility:public"],
     deps = [
         "//kernels",
