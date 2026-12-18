@@ -174,3 +174,16 @@ reason"). Same fix family as #4: keep the trail inside commits, and verify `$ROO
 The cheapest hardening that closes most of the distance: hash `tests/`, `reference/`, the BUILD
 files and every `antt-project.json` with the contract set; run the judge from `$BASE`; make a
 missing baseline record a rejection; and scan added diff lines instead of whole-tree counts.
+---
+
+## Status (2026-12-18, after this review)
+
+Fixed in `bench/gate.sh`: a candidate may change only `<crate>/src/*.rt`, `<crate>/proofs/*.antt`,
+`<crate>/specs/*.antt` and `compose/src/*.antt` (1, 2, 3 in part); the test, reference data and
+benchmark are extracted from the base commit and run there (1); the base record is read from the
+base commit's tree, and a candidate with no record in its base's ancestry is refused unless
+`GATE_ALLOW_FIRST=1` (4); `unsafe`, `unconfined`, `proves_on_build`, `allow-holes`,
+`--interfaces` and `native-extensions` are trust words (3). Not changed: the trust scan still
+counts occurrences rather than reading the diff; and (5) a binary that recognised the benchmark
+prompt would still have to prove its answer is a Faithful continuation for whatever weights file
+it is given, which needs the forward pass anyway, so it is not pursued.
