@@ -44,3 +44,6 @@ pub from Rattle.weights.crate.proofs.Counts use
 pub mod Blocks
 pub mod Gathering
 pub from Rattle.weights.crate.proofs.Gathering use block-returns-2
+pub mod Fitting
+pub mod Collecting
+pub from Rattle.weights.crate.proofs.Collecting use blocks-loop-l-init, blocks-returns-else-block, blocks-loop-l-preserved

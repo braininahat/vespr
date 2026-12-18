@@ -108,7 +108,7 @@ cond_some : {B : Type 0} (c : Bool) (x b : B) → cond c (some x) none ≡ some 
 cond_some true x b e = (refl, cc only e)
 cond_some false x b e = absurd (cc only e)
 
-and_true : (x y : Bool) → (x && y) ≡ true → (x ≡ true) × (y ≡ true)
+pub and_true : (x y : Bool) → (x && y) ≡ true → (x ≡ true) × (y ≡ true)
 and_true true y e = (refl, e)
 and_true false y e = absurd (cc only e)
 
