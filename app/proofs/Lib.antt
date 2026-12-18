@@ -3,4 +3,5 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Utf8
 pub mod Unique
 pub mod Helpers
+pub mod Answer
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
