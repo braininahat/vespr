@@ -1,10 +1,10 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌, ◌<◌, ◌+◌
 from native.List use length
 from Rattle.kernels.crate.given use dense-given, dense_one-given, dot-given, add-given, first_best-given
-from Rattle.kernels.specs use tol1, BestUpto, IsFinite, NearAddUpto, NearDenseUpto, dot_size, dot_upto, real, size_upto, tol, value_upto
+from Rattle.kernels.specs use Partial, tol1, BestUpto, IsFinite, NearAddUpto, NearDenseUpto, dot_size, dot_upto, real, size_upto, tol, value_upto
 from std.Path use ◌≡◌
 from Rattle.lemmas.specs.Prelude use ℝ_field, ◌-◌ as ◌-ℝ◌, ◌≤±◌
 
@@ -18,13 +18,23 @@ dense_one = record {
   loop-i-measure = λ now. length now.x - now.i;
 }
 
--- After j trips, the first j outputs are done.
+-- First loop: after j trips, entries below j hold their bias. Then after i rows, every entry
+-- holds its output's first i terms; within row i, the entries below k hold i + 1 terms.
 abbrev pub dense {𝓁} : dense-given {𝓁, _}
 dense = record {
   loop-j = λ now.
-    (now.j ≤ now.m) × (now.m ≡ length now.args.y.old)
-      × NearDenseUpto now.x.now now.w.now now.b.now now.m now.j now.y.old;
+    (now.j ≤ now.m) × (now.m ≡ length now.args.y.old) × (now.n ≡ length now.x.now)
+      × ((q : ℕ) → q < now.j → Partial now.x.now now.w.now now.b.now now.m q 0 now.y.old);
   loop-j-measure = λ now. now.m - now.j;
+  loop-i = λ now.
+    (now.i ≤ now.n) × (now.m ≡ length now.args.y.old) × (now.n ≡ length now.x.now)
+      × ((q : ℕ) → q < now.m → Partial now.x.now now.w.now now.b.now now.m q now.i now.y.old);
+  loop-i-measure = λ now. now.n - now.i;
+  loop-k = λ now.
+    (now.k ≤ now.m)
+      × ((q : ℕ) → q < now.k → Partial now.x.now now.w.now now.b.now now.m q (now.i + 1) now.y.old)
+      × ((q : ℕ) → now.k ≤ q → q < now.m → Partial now.x.now now.w.now now.b.now now.m q now.i now.y.old);
+  loop-k-measure = λ now. now.m - now.k;
 }
 
 -- After i trips, acc holds the first i terms, within the tolerance of i terms.

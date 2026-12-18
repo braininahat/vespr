@@ -23,6 +23,10 @@ where
 }
 
 /// A dense layer: y[j] = Σᵢ x[i] w[i·m + j] + b[j] for every output j < m = y.len().
+///
+/// Row by row: y starts as the bias, then row i of w adds x[i] w[i·m + j] to every y[j]. Each
+/// output gets the same fused multiply-adds in the same order as `dense_one`, so the same floats,
+/// but w is read in order and the m sums are independent of each other.
 #[total]
 pub fn dense<level l>(x: &[f32], w: &[f32], b: &[f32], y: &mut [f32])
 where
@@ -34,10 +38,22 @@ where
     ensures near { specs.NearDenseAll x.now w.now b.now (length y.old) y.new }
 {
     let m = y.len();
+    let n = x.len();
     let mut j = 0;
     while j < m {
-        y[j] = dense_one(x, w, b, m, j);
+        y[j] = b[j];
         j += 1;
+    }
+    let mut i = 0;
+    while i < n {
+        let xi = x[i];
+        let row = i * m;
+        let mut k = 0;
+        while k < m {
+            y[k] = xi.mul_add(w[row + k], y[k]);
+            k += 1;
+        }
+        i += 1;
     }
 }
 

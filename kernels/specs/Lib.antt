@@ -8,7 +8,7 @@ from vespr.Linear use dense
 from vespr.Faithful use IsFirstBest
 from vespr.Real use whole, ℝ, ℝ_field, ◌*◌ as ◌*ℝ◌, ◌+◌ as ◌+ℝ◌, ◌≤◌, ◌<◌ as ◌<ℝ◌
 from std.List use List
-from Rattle.lemmas.specs.Prelude use Float, fin, false, pos
+from Rattle.lemmas.specs.Prelude use Float, fin, false, pos, ◌-◌ as ◌-ℝ◌, ◌≤±◌
 pub from Rattle.lemmas.specs.Floats use IsFinite, real
 from vespr.Linear use Matrix, Vector
 
@@ -64,6 +64,12 @@ NearDenseUpto xs ws bs m k ys = (j : ℕ) → j < k → NearDenseOne xs ws bs m 
 
 abbrev pub NearDenseAll : (xs ws bs : List Float) (m : ℕ) (ys : List Float) → Type 0
 NearDenseAll xs ws bs m ys = NearDenseUpto xs ws bs m m ys
+
+-- Entry j of ys holds output j's bias and first i terms, within the tolerance of i terms.
+abbrev pub Partial : (xs ws bs : List Float) (m j i : ℕ) (ys : List Float) → Type 0
+Partial xs ws bs m j i ys =
+    IsFinite (get_or ys j zero)
+      × (real (get_or ys j zero) -ℝ value_upto xs ws bs m j i ≤± tol i (size_upto xs ws bs m j i))
 
 -- ---- Dot products with offsets and strides
 
