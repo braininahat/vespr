@@ -11,14 +11,16 @@ pub mod Calls
 from Rattle.blocks.crate.needs use
     block-head-requires-clause-cache-goal, block-loop-h-preserved-goal, block-loop-j-preserved-goal,
     block-layer_norm-requires-clause-fits-goal, block-dense-requires-clause-fits-goal,
-    head-dot-requires-clause-fits-goal, head-loop-u-preserved-goal, head-dot-mixed-requires-clause-fits-goal,
+    head-dot-requires-clause-fits-goal, head-dot-mixed-requires-clause-fits-goal, head-loop-i-preserved-goal, head-loop-u-preserved-goal, head-dot-mixed-requires-clause-fits-goal,
     head-loop-i-preserved-goal, head-returns-clause-kept-goal, head-returns-clause-facts-goal
 from Rattle.blocks.crate.proofs.Heads use
     head_facts, mix_fits, mix_next, mix_ok, pushed_at, pushed_kept, score_fits, score_ok, scores_next
 from Rattle.blocks.crate.proofs.Sizes use Fits, normed_bound, qkv_sizes, stream_small
 from Rattle.blocks.crate.proofs.Calls use dense_call_in, dense_call_out, norm_call_in, norm_call_out
 from Rattle.blocks.crate.proofs.Rows use copied_fit, copy_step, elem_is, heads_next
-from Rattle.blocks.specs use stream_bound, qkv_bound, CopiedUpto, HeadsUpto, OnlyRow, RowsFit, Kept, MixUpto, ScoresUpto
+from Rattle.softmax.specs use SoftmaxBounded
+from Rattle.kernels.specs use AllFinite, DotFits, NearDot
+from Rattle.blocks.specs use MixedUpto, SameOutside, stream_bound, qkv_bound, CopiedUpto, HeadsUpto, OnlyRow, RowsFit, Kept, MixUpto, ScoresUpto
 from Rattle.kernels.specs use IsFinite, vec, zero
 from std.Option use some
 from native.List use get_elem?
@@ -196,3 +198,54 @@ block-loop-h-preserved known =
     let nx = heads_next c l pos h known.loop-h.scores known.loop-h.weights known.borrow-head.new known.borrow-head-2.new
       known.as_mut_slice-3.result.old known.borrow-3.new test up he.value he.kept he.others he.done he.facts in
     (omega, subst₂ (λ k z. HeadsUpto c l pos k known.borrow-head.new known.borrow-head-2.new z) (sym hh) (sym en) nx)
+
+pub head-dot-mixed-requires-clause-fits {𝓁} : head-dot-mixed-requires-clause-fits-goal {𝓁}
+head-dot-mixed-requires-clause-fits known =
+    let r = known.requires in
+    let n = known.n.is in
+    let base = known.base.is in
+    let inv = known.loop-i.invariant in
+    let test = known.loop-i-test.is in
+    let P = known.borrow.new in
+    let lp : length P ≡ known.n.result =
+      known.softmax.ensures.value ∙ ap length known.as_mut_slice.ensures.before ∙ known.vec!from_zero-p.ensures.len in
+    let bd : SoftmaxBounded P = known.softmax.ensures.bounded in
+    let ep : known.as_slice-2.result.now ≡ P =
+      known.as_slice-2.ensures.value ∙ known.as_mut_slice.ensures.after ∙ known.end-value in
+    let bo = known.base.result + 1536 + known.args.h * 64 + known.loop-i.i in
+    subst (λ z. DotFits z 0 1 known.args.cache.now bo 2304 known.n.result) (sym ep)
+      (mix_fits known.args.cache.now P known.args.l known.args.pos known.args.h known.loop-i.i known.n.result bo
+        r.unnamed-1.0 r.unnamed-1.1 r.unnamed-1.2 test n omega r.cache lp known.softmax.ensures.near.0 bd.0 bd.1)
+
+pub head-loop-i-preserved {𝓁} : head-loop-i-preserved-goal {𝓁}
+head-loop-i-preserved known =
+    let r = known.requires in
+    let n = known.n.is in
+    let base = known.base.is in
+    let inv = known.loop-i.invariant in
+    let test = known.loop-i-test.is in
+    let ii = known.i.is in
+    let cache = known.args.cache.now in
+    let l = known.args.l in
+    let pos = known.args.pos in
+    let h = known.args.h in
+    let i = known.loop-i.i in
+    let p = known.borrow-as_mut_slice.new in
+    let pe : p ≡ known.borrow.new = known.as_mut_slice.ensures.after ∙ known.end-value in
+    let lp : length known.borrow.new ≡ known.n.result =
+      known.softmax.ensures.value ∙ ap length known.as_mut_slice.ensures.before ∙ known.vec!from_zero-p.ensures.len in
+    let bd : SoftmaxBounded p = subst SoftmaxBounded (sym pe) known.softmax.ensures.bounded in
+    let ep : known.as_slice-2.result.now ≡ p = known.as_slice-2.ensures.value in
+    let bo = known.base.result + 1536 + h * 64 + i in
+    let rr = known.dot-mixed.result in
+    let near : NearDot p 0 1 cache bo 2304 known.n.result rr =
+      subst (λ z. NearDot z 0 1 cache bo 2304 known.n.result rr) ep known.dot-mixed.ensures.value in
+    let now = mix_ok cache p l pos h i known.n.result bo rr r.unnamed-1.1 r.unnamed-1.2 test n omega r.cache
+      (ap length pe ∙ lp) bd.0 bd.1 near in
+    let next = mix_next cache p known.args.mixed.old known.loop-i.mixed l pos h i rr r.unnamed-1.2 test r.unnamed-1.3
+      inv.1 inv.2 inv.3 now in
+    let m' = set known.loop-i.mixed (h * 64 + i) rr in
+    let (a, b, c) =
+      subst (λ k. SameOutside known.args.mixed.old m' (h * 64) 64 × MixedUpto m' (h * 64 + k) × MixUpto cache l pos h p k m')
+        (sym ii) next in
+    (omega, a, b, c)
