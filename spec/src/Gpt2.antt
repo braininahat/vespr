@@ -1,0 +1,103 @@
+-- GPT-2 itself: its shape, its weights, and the logits it gives at each position.
+-- The model is causal: position t sees only the tokens at positions 0 to t,
+-- so no sequence length appears below.
+from Prim.Native.Nat use ℕ, suc, zero, ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌/◌ as ◌/ℕ◌, ◌%◌ as ◌%ℕ◌
+from native.Rat use ◌//◌
+from reals.Analysis.Sqrt use sqrt-pos
+from reals.Field.FieldLaws use rat-pos
+from reals.Rational.RatFacts use unit_fraction-pos
+from reals.Field.Strict use whole-suc-pos
+from reals.Field.Sum use sum
+from vespr.Linear use Matrix, Vector, add, dense, dot
+from vespr.Ops use gelu, layer_norm, softmax
+from vespr.Real use divide, rat, sqrt, whole, ℝ, ℝ_field, 𝟘, 𝟙, ◌*◌, ◌<◌
+
+pub record Config : Type 0 where
+  pub layers : ℕ
+  pub heads : ℕ
+  pub head_width : ℕ
+  pub vocab : ℕ
+  pub context : ℕ
+
+-- The width of the hidden state: all heads side by side.
+abbrev pub width : Config → ℕ
+width c = c.heads *ℕ c.head_width
+
+abbrev pub gpt2_small : Config
+gpt2_small = record { layers = 12; heads = 12; head_width = 64; vocab = 50257; context = 1024 }
+
+-- One transformer block's weights, named as in GPT-2's checkpoint (h.N.ln_1.weight and so on).
+pub record Block : Type 1 where
+  pub ln_1_g : Vector
+  pub ln_1_b : Vector
+  pub attn_w : Matrix -- width × 3·width: queries, then keys, then values
+  pub attn_b : Vector
+  pub proj_w : Matrix -- width × width
+  pub proj_b : Vector
+  pub ln_2_g : Vector
+  pub ln_2_b : Vector
+  pub fc_w : Matrix -- width × 4·width
+  pub fc_b : Vector
+  pub out_w : Matrix -- 4·width × width
+  pub out_b : Vector
+
+pub record Weights : Type 1 where
+  pub wte : Matrix -- vocab × width: a row per token, also used to read out logits
+  pub wpe : Matrix -- context × width: a row per position
+  pub blocks : ℕ → Block
+  pub ln_f_g : Vector
+  pub ln_f_b : Vector
+
+-- A hidden vector for each position.
+abbrev pub State : Type 1
+State = ℕ → Vector
+
+-- GPT-2's layer norm has ε = 10⁻⁵.
+abbrev pub ln_ε : ℝ
+ln_ε = rat (1 // 100000)
+
+pub ln_ε-pos : 𝟘 < ln_ε
+ln_ε-pos = rat-pos ℝ (1 // 100000) (unit_fraction-pos 99999)
+
+unfoldable pub norm : Config → Vector → Vector → Vector → Vector
+norm c g b = layer_norm (width c) ln_ε ln_ε-pos g b
+
+-- 1 / √d, which scales attention scores for heads of width d.
+unfoldable pub attention_scale : ℕ → ℝ
+attention_scale zero = 𝟘
+attention_scale (suc m) = divide 𝟙 (sqrt (whole (suc m))) (sqrt-pos _ (whole-suc-pos ℝ m))
+
+-- Causal self-attention of one block, at position t, which looks at positions 0 to t.
+unfoldable pub attention : Config → Block → State → State
+attention c B x t =
+    let w : ℕ = width c in
+    let d : ℕ = c.head_width in
+    let qkv : State = λ u. dense w B.attn_w B.attn_b (norm c B.ln_1_g B.ln_1_b (x u)) in
+    let query : ℕ → Vector = λ h i. qkv t ((h *ℕ d) +ℕ i) in
+    let key : ℕ → ℕ → Vector = λ h u i. qkv u (w +ℕ ((h *ℕ d) +ℕ i)) in
+    let value : ℕ → ℕ → Vector = λ h u i. qkv u ((2 *ℕ w) +ℕ ((h *ℕ d) +ℕ i)) in
+    let score : ℕ → Vector = λ h u. attention_scale d * dot d (query h) (key h u) in
+    let mixed : ℕ → Vector = λ h i. sum (λ u. softmax (suc t) (score h) u * value h u i) (suc t) in
+    dense w B.proj_w B.proj_b (λ j. mixed (j /ℕ d) (j %ℕ d))
+
+-- The feed-forward part of one block, at one position.
+unfoldable pub mlp : Config → Block → Vector → Vector
+mlp c B x =
+    let w : ℕ = width c in
+    dense (4 *ℕ w) B.out_w B.out_b (λ j. gelu (dense w B.fc_w B.fc_b (norm c B.ln_2_g B.ln_2_b x) j))
+
+-- One block: attention, then the feed-forward part, each added to what came in.
+unfoldable pub block : Config → Block → State → State
+block c B x =
+    let y : State = λ t. add (x t) (attention c B x t) in
+    λ t. add (y t) (mlp c B (y t))
+
+-- The hidden states after the first l blocks, for a sequence of tokens.
+unfoldable pub hidden : Config → Weights → (ℕ → ℕ) → ℕ → State
+hidden c W tokens zero = λ t. add (W.wte (tokens t)) (W.wpe t)
+hidden c W tokens (suc l) = block c (W.blocks l) (hidden c W tokens l)
+
+-- The logits at position t: a score for each token of the vocabulary, for what comes after t.
+unfoldable pub logits : Config → Weights → (ℕ → ℕ) → ℕ → Vector
+logits c W tokens t =
+    λ v. dot (width c) (norm c W.ln_f_g W.ln_f_b (hidden c W tokens c.layers t)) (W.wte v)

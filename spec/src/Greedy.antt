@@ -1,0 +1,37 @@
+-- Greedy decoding, stated as a relation: ties between real numbers can't be decided,
+-- so the Spec says which tokens are acceptable rather than computing one.
+from Prim.Native.Nat use ℕ, ◌+◌ as ◌+ℕ◌, ◌-◌ as ◌-ℕ◌, ◌<◌ as ◌<ℕ◌
+from native.Bool use ltb
+from std.Bool use cond
+from std.Logic use ◌≢◌
+from vespr.Gpt2 use Config, Weights, logits
+from vespr.Linear use Vector
+from vespr.Real use whole, ℝ, ℝ_field, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.CompleteField use abs
+
+-- v is a best next token among the first n: no logit is higher than its.
+abbrev pub IsGreedy : ℕ → Vector → ℕ → Type 0
+IsGreedy n ℓ v = (v <ℕ n) × ((u : ℕ) → u <ℕ n → ℓ u ≤ ℓ v)
+
+-- The prompt p, of length suc k, followed by the generated tokens g.
+abbrev pub joined : (ℕ → ℕ) → ℕ → (ℕ → ℕ) → ℕ → ℕ
+joined p k g i = cond (ltb k i) (g (i -ℕ (k +ℕ 1))) (p i)
+
+-- g 0, …, g (N − 1) continue the prompt p (of length suc k) greedily:
+-- each is a best next token after everything before it.
+abbrev pub GreedyContinuation : Config → Weights → (ℕ → ℕ) → ℕ → (ℕ → ℕ) → ℕ → Type 0
+GreedyContinuation c W p k g N =
+    (i : ℕ) → i <ℕ N → IsGreedy c.vocab (logits c W (joined p k g) (k +ℕ i)) (g i)
+
+-- A Certified token: by computed logits ℓ̂, each within ε of the true ones,
+-- v leads every other token by more than 2ε.
+abbrev pub Certified : ℕ → Vector → ℝ → ℕ → Type 0
+Certified n ℓ̂ ε v = (v <ℕ n) × ((u : ℕ) → u <ℕ n → u ≢ v → ℓ̂ u + whole 2 * ε < ℓ̂ v)
+
+-- Why Certified tokens matter: one is a best next token of the true logits.
+pub certified-is-greedy :
+    (n : ℕ) (ℓ ℓ̂ : Vector) (ε : ℝ) (v : ℕ)
+    → ((u : ℕ) → u <ℕ n → abs (ℓ̂ u - ℓ u) ≤ ε)
+    → Certified n ℓ̂ ε v
+    → IsGreedy n ℓ v
+certified-is-greedy n ℓ ℓ̂ ε v close cert = ?certified-is-greedy

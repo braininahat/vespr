@@ -1,0 +1,3 @@
+# The first demo is pure Rattle, and Python talks to it only over pipes
+
+The first demo, a GPT-2 small inference binary, contains no foreign code: no CUDA, no C libraries, and no Python loaded into the process. Python, and anything else, runs the binary as a separate process and exchanges text over its standard input and output. We chose this because Rattle's end-to-end theorem covers an executable only when it has no foreign code; a ctypes or cffi binding, or CUDA, would turn their contracts into Axioms and stop the theorem at MIR. The cost is a process boundary and no GPU in this demo. Do not replace the pipes with an in-process binding without accepting that weaker claim; GPU code returns later under ADR 0001.

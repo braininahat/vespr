@@ -1,0 +1,57 @@
+-- The nonlinear pieces of GPT-2: layer norm, GELU and softmax.
+from Prim.Native.Nat use ℕ, suc, zero
+from native.Rat use ◌//◌
+from reals.Analysis.Exp use exp-pos
+from reals.Analysis.Pi use π, π_irrational
+from reals.Analysis.Sqrt use sqrt-pos
+from reals.Field.FieldLaws use mul_nonneg, ≤_of_<
+from reals.Field.Size use square_nonneg
+from reals.Field.Sum use sum, sum_nonneg
+from vespr.Linear use Vector
+from vespr.Real use
+    divide, exp, exp-sum-pos, inv, neg, nonneg-add-pos, rat, reciprocal, reciprocal_nonneg, sqrt,
+    whole, ℝ, ℝ_archimedean, ℝ_complete, ℝ_field, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+
+-- The average of the first n entries.
+unfoldable pub mean : ℕ → Vector → ℝ
+mean n x = sum x n * reciprocal n
+
+-- The average squared distance of the first n entries from their mean.
+unfoldable pub variance : ℕ → Vector → ℝ
+variance n x = mean n (λ k. (x k - mean n x) * (x k - mean n x))
+
+pub variance_nonneg : (n : ℕ) (x : Vector) → 𝟘 ≤ variance n x
+unfolding variance mean
+variance_nonneg n x =
+    mul_nonneg _ _ (sum_nonneg _ n λ k h. square_nonneg _) (reciprocal_nonneg n)
+
+-- Layer norm over n features, with a small ε > 0 under the root, a gain g and a bias b.
+unfoldable pub layer_norm : (n : ℕ) (ε : ℝ) → 𝟘 < ε → (g b : Vector) → Vector → Vector
+layer_norm n ε hε g b x =
+    λ k.
+      g k
+        * divide (x k - mean n x) (sqrt (variance n x + ε))
+            (sqrt-pos _ (nonneg-add-pos _ _ (variance_nonneg n x) hε))
+      + b k
+
+unfoldable pub tanh : ℝ → ℝ
+tanh y = divide (exp y - exp (neg y)) (exp y + exp (neg y)) (exp-sum-pos y (neg y))
+
+-- GPT-2's GELU, the tanh approximation: ½ x (1 + tanh (√(2/π) (x + 0.044715 x³))).
+unfoldable pub gelu : ℝ → ℝ
+gelu x =
+    rat (1 // 2) * x
+      * (𝟙
+        + tanh
+            (sqrt (whole 2 * inv π (π_irrational _))
+              * (x + rat (44715 // 1000000) * (x * x * x))))
+
+pub exp-sums-pos : (m : ℕ) (x : Vector) → 𝟘 < sum (λ j. exp (x j)) (suc m)
+unfolding sum
+exp-sums-pos m x =
+    nonneg-add-pos _ _ (sum_nonneg _ m λ k h. ≤_of_< _ _ (exp-pos (x k))) (exp-pos (x m))
+
+-- Softmax over the first n entries: entry k is e^(x k) over the sum of all n of them.
+unfoldable pub softmax : ℕ → Vector → Vector
+softmax zero x = λ k. 𝟘
+softmax (suc m) x = λ k. divide (exp (x k)) (sum (λ j. exp (x j)) (suc m)) (exp-sums-pos m x)

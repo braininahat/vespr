@@ -1,0 +1,43 @@
+-- The real numbers, and the few facts about them that the Spec needs to divide safely.
+from Prim.Native.Nat use ℕ, suc, zero
+pub from reals.Dedekind use ℝ
+pub from reals.Dedekind.Real use ℝ_archimedean, ℝ_complete, ℝ_field
+pub from reals.Field.CompleteField use inv, neg, rat, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+pub from reals.Field.Size use whole
+pub from reals.Analysis.Exp use exp
+pub from reals.Analysis.Sqrt use sqrt
+from reals.Analysis.Exp use exp-pos
+from reals.Field.FieldLaws use <_of_≤_of_<, add-lt-add, add_comm, mul-pos, zero-add, ≤_of_<, ≤_refl
+from reals.Field.Strict use inv-pos, whole-suc-pos, zero-lt-one
+from std.Logic use inr
+from std.Path use subst₂
+
+-- x / d, for a d that is known to be positive.
+unfoldable pub divide : (x d : ℝ) → 𝟘 < d → ℝ
+divide x d h = x * inv d (inr h)
+
+pub nonneg-add-pos : (a b : ℝ) → 𝟘 ≤ a → 𝟘 < b → 𝟘 < a + b
+nonneg-add-pos a b ha hb = <_of_≤_of_< 𝟘 a (a + b) ha (below a b hb)
+  where
+    below : (a b : ℝ) → 𝟘 < b → a < a + b
+    below a b hb = subst₂ (λ l r. l < r) (zero-add a) (add_comm b a) ((add-lt-add 𝟘 b a).0 hb)
+
+pub pos-add-pos : (a b : ℝ) → 𝟘 < a → 𝟘 < b → 𝟘 < a + b
+pos-add-pos a b ha hb = nonneg-add-pos a b (≤_of_< 𝟘 a ha) hb
+
+pub exp-sum-pos : (x y : ℝ) → 𝟘 < exp x + exp y
+exp-sum-pos x y = pos-add-pos (exp x) (exp y) (exp-pos x) (exp-pos y)
+
+pub divide-pos : (x d : ℝ) → 𝟘 < x → (h : 𝟘 < d) → 𝟘 < divide x d h
+unfolding divide
+divide-pos x d hx h = mul-pos x (inv d (inr h)) hx (inv-pos d (inr h) h)
+
+-- 1 / n for a count n; there is nothing to divide by when n is 0.
+unfoldable pub reciprocal : ℕ → ℝ
+reciprocal zero = 𝟘
+reciprocal (suc m) = divide 𝟙 (whole (suc m)) (whole-suc-pos ℝ m)
+
+pub reciprocal_nonneg : (n : ℕ) → 𝟘 ≤ reciprocal n
+unfolding reciprocal divide
+reciprocal_nonneg zero = ≤_refl 𝟘
+reciprocal_nonneg (suc m) = ≤_of_< _ _ (divide-pos 𝟙 (whole (suc m)) (zero-lt-one ℝ) (whole-suc-pos ℝ m))

@@ -1,0 +1,3 @@
+# Written in Rattle; GPU code is trusted per-Op Axioms until verified codegen exists
+
+Vespr is written in Rattle so that its claims are proved down to the x86 executable. Rattle has no GPU target, and every foreign function's contract is an unchecked Axiom, so CUDA code (cuBLAS, cuDNN and our own small kernels) can never be proved by Rattle. We therefore keep each Op's Accelerated path behind a narrow Axiom with the same contract as its proved Reference path, test it against that Reference path, and list it in the verdict's axioms. Hand-written CUDA was rejected because it would still be an Axiom and would be thrown away once a verified GPU code generator from Programs exists, which is the long-term plan for retiring these Axioms one Op at a time.

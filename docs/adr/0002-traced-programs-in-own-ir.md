@@ -1,0 +1,3 @@
+# Programs are traced into Vespr's own IR and differentiated in Rattle
+
+Host code, in Python or Rattle, traces a function into a Program in Vespr's own intermediate representation, JAX-style, and the Rattle core differentiates and runs that Program. We chose this over eager per-Op calls through the C ABI because only then can the Gradient theorem be one statement about every Program, whoever built it: an untrusted Python front end cannot break it, since the theorem holds for whatever Program arrives. The cost is a tracing step, re-tracing when a Program's structure changes, and a functional, mutation-free programming model instead of PyTorch's.

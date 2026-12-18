@@ -1,0 +1,23 @@
+-- Vectors and matrices of real numbers, and the linear algebra GPT-2 uses.
+from Prim.Native.Nat use ℕ
+from vespr.Real use ℝ, ℝ_field, ◌*◌, ◌+◌
+from reals.Field.Sum use sum
+
+-- A vector is its entries by index. Only the entries below its length matter.
+abbrev pub Vector : Type 1
+Vector = ℕ → ℝ
+
+-- A matrix is its entries by row, then by column.
+abbrev pub Matrix : Type 1
+Matrix = ℕ → ℕ → ℝ
+
+-- u 0 * v 0 + … + u (n − 1) * v (n − 1)
+unfoldable pub dot : ℕ → Vector → Vector → ℝ
+dot n u v = sum (λ k. u k * v k) n
+
+-- A dense layer with n inputs, stored as GPT-2 stores it: output j is Σᵢ x i * W i j, plus b j.
+unfoldable pub dense : ℕ → Matrix → Vector → Vector → Vector
+dense n W b x = λ j. sum (λ i. x i * W i j) n + b j
+
+unfoldable pub add : Vector → Vector → Vector
+add u v = λ k. u k + v k
