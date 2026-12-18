@@ -5,7 +5,8 @@ from reals.Field.FieldLaws use algebra, reify
 from reals.Field.Size use abs-≤, ≤±-abs, ≤±-add, ≤±-mul, ≤±_more, ≤±_of_abs-≤
 from reals.Field.Sum use sum, sum_mono, abs-sum, sum-const, ≤±-sum
 from reals.Solver.Linear use lin, over, ◌&◌, ◌✕◌
-from reals.Solver.Poly use follows
+from reals.Solver.Poly use alike, follows
+from reals.Solver.Ring use ring
 use reals.Solver.Order as Order
 from std.Path use ◌≡◌, subst, sym
 from vespr.Faithful use Near
@@ -23,6 +24,18 @@ near_le = over (algebra ℝ) 4 _ λ ρ. simp reify λ h lo hi.
 
 pub add_le : (a b A B : ℝ) → a ≤ A → b ≤ B → a + b ≤ A + B
 add_le = over (algebra ℝ) 4 _ λ ρ. simp reify λ h k. lin (h & k) unfold follows in tt
+
+-- A larger tolerance keeps a Near, and two Neares compose at the sum of their tolerances.
+
+pub near_mono : (a b x y : ℝ) → a ≤ b → Near a x y → Near b x y
+near_mono a b x y hab near = ≤±_more (x - y) a b near hab
+
+pub near_eq : (x y z : ℝ) → (x - y) + (y - z) ≡ x - z
+near_eq = over (algebra ℝ) 3 _ λ ρ. simp reify (ring _ _ _ _ unfold alike in tt)
+
+pub near_trans : (a b x y z : ℝ) → Near a x y → Near b y z → Near (a + b) x z
+near_trans a b x y z h k =
+    subst (λ e. e ≤± (a + b)) (near_eq x y z) (≤±-add (x - y) a (y - z) b h k)
 
 -- ---- Sizes
 
