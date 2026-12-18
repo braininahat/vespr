@@ -47,3 +47,6 @@ pub from Rattle.weights.crate.proofs.Gathering use block-returns-2
 pub mod Fitting
 pub mod Collecting
 pub from Rattle.weights.crate.proofs.Collecting use blocks-loop-l-init, blocks-returns-else-block, blocks-loop-l-preserved
+pub mod Whole
+pub mod Loading
+pub from Rattle.weights.crate.proofs.Loading use load-returns-else-header, load-returns

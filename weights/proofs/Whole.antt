@@ -1,0 +1,28 @@
+-- From a header and the weights after it, to the whole file.
+from Prim.Native.Nat use ℕ
+from Rattle.weights.specs use GotWeights, Header, Loaded, parts
+from Rattle.layout.types use Weights
+from Rattle.json.specs use members
+from vespr.Json use Json
+from vespr.Safetensors use Parts, PartsOf, weights_fit, weights_of
+from vespr.Gpt2 use gpt2_small
+from native.List use drop
+from std.Bool use So
+from std.List use List
+from std.Option use Option, none, some
+from std.Path use refl, subst, sym, ◌≡◌
+
+pub loaded_none : (file : List ℕ) → Header file none → Loaded file none
+loaded_none file H W wo = H wo.0 wo.1
+
+pub loaded_end : (file : List ℕ) (h : List (List ℕ × Json)) (at : ℕ) (o : Option Weights)
+    → Header file (some (h, at)) → GotWeights (members h) (drop at file) o → Loaded file o
+loaded_end file h at (some w) H G =
+    ((weights_of gpt2_small (parts (members h) (drop at file)), (parts (members h) (drop at file), H.1, G.0, refl), G.1), G.2)
+loaded_end file h at none H G = λ W wo.
+    let p = wo.0 in
+    let same = H.2 p wo.1 in
+    let fit0 : So (weights_fit gpt2_small (parts p.header p.bytes)) = wo.2 in
+    let fit1 = subst (λ x. So (weights_fit gpt2_small (parts x p.bytes))) same.0 fit0 in
+    let fit2 = subst (λ y. So (weights_fit gpt2_small (parts (members h) y))) same.1 fit1 in
+    G.lower fit2
