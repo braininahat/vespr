@@ -1,0 +1,131 @@
+-- The third loop: each computed weight divided by the computed total stands for the softmax.
+
+from Prim.Native.Nat use ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌-◌ as ◌-ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌, ◌^◌ as ◌^ℕ◌
+from Rattle.softmax.specs use
+    ExpNear, ExpsUpto, NearOne, SoftmaxFits, TopUpto, TotalNear, size, spread, stray, weight
+from Rattle.kernels.specs use IsFinite, real, vec, zero
+from Rattle.lemmas.specs.Prelude use
+    Float, abs, atom, binary32, follows, inl, inr, linear, ap, refl, subst, sym, whole, whole-add,
+    whole-mul, whole_mono, whole_nonneg, ℕ, ℝ, ℝ_field, ℝ_archimedean, ℝ_complete, ≤±-abs, 𝟘, 𝟙,
+    ◌&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌∙◌, ◌≡◌, ◌≤±◌, ◌≤◌, ◌⊎◌, ◌✕◌, of_≡, multiple, suc, min, le-min,
+    mul-inv, ≤_antisymm, ≤_refl, ≤_stable
+from Rattle.lemmas.specs.Floats use div_rounds, rounding_error, tiny
+from RattleIeee.Arithmetic use div
+from reals.Analysis.Exp use exp, exp-add, exp-zero, exp_nonneg
+from reals.Field.CompleteField use inv, rat
+from reals.Field.Size use abs-≤, ≤_cases
+from reals.Field.Sum use sum, sum-scale
+from reals.Rational.Rat use ◌//◌
+from vespr.Faithful use unit
+from vespr.Ops use exp-sums-pos, softmax
+from vespr.Real use divide
+from native.List use get_or, length
+from std.List use List
+from Rattle.softmax.crate.proofs.Sums use sum_close, sum_ext, sum_le_affine, sum_nonneg', term_le_sum
+from Rattle.softmax.crate.proofs.Weights use abs_nonneg, exp_small
+
+mod _ where
+  unfolding follows
+
+  -- Softmax doesn't change when every score moves by M.
+  softmax_shift : (x : ℕ → ℝ) (M : ℝ) (m j : ℕ)
+      → softmax (suc m) x j * sum (λ i. exp (x i - M)) (suc m) ≡ exp (x j - M)
+  unfolding softmax divide
+  softmax_shift x M m j =
+      let Z : ℝ = sum (λ i. exp (x i - M)) (suc m) in
+      let eM : ℝ = exp M in
+      let each : (i : ℕ) → exp (x i) ≡ eM * exp (x i - M) =
+        λ i.
+          let same : x i ≡ M + (x i - M) =
+            ≤_antisymm _ _ (linear tt (reify atom)) (linear tt (reify atom)) in
+          ap exp same ∙ exp-add M (x i - M) in
+      let sumeq : sum (λ i. exp (x i)) (suc m) ≡ eM * Z =
+        sum_ext _ _ (suc m) (λ i h. each i) ∙ sum-scale eM (λ i. exp (x i - M)) (suc m) in
+      let h = exp-sums-pos m x in
+      let I : ℝ = inv (sum (λ i. exp (x i)) (suc m)) (inr h) in
+      let one = mul-inv (sum (λ i. exp (x i)) (suc m)) (inr h) in
+      let Ej : ℝ = exp (x j - M) in
+      let facts =
+        multiple (I * Z) (of_≡ (each j)) & multiple (I * Ej) (of_≡ sumeq) & multiple Ej (of_≡ one) in
+      ≤_antisymm _ _ (linear facts (reify atom)) (linear facts (reify atom))
+
+  pub shift_at : (x : ℕ → ℝ) (M : ℝ) (n j : ℕ) → 0 <ℕ n
+      → softmax n x j * sum (λ i. exp (x i - M)) n ≡ exp (x j - M)
+  shift_at x M n j pos =
+      let e : n ≡ suc (n -ℕ 1) = omega in
+      subst (λ c. softmax c x j * sum (λ i. exp (x i - M)) c ≡ exp (x j - M)) (sym e)
+        (softmax_shift x M (n -ℕ 1) j)
+
+  -- The top's own weight is 1, so the weights add up to at least 1.
+  pub weights_total : (ss : List Float) (top : Float) → TopUpto ss (length ss) top
+      → 𝟙 ≤ sum (weight ss top) (length ss)
+  weights_total ss top (ftop, (m, mlt, meq), below) =
+      let zero_gap : vec ss m - real top ≡ 𝟘 =
+        ≤_antisymm _ _ (linear (of_≡ (ap real meq)) (reify atom)) (linear (of_≡ (ap real meq)) (reify atom)) in
+      let one : weight ss top m ≡ 𝟙 = ap exp zero_gap ∙ exp-zero in
+      let term = term_le_sum (weight ss top) (λ i. exp_nonneg _) m (length ss) mlt in
+      linear (term & of_≡ one) (reify atom)
+
+  -- The computed total is within φ of the exact sum of the weights.
+  total_close : (Z P A T N Λ : ℝ)
+      → 𝟙 ≤ Z → 𝟘 ≤ N → N ≤ whole 1048576 → 𝟘 ≤ Λ → Λ ≤ whole 202
+      → P - Z ≤± unit * (Λ + whole 2) * Z + N * stray
+      → A ≤ (𝟙 + unit * (Λ + whole 2)) * Z + N * stray
+      → T - P ≤± rat (9 // 8) * unit * N * A + N * unit * tiny
+      → T - Z ≤± unit * (rat (5 // 4) * N + Λ + whole 3) * Z
+  total_close Z P A T N Λ Z1 pN Nb pΛ Λ202 sums sizes closeT =
+      let pZ : 𝟘 ≤ Z = linear Z1 (reify atom) in
+      let facts =
+        Z1 & pN & Nb & pΛ & Λ202 & sums.0 & sums.1 & sizes & closeT.0 & closeT.1 & pZ
+          & pN ✕ pZ & (Λ202 ✕ pN) ✕ pZ & pN ✕ sizes & Nb ✕ pN & pΛ ✕ pZ in
+      (linear facts (reify atom), linear facts (reify atom))
+
+  -- One over the total, times the exact sum, is at most a little over 1.
+  omega_bound : (Z T w φ : ℝ)
+      → 𝟙 ≤ Z → T - Z ≤± φ * Z → 𝟘 ≤ φ → φ ≤ rat (1 // 12) → T * w ≡ 𝟙 → 𝟘 ≤ w
+      → w * Z ≤ 𝟙 + rat (12 // 11) * φ
+  omega_bound Z T w φ Z1 closeT pφ φsmall Tw pw =
+      let pZ : 𝟘 ≤ Z = linear Z1 (reify atom) in
+      let pω : 𝟘 ≤ w * Z = linear (pw ✕ pZ) (reify atom) in
+      let s1 : w * Z - φ * (w * Z) ≤ 𝟙 = linear (pw ✕ closeT.0 & of_≡ Tw) (reify atom) in
+      let s2 : w * Z ≤ rat (12 // 11) = linear (s1 & φsmall ✕ pω) (reify atom) in
+      linear (s1 & s2 ✕ pφ) (reify atom)
+
+  -- The exact quotient of the computed weight by the computed total.
+  quotient_close : (p Z Ej e T w σ φ : ℝ)
+      → 𝟙 ≤ Z → 𝟘 ≤ p → p * Z ≡ Ej → 𝟘 ≤ σ → 𝟘 ≤ φ → φ ≤ rat (1 // 12)
+      → e - Ej ≤± σ * Ej + stray
+      → T - Z ≤± φ * Z
+      → T * w ≡ 𝟙 → 𝟘 ≤ w → w * Z ≤ 𝟙 + rat (12 // 11) * φ
+      → e * w - p ≤± (σ + φ) * p * (𝟙 + rat (12 // 11) * φ) + whole 2 * stray
+  quotient_close p Z Ej e T w σ φ Z1 pp pZE pσ pφ φsmall closeE closeT Tw pw ωb =
+      let pZ : 𝟘 ≤ Z = linear Z1 (reify atom) in
+      let pwp = pp ✕ pw in
+      let facts =
+        Z1 & pp & pσ & pφ & φsmall & pw & ωb & pZ & of_≡ Tw
+          & pw ✕ closeE.0 & pw ✕ closeE.1 & pw ✕ Z1
+          & multiple (w * σ) (of_≡ pZE) & multiple w (of_≡ pZE) & multiple p (of_≡ Tw)
+          & (pp ✕ pσ) ✕ ωb & pwp ✕ closeT.0 & pwp ✕ closeT.1 & (pp ✕ pφ) ✕ ωb in
+      (linear facts (reify atom), linear facts (reify atom))
+
+  -- The rounded quotient is within the Stage tolerance.
+  final_real : (p r q N Λ S C σ φ : ℝ)
+      → 𝟘 ≤ p → 𝟘 ≤ N → N ≤ whole 1048576 → 𝟘 ≤ Λ → Λ ≤ S → Λ ≤ whole 202
+      → σ ≡ unit * (Λ + whole 2) → φ ≡ unit * (rat (5 // 4) * N + Λ + whole 3)
+      → q - p ≤± (σ + φ) * p * (𝟙 + rat (12 // 11) * φ) + whole 2 * stray
+      → r - q ≤± unit * (abs q + tiny / 8)
+      → C ≡ whole 2 * N + whole 68
+      → r - p ≤± unit * (C + whole 2 * S) * p + tiny
+  final_real p r q N Λ S C σ φ pp pN Nb pΛ ΛS Λ202 eσ eφ close err Ceq =
+      let pφ : 𝟘 ≤ φ = linear (pN & pΛ & of_≡ eφ) (reify atom) in
+      let φsmall : φ ≤ rat (1 // 12) = linear (Nb & Λ202 & of_≡ eφ) (reify atom) in
+      let sφ : σ + φ ≤ rat (79 // 1000) = linear (Nb & Λ202 & of_≡ eφ & of_≡ eσ) (reify atom) in
+      let base =
+        pN & pΛ & Nb & Λ202 & close.0 & close.1 & sφ ✕ (pφ ✕ pp) & sφ ✕ pp & φsmall ✕ pp & pp
+          & pφ ✕ pp in
+      let aq : abs q ≤ rat (11 // 10) * p + whole 4 * stray =
+        abs-≤ q _ (linear base (reify atom), linear base (reify atom)) in
+      let facts =
+        base & err.0 & err.1 & aq & of_≡ Ceq & pp ✕ pN & pp ✕ ΛS & pp ✕ Λ202
+          & multiple p (of_≡ eσ) & multiple p (of_≡ eφ) & multiple p (of_≡ Ceq) in
+      (linear facts (reify atom), linear facts (reify atom))

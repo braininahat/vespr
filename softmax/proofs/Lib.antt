@@ -4,6 +4,7 @@ pub mod Sums
 pub mod Top
 pub mod Weights
 pub mod Total
+pub mod Final
 
 from Rattle.softmax.crate.needs use
     softmax-loop-k-init-goal, softmax-loop-k-preserved-goal, softmax-loop-k-2-init-goal,
