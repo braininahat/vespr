@@ -2,6 +2,8 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Loop
 pub mod Tanh
+pub mod Consts
+pub mod Arg
 
 from Rattle.gelu.crate.needs use
     gelu-loop-j-init-goal, gelu-gelu_one-y-requires-goal, gelu-loop-j-preserved-goal,

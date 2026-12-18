@@ -1,0 +1,48 @@
+-- The constants: the floats in the code, and √(2/π).
+from Rattle.lemmas.specs.Prelude use
+    abs, atom, follows, inl, inr, linear, multiple, of_≡, ap, refl, subst, sym, whole, ℕ, ℝ, ℝ_field,
+    𝟘, 𝟙, ◌&◌, ◌*◌, ◌+◌, ◌-◌, ◌∙◌, ◌≡◌, ◌≤±◌, ◌≤◌, ◌<◌, ◌✕◌, ≤_antisymm, ≤_of_<, ≤_stable, mul-inv, rat,
+    neg, ◌//◌, ℝ_archimedean, ℝ_complete, sqrt, sqrt_nonneg, sqrt-mul-sqrt_of_nonneg, Float, binary32
+from RattleIeee.Bits use of_bits
+from Rattle.kernels.specs use real
+from RattleFloats.Value use val
+from reals.Analysis.Pi use π, π_irrational
+from reals.Field.CompleteField use In, inv
+
+from reals.Analysis.Pi use In-π
+from reals.Field.Strict use inv-pos
+from reals.Field.FieldLaws use rat_mono, ≤_trans
+from Rattle.lemmas.specs.Reals use by_margin
+from Rattle.core.specs.Lemmas.Numbers.Elementary.PiDigits use quarter_digits_hold, quarter_low, quarter_high
+use reals.Rational.Rat as Q
+
+pub kf_value : real (of_bits binary32 1027024659) ≡ rat (12003091 // 268435456)
+unfolding val
+kf_value = refl
+
+abbrev pub c_exact : ℝ
+c_exact = sqrt (whole 2 * inv π (π_irrational _))
+
+pub π/2_digits : In (rat (15707963267 // 10000000000)) (rat (15707963268 // 10000000000)) (rat (1 // 2) * π)
+π/2_digits =
+    (≤_trans _ _ _ (rat_mono ℝ _ quarter_low unfold Q.computes in tt) quarter_digits_hold.0,
+      ≤_trans _ _ _ quarter_digits_hold.1 (rat_mono ℝ quarter_high _ unfold Q.computes in tt))
+
+mod _ where
+  unfolding follows
+
+  -- √(2/π) to eight places.
+  pub c_bounds : (𝟘 ≤ c_exact) × (rat (79788455 // 100000000) ≤ c_exact) × (c_exact ≤ rat (79788457 // 100000000))
+  c_bounds =
+      let π-pos : 𝟘 < π = by_margin 0 (linear In-π.0 (reify atom)) in
+      let h = π_irrational _ in
+      let i-pos = ≤_of_< _ _ (inv-pos π h π-pos) in
+      let pc = sqrt_nonneg (whole 2 * inv π h) in
+      let sq = sqrt-mul-sqrt_of_nonneg (whole 2 * inv π h) (linear i-pos (reify atom)) in
+      let mi = mul-inv π h in
+      let pπ : 𝟘 ≤ π = linear In-π.0 (reify atom) in
+      let digits = π/2_digits in
+      let facts = multiple π (of_≡ sq) & of_≡ mi & digits.0 & digits.1 & pc & pπ in
+      (pc,
+        ≤_stable _ _ λ k. linear (facts & (k ✕ pc) ✕ pπ & k ✕ pπ) (reify atom),
+        ≤_stable _ _ λ k. linear (facts & (k ✕ pc) ✕ pπ & k ✕ pπ) (reify atom))
