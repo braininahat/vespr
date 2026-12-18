@@ -1,0 +1,69 @@
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, leb, ltb, all_below, of_all_below, eqb-eq-true_iff, eqb-eq-false_iff, ltb-eq-true_iff, ltb-eq-false_iff
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.Path use ◌≡◌, refl, ap, sym, ◌∙◌, subst
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌, inl, inr
+from std.Option use Option, Option-elim, none, some
+from vespr.Files use byte_char, char_byte, char_byte_below
+from Rattle.tables.specs use cand, checked
+
+abbrev opt_eq : Option ℕ → Option ℕ → Bool
+opt_eq none none = true
+opt_eq none (some y) = false
+opt_eq (some x) none = false
+opt_eq (some x) (some y) = eqb x y
+
+opt_eq_sound : (a b : Option ℕ) → opt_eq a b ≡ true → a ≡ b
+opt_eq_sound none none h = refl
+opt_eq_sound none (some y) h = grind
+opt_eq_sound (some x) none h = grind
+opt_eq_sound (some x) (some y) h = ap some ((eqb-eq-true_iff x y).0 h)
+
+below_none : (n c : ℕ) → ((b : ℕ) → b < n → eqb (byte_char b) c ≡ false) → char_byte_below n c ≡ none
+unfolding char_byte_below Option-elim
+below_none zero c h = refl
+below_none (suc n) c h =
+    let r : char_byte_below n c ≡ none = below_none n c (λ b l. h b omega) in
+    let e : eqb (byte_char n) c ≡ false = h n omega in
+    rw (r, e) refl
+
+small_chars : (b : ℕ) → b < 256 → byte_char b < 324
+small_chars b h = (ltb-eq-true_iff _ 324).0 (of_all_below 256 (λ k. ltb (byte_char k) 324) refl b h)
+
+split_at : (a b : ℕ) (x : Bool) → ltb a b ≡ x → (a < b) ⊎ (b ≤ a)
+split_at a b true h = inl (grind_qf)
+split_at a b false h = inr (grind_qf)
+
+split : (a b : ℕ) → (a < b) ⊎ (b ≤ a)
+split a b = split_at a b (ltb a b) refl
+
+pub char_byte_is : (c : ℕ) → char_byte c ≡ checked c
+unfolding char_byte_below Option-elim
+char_byte_is c = elim (split c 324) [
+    | inl l ↦ opt_eq_sound (char_byte c) (checked c) (of_all_below 324 (λ k. opt_eq (char_byte k) (checked k)) refl c l)
+    | inr l ↦
+        let n : char_byte c ≡ none = below_none 256 c (λ b h. let s = small_chars b h in (eqb-eq-false_iff _ c).1 (λ e. absurd omega)) in
+        let a1 : ltb c 256 ≡ false = (ltb-eq-false_iff c 256).1 omega in
+        let a2 : ltb c 289 ≡ false = (ltb-eq-false_iff c 289).1 omega in
+        let a3 : ltb c 323 ≡ false = (ltb-eq-false_iff c 323).1 omega in
+        let a4 : eqb c 323 ≡ false = (eqb-eq-false_iff c 323).1 (λ e. absurd omega) in
+        let m : checked c ≡ none = rw (a1, a2, a3, a4) refl in
+        n ∙ sym m
+    ]
+
+pub cand_none : (c : ℕ) → cand c ≡ none → char_byte c ≡ none
+unfolding Option-elim
+cand_none c h = char_byte_is c ∙ rw (h) refl
+
+pub cand_hit : (c b : ℕ) → cand c ≡ some b → byte_char b ≡ c → char_byte c ≡ some b
+unfolding Option-elim
+cand_hit c b h e =
+    let q : eqb (byte_char b) c ≡ true = (eqb-eq-true_iff _ c).1 e in
+    char_byte_is c ∙ rw (h, q) refl
+
+pub cand_miss : (c b : ℕ) → cand c ≡ some b → ¬ (byte_char b ≡ c) → char_byte c ≡ none
+unfolding Option-elim
+cand_miss c b h e =
+    let q : eqb (byte_char b) c ≡ false = (eqb-eq-false_iff _ c).1 e in
+    char_byte_is c ∙ rw (h, q) refl

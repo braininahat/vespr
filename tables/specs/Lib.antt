@@ -29,6 +29,10 @@ Read f bytes none = (t : List ℕ) → IsText bytes t → f t ≡ none
 abbrev pub cand : ℕ → Option ℕ
 cand c = cond (ltb c 256) (some c) (cond (ltb c 289) (some (c - 256)) (cond (ltb c 323) (some (c - 162)) (cond (eqb c 323) (some 173) none)))
 
+-- A byte, if any.
+abbrev pub Small : Option ℕ → Type 0
+Small o = (b : ℕ) → o ≡ some b → b < 256
+
 abbrev pub checked : ℕ → Option ℕ
 checked c = Option-elim (cand c) none λ b. cond (eqb (byte_char b) c) (some b) none
 
@@ -69,3 +73,7 @@ LineGives l (some (some p)) = (R : Option Merges) → ml_step l R ≡ then R λ 
 -- The pair that a line splits into, after the text p before it.
 abbrev pub pre : List ℕ → Option (List ℕ × List ℕ) → Option (List ℕ × List ℕ)
 pre p o = then o λ h. some (p ++ h.0, h.1)
+
+-- The list xs, then those of o, if it has them.
+abbrev pub after {ℓ} : {A : Type ℓ} → List A → Option (List A) → Option (List A)
+after xs o = Option-elim o none λ ys. some (xs ++ ys)

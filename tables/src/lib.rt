@@ -44,22 +44,31 @@ fn byte_char(b: u32) -> u32
     }
 }
 
+/// The one byte that character c might stand for.
+#[total]
+fn candidate(c: u32) -> Option<u32>
+    ensures value { result ≡ specs.cand c }
+    ensures small { specs.Small result }
+{
+    if c < 256 {
+        Some(c)
+    } else if c < 289 {
+        Some(c - 256)
+    } else if c < 323 {
+        Some(c - 162)
+    } else if c == 323 {
+        Some(173)
+    } else {
+        None
+    }
+}
+
 /// The byte that character c stands for, if any: the one byte that might, checked.
 #[total]
 fn char_byte(c: u32) -> Option<u8>
     ensures { result ≡ spec_char_byte c }
 {
-    let b: u32 = if c < 256 {
-        c
-    } else if c < 289 {
-        c - 256
-    } else if c < 323 {
-        c - 162
-    } else if c == 323 {
-        173
-    } else {
-        return None;
-    };
+    let Some(b) = candidate(c) else { return None };
     if byte_char(b) == c { Some(b as u8) } else { None }
 }
 

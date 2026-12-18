@@ -1,0 +1,208 @@
+-- merges.txt: its lines, one at a time, and the pair that a line splits into.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, ltb, eqb-eq-false_iff, eqb-eq-true_iff, ltb-eq-true_iff, ltb-eq-false_iff
+from native.List use drop, get_elem?, length, take, take-length
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.Path use ◌≡◌, refl, ap, sym, ◌∙◌, subst
+from std.List use List, [], ◌∷◌, ◌++◌, append_assoc, append-nil
+from std.Option use Option, Option-elim, none, some
+from vespr.Json use then
+from vespr.Files use lines, merge_lines, merges_of, halves, token_bytes
+from Rattle.tables.specs use FirstLine, after_line, len0, ml_step, no_space, pre, prepend
+from Rattle.tables.crate.proofs.Lists use drop_at, drop_end, take_at, get_elem?-lt
+
+pub ml_is : (l : List ℕ) (ls : List (List ℕ)) → merge_lines (l ∷ ls) ≡ ml_step l (merge_lines ls)
+unfolding merge_lines
+ml_is [] ls = refl
+ml_is (c ∷ cs) ls = refl
+
+-- ---- The first line
+
+lines-ne-go : (c : ℕ) (x : Bool) (L : List (List ℕ))
+    → cond x ([] ∷ L) (elim L [ [] ↦ [ [ c ] ] | l ∷ ls ↦ (c ∷ l) ∷ ls ]) ≡ [] → ⊥
+lines-ne-go c true L e = grind
+lines-ne-go c false [] e = grind
+lines-ne-go c false (l ∷ ls) e = grind
+
+lines-ne : (s : List ℕ) → lines s ≡ [] → ⊥
+unfolding lines
+lines-ne [] e = grind
+lines-ne (c ∷ cs) e = lines-ne-go c (eqb c 10) (lines cs) e
+
+prepend-ne : (L : List (List ℕ)) → (L ≡ [] → ⊥) → prepend [] L ≡ L
+prepend-ne [] n = absurd (n refl)
+prepend-ne (l ∷ ls) n = refl
+
+pub line-init : (s : List ℕ) → lines s ≡ prepend [] (lines s)
+line-init s = sym (prepend-ne (lines s) (lines-ne s))
+
+prepend-prepend : (p : List ℕ) (v : ℕ) (L : List (List ℕ)) → prepend p (prepend [ v ] L) ≡ prepend (p ++ [ v ]) L
+prepend-prepend p v [] = refl
+prepend-prepend p v (l ∷ ls) = ap (λ x. x ∷ ls) (sym (append_assoc p [ v ] l))
+
+lc-go : (v : ℕ) (L : List (List ℕ)) → elim L [ [] ↦ [ [ v ] ] | l ∷ ls ↦ (v ∷ l) ∷ ls ] ≡ prepend [ v ] L
+lc-go v [] = refl
+lc-go v (l ∷ ls) = refl
+
+lines-cons : (v : ℕ) (r : List ℕ) → ¬ (v ≡ 10) → lines (v ∷ r) ≡ prepend [ v ] (lines r)
+unfolding lines
+lines-cons v r h =
+    let f : eqb v 10 ≡ false = (eqb-eq-false_iff v 10).1 h in
+    rw (f) (lc-go v (lines r))
+
+pub line-step : (s : List ℕ) (i v : ℕ) → get_elem? s i ≡ some v → ¬ (v ≡ 10)
+    → prepend (take i s) (lines (drop i s)) ≡ prepend (take (i + 1) s) (lines (drop (i + 1) s))
+line-step s i v h n =
+    rw (drop_at s i v h, take_at s i v h) (ap (prepend (take i s)) (lines-cons v (drop (i + 1) s) n) ∙ prepend-prepend (take i s) v _)
+
+pub line-end : (s : List ℕ) (i : ℕ) → i ≤ length s → length s ≤ i → lines s ≡ prepend (take i s) (lines (drop i s))
+    → FirstLine s i
+unfolding lines
+line-end s i h1 h2 e =
+    let f : ltb i (length s) ≡ false = (ltb-eq-false_iff i (length s)).1 h2 in
+    let g : lines s ≡ prepend (take i s) [ [] ] = rw (drop_end s i h2) at e in
+    rw (f) (g ∙ ap (λ x. x ∷ []) (append-nil (take i s)))
+
+pub line-feed : (s : List ℕ) (i : ℕ) → get_elem? s i ≡ some 10 → lines s ≡ prepend (take i s) (lines (drop i s))
+    → FirstLine s i
+unfolding lines
+line-feed s i h e =
+    let lt = get_elem?-lt s i 10 h in
+    let f : ltb i (length s) ≡ true = (ltb-eq-true_iff i (length s)).1 lt in
+    let g : lines s ≡ prepend (take i s) ([] ∷ lines (drop (i + 1) s)) = rw (drop_at s i 10 h) at e in
+    rw (f) (g ∙ ap (λ x. x ∷ lines (drop (i + 1) s)) (append-nil (take i s)))
+
+-- ---- merges.txt's first line
+
+pub mo-header-go : (s : List ℕ) (L' : List (List ℕ)) (L : List ℕ) (AL : List (List ℕ))
+    → lines s ≡ elim L' [ [] ↦ [ [ 35 ] ] | l ∷ ls ↦ (35 ∷ l) ∷ ls ] → lines s ≡ L ∷ AL
+    → merges_of s ≡ merge_lines AL
+mo-header-go s [] L AL e f =
+    let g : AL ≡ [] = cc only (sym f ∙ e) in
+    rw (e, g) refl
+mo-header-go s (l ∷ ls) L AL e f =
+    let g : AL ≡ ls = cc only (sym f ∙ e) in
+    rw (e, g) refl
+
+-- A first line that starts with # is a header.
+pub mo-header : (s : List ℕ) (L : List ℕ) (AL : List (List ℕ)) → get_elem? s 0 ≡ some 35 → lines s ≡ L ∷ AL
+    → merges_of s ≡ merge_lines AL
+unfolding lines
+mo-header s L AL h f =
+    let d : s ≡ 35 ∷ drop 1 s = drop_at s 0 35 h in
+    let e : lines s ≡ elim (lines (drop 1 s)) [ [] ↦ [ [ 35 ] ] | l ∷ ls ↦ (35 ∷ l) ∷ ls ] = rw (d) refl in
+    mo-header-go s (lines (drop 1 s)) L AL e f
+
+mo-plain-go : (s : List ℕ) (l : List ℕ) (ls : List (List ℕ)) → lines s ≡ l ∷ ls
+    → ((c : ℕ) (cs : List ℕ) → l ≡ c ∷ cs → ¬ (c ≡ 35)) → merges_of s ≡ merge_lines (lines s)
+mo-plain-go s [] ls e h = rw (e) refl
+mo-plain-go s (c ∷ cs) ls e h =
+    let f : eqb c 35 ≡ false = (eqb-eq-false_iff c 35).1 (h c cs refl) in
+    rw (e, f) refl
+
+take-head : (k c c' : ℕ) (cs r : List ℕ) → take k (c ∷ cs) ≡ c' ∷ r → c' ≡ c
+take-head zero c c' cs r e = grind
+take-head (suc k) c c' cs r e = cc only e
+
+-- Otherwise there is no header.
+pub mo-plain : (s : List ℕ) (k c : ℕ) → get_elem? s 0 ≡ some c → ¬ (c ≡ 35) → FirstLine s k
+    → merges_of s ≡ merge_lines (lines s)
+mo-plain s k c h n f =
+    let d : s ≡ c ∷ drop 1 s = drop_at s 0 c h in
+    mo-plain-go s (take k s) (after_line s k) f
+      (λ c' cs e. let t : take k (c ∷ drop 1 s) ≡ c' ∷ cs = rw (sym d) e in
+        let q : c' ≡ c = take-head k c c' (drop 1 s) cs t in λ z. n (sym q ∙ z))
+
+pub mo-empty : (s : List ℕ) → length s ≡ 0 → merges_of s ≡ merge_lines (lines s)
+unfolding merge_lines lines
+mo-empty s h = let d : s ≡ [] = drop_end s 0 omega in rw (d) refl
+
+-- One line, in front of the lines after it.
+pub ml-first : (s : List ℕ) (k : ℕ) → FirstLine s k
+    → merge_lines (lines s) ≡ ml_step (take k s) (merge_lines (after_line s k))
+ml-first s k f = rw (f) (ml_is (take k s) (after_line s k))
+
+-- ---- A line's two halves
+
+pub ns-step : (s : List ℕ) (i v : ℕ) → get_elem? s i ≡ some v → ¬ (v ≡ 32)
+    → no_space (drop i s) ≡ no_space (drop (i + 1) s)
+ns-step s i v h n = let f : eqb v 32 ≡ false = (eqb-eq-false_iff v 32).1 n in rw (drop_at s i v h, f) refl
+
+pub ns-hit : (s : List ℕ) (i : ℕ) → get_elem? s i ≡ some 32 → no_space (drop i s) ≡ false
+ns-hit s i h = rw (drop_at s i 32 h) refl
+
+pub ns-end : (s : List ℕ) (i : ℕ) → length s ≤ i → no_space (drop i s) ≡ true
+ns-end s i h = rw (drop_end s i h) refl
+
+pub hv-init : (l : List ℕ) → halves l ≡ pre (take 0 l) (halves (drop 0 l))
+unfolding Option-elim
+hv-init l = go (halves l)
+  where
+    go : (o : Option (List ℕ × List ℕ)) → o ≡ pre [] o
+    go none = refl
+    go (some h) = refl
+
+pre-step : (p : List ℕ) (v : ℕ) (o : Option (List ℕ × List ℕ))
+    → pre p (then o λ h. some (v ∷ h.0, h.1)) ≡ pre (p ++ [ v ]) o
+unfolding Option-elim
+pre-step p v none = refl
+pre-step p v (some h) = ap (λ x. some (x, h.1)) (sym (append_assoc p [ v ] h.0))
+
+pub hv-step : (l : List ℕ) (i v : ℕ) → get_elem? l i ≡ some v → ¬ (v ≡ 32)
+    → pre (take i l) (halves (drop i l)) ≡ pre (take (i + 1) l) (halves (drop (i + 1) l))
+unfolding halves
+hv-step l i v h n =
+    let f : eqb v 32 ≡ false = (eqb-eq-false_iff v 32).1 n in
+    rw (drop_at l i v h, take_at l i v h, f) (pre-step (take i l) v (halves (drop (i + 1) l)))
+
+pub hv-end : (l : List ℕ) (i : ℕ) → length l ≤ i → pre (take i l) (halves (drop i l)) ≡ none
+unfolding halves Option-elim
+hv-end l i h = rw (drop_end l i h) refl
+
+pub hv-space : (l : List ℕ) (i : ℕ) → get_elem? l i ≡ some 32
+    → pre (take i l) (halves (drop i l)) ≡ cond (no_space (drop (i + 1) l)) (some (take i l, drop (i + 1) l)) none
+unfolding halves Option-elim
+hv-space l i h = rw (drop_at l i 32 h) (go (no_space (drop (i + 1) l)))
+  where
+    go : (x : Bool) → pre (take i l) (cond x (some ([], drop (i + 1) l)) none) ≡ cond x (some (take i l, drop (i + 1) l)) none
+    go true = ap (λ y. some (y, drop (i + 1) l)) (append-nil (take i l))
+    go false = refl
+
+-- ---- What a line gives
+
+len0-is : (a : List ℕ) → len0 a ≡ length a
+len0-is [] = refl
+len0-is (x ∷ xs) = ap suc (len0-is xs)
+
+ml-open : (l : List ℕ) (R : Option (List (List ℕ × List ℕ))) → 0 < length l
+    → ml_step l R ≡ then (halves l) (λ h. then (token_bytes h.0) λ a. then (token_bytes h.1) λ b.
+        cond (ltb 0 (len0 a) && ltb 0 (len0 b)) (then R λ rest. some ((a, b) ∷ rest)) none)
+ml-open [] R h = absurd omega
+ml-open (c ∷ cs) R h = refl
+
+pub ml-none : (l : List ℕ) (R : Option (List (List ℕ × List ℕ))) → 0 < length l → halves l ≡ none
+    → ml_step l R ≡ none
+unfolding Option-elim
+ml-none l R h e = rw (ml-open l R h, e) refl
+
+pub ml-a : (l x y : List ℕ) (R : Option (List (List ℕ × List ℕ))) → 0 < length l → halves l ≡ some (x, y)
+    → token_bytes x ≡ none → ml_step l R ≡ none
+unfolding Option-elim
+ml-a l x y R h e ta = rw (ml-open l R h, e, ta) refl
+
+pub ml-b : (l x y a : List ℕ) (R : Option (List (List ℕ × List ℕ))) → 0 < length l → halves l ≡ some (x, y)
+    → token_bytes x ≡ some a → token_bytes y ≡ none → ml_step l R ≡ none
+unfolding Option-elim
+ml-b l x y a R h e ta tb = rw (ml-open l R h, e, ta, tb) refl
+
+pub ml-empty : (l x y a b : List ℕ) (R : Option (List (List ℕ × List ℕ))) → 0 < length l → halves l ≡ some (x, y)
+    → token_bytes x ≡ some a → token_bytes y ≡ some b → (ltb 0 (length a) && ltb 0 (length b)) ≡ false
+    → ml_step l R ≡ none
+unfolding Option-elim
+ml-empty l x y a b R h e ta tb n = rw (ml-open l R h, e, ta, tb, len0-is a, len0-is b, n) refl
+
+pub ml-pair : (l x y a b : List ℕ) (R : Option (List (List ℕ × List ℕ))) → 0 < length l → halves l ≡ some (x, y)
+    → token_bytes x ≡ some a → token_bytes y ≡ some b → (ltb 0 (length a) && ltb 0 (length b)) ≡ true
+    → ml_step l R ≡ then R λ rest. some ((a, b) ∷ rest)
+unfolding Option-elim
+ml-pair l x y a b R h e ta tb n = rw (ml-open l R h, e, ta, tb, len0-is a, len0-is b, n) refl

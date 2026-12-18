@@ -1,2 +1,54 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.List use drop, length, take
+from std.List use map
+from std.Path use ◌≡◌
+from Rattle.tables.crate.given use
+    line_length-given, merge_line-given, merges-given, no_space-given, token_bytes-given, vocab_entries-given
+from Rattle.tables.specs use after, no_space as spec_no_space, pre, prepend
+from Rattle.json.specs use members
+from vespr.Tokenizer use all_some
+from vespr.Files use char_byte, halves, lines, merge_lines, merges_of, token_bytes as spec_token_bytes, vocab_entries as spec_vocab_entries
+
+abbrev pub token_bytes {𝓁} : token_bytes-given {𝓁, _}
+token_bytes = record {
+  loop-i = λ now. (now.i ≤ length now.text.now)
+    × (spec_token_bytes now.text.now ≡ after now.out (all_some (map char_byte (drop now.i now.text.now))));
+  loop-i-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub vocab_entries {𝓁} : vocab_entries-given {𝓁, _}
+vocab_entries = record {
+  loop-i = λ now. (now.i ≤ length now.ms.now)
+    × (spec_vocab_entries (members now.ms.now) ≡ after now.out (spec_vocab_entries (members (drop now.i now.ms.now))));
+  loop-i-measure = λ now. length now.ms - now.i;
+}
+
+abbrev pub no_space {𝓁} : no_space-given {𝓁, _}
+no_space = record {
+  loop-i = λ now. (now.i ≤ length now.s.now) × (spec_no_space now.s.now ≡ spec_no_space (drop now.i now.s.now));
+  loop-i-measure = λ now. length now.s - now.i;
+}
+
+abbrev pub line_length {𝓁} : line_length-given {𝓁, _}
+line_length = record {
+  loop-i = λ now. (now.i ≤ length now.s.now)
+    × (lines now.s.now ≡ prepend (take now.i now.s.now) (lines (drop now.i now.s.now)));
+  loop-i-measure = λ now. length now.s - now.i;
+}
+
+abbrev pub merge_line {𝓁} : merge_line-given {𝓁, _}
+merge_line = record {
+  loop-i = λ now. (now.i ≤ length now.line.now) × (now.n ≡ length now.line.now)
+    × (halves now.line.now ≡ pre (take now.i now.line.now) (halves (drop now.i now.line.now)));
+  loop-i-measure = λ now. length now.line - now.i;
+}
+
+abbrev pub merges {𝓁} : merges-given {𝓁, _}
+merges = record {
+  loop-pos = λ now. (now.pos ≤ length now.text.now) × (now.n ≡ length now.text.now)
+    × (merges_of now.text.now ≡ after now.out (merge_lines (lines (drop now.pos now.text.now))));
+  loop-pos-measure = λ now. length now.text + 1 - now.pos;
+}
