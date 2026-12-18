@@ -4,6 +4,7 @@ pub mod Loop
 pub mod Tanh
 pub mod Consts
 pub mod Arg
+pub mod Combine
 
 from Rattle.gelu.crate.needs use
     gelu-loop-j-init-goal, gelu-gelu_one-y-requires-goal, gelu-loop-j-preserved-goal,
