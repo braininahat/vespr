@@ -4,7 +4,8 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
 from native.List use drop, length
 use Rattle.json.crate.given as given
-from Rattle.json.crate.given use lit-given, skip_ws-given
+from Rattle.json.crate.given use chars-given, lit-given, skip_ws-given
+from Rattle.json.crate.proofs.Strings use chars_after
 from Rattle.json.crate.proofs.Sizes use size
 from std.Path use ◌≡◌
 use vespr.Json as spec
@@ -25,4 +26,12 @@ lit = record {
       × (spec.after now.word.now (drop now.pos now.text.now)
           ≡ spec.after (drop now.i now.word.now) (drop (now.pos + now.i) now.text.now));
   loop-i-measure = λ now. length now.word - now.i;
+}
+
+abbrev pub chars {𝓁} : chars-given {𝓁, _}
+chars = record {
+  loop-g = λ now. (now.p ≤ length now.text.now)
+      × (spec.chars now.fuel (drop now.pos now.text.now)
+          ≡ chars_after now.out (spec.chars now.g (drop now.p now.text.now)));
+  loop-g-measure = λ now. now.g;
 }

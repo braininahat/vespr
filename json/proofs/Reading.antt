@@ -1,0 +1,109 @@
+-- The answers for `chars`.
+from RattleGenerated.Prelude use ThisTarget
+mod Reading ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use inl, inr
+from Rattle.json.crate.needs use
+    chars-loop-g-init-goal, chars-returns-then-c-eq34-goal, chars-returns-else-escape-goal,
+    chars-returns-then-c-lt32-goal, chars-loop-g-preserved-goal, chars-returns-goal
+from Rattle.json.crate.proofs.Parsing use parsed_none, parsed_some
+from Rattle.json.crate.proofs.Strings use
+    chars_after, chars_after_close, chars_after_cons, chars_after_nil, chars_after_none, chars_control,
+    chars_empty, chars_escape_none, chars_escape_some, chars_plain, chars_quote
+from Rattle.json.crate.proofs.Text use drop_at, drop_end
+from native.List use drop, length
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from vespr.Json use chars, then
+from std.Option use none, some
+
+pub chars-loop-g-init {𝓁} : chars-loop-g-init-goal {𝓁}
+chars-loop-g-init known =
+    let t = known.args.text.now in
+    let o = chars known.args.fuel (drop known.args.pos t) in
+    (known.requires, rw known.new-out.ensures.value (sym (chars_after_nil o)))
+
+pub chars-returns-then-c-eq34 {𝓁} : chars-returns-then-c-eq34-goal {𝓁}
+chars-returns-then-c-eq34 known =
+    let t = known.args.text.now in
+    let inv = known.loop-g.invariant in
+    let p = known.loop-g.p in
+    let g = known.loop-g.g in
+    let more : g ≡ suc (g - 1) = omega only known.if-g-gt0.is in
+    let dp = drop_at t p _ known.element-text.is in
+    let step : chars g (drop p t) ≡ some ([], drop (p + 1) t) =
+      rw (dp, known.if-c-eq34.is) (chars_quote g (g - 1) _ more) in
+    (inv.1 ∙ ap (chars_after known.loop-g.out) step ∙ chars_after_close _ _,
+     omega only (known.if-p-len.is, known.len.ensures.value))
+
+pub chars-returns-else-escape {𝓁} : chars-returns-else-escape-goal {𝓁}
+chars-returns-else-escape known =
+    let t = known.args.text.now in
+    let inv = known.loop-g.invariant in
+    let p = known.loop-g.p in
+    let g = known.loop-g.g in
+    let more : g ≡ suc (g - 1) = omega only known.if-g-gt0.is in
+    let dp = drop_at t p _ known.element-text.is in
+    let none_e = parsed_none t _ _ known.escape-e.ensures.value known.in-None.is in
+    let step : chars g (drop p t) ≡ _ =
+      rw (dp, known.if-c-eq92.is) (chars_escape_none g (g - 1) _ more none_e) in
+    inv.1 ∙ ap (chars_after known.loop-g.out) step ∙ chars_after_none _
+
+pub chars-returns-then-c-lt32 {𝓁} : chars-returns-then-c-lt32-goal {𝓁}
+chars-returns-then-c-lt32 known =
+    let t = known.args.text.now in
+    let inv = known.loop-g.invariant in
+    let p = known.loop-g.p in
+    let g = known.loop-g.g in
+    let more : g ≡ suc (g - 1) = omega only known.if-g-gt0.is in
+    let dp = drop_at t p _ known.element-text.is in
+    let step : chars g (drop p t) ≡ _ =
+      rw dp (chars_control g (g - 1) _ _ more known.if-c-eq34.is known.if-c-eq92.is known.if-c-lt32.is) in
+    inv.1 ∙ ap (chars_after known.loop-g.out) step ∙ chars_after_none _
+
+pub chars-loop-g-preserved {𝓁} : chars-loop-g-preserved-goal {𝓁}
+chars-loop-g-preserved known =
+    let t = known.args.text.now in
+    let inv = known.loop-g.invariant in
+    let p = known.loop-g.p in
+    let g = known.loop-g.g in
+    let out = known.loop-g.out in
+    let more : g ≡ suc known.g.result = omega only (known.if-g-gt0.is, known.g.is) in
+    let dp = drop_at t p _ known.element-text.is in
+    elim known.if-c-eq92.branch [
+    | inl way ↦
+        let e = parsed_some t _ _ way.in-Some.field-0 way.escape-e.ensures.value way.in-Some.is in
+        let x = way.in-Some.field-0 in
+        let step : chars g (drop p t) ≡ then (chars known.g.result (drop x.1 t)) (λ y. some (x.0 ∷ y.0, y.1)) =
+          rw (dp, way.if-c-eq92.is) (chars_escape_some g known.g.result _ _ _ more e.0) in
+        let pushed = way.out-is ∙ way.push.ensures.value in
+        (rw way.p-is e.1,
+         inv.1 ∙ ap (chars_after out) step ∙ chars_after_cons _ _ _
+           ∙ ap (λ o. chars_after o (chars known.g.result (drop x.1 t))) (sym pushed)
+           ∙ ap (λ q. chars_after known.if-c-eq92.out (chars known.g.result (drop q t))) (sym way.p-is))
+    | inr way ↦
+        let c = known.element-text.value in
+        let step : chars g (drop p t) ≡ then (chars known.g.result (drop (p + 1) t)) (λ y. some (c ∷ y.0, y.1)) =
+          rw dp (chars_plain g known.g.result c _ more known.if-c-eq34.is way.if-c-eq92.is way.if-c-lt32.is) in
+        let pushed = way.out-is ∙ way.push-else-c-lt32.ensures.value in
+        let moved : known.if-c-eq92.p ≡ p + 1 = way.p-is ∙ way.p.is in
+        (omega only (moved, known.if-p-len.is, known.len.ensures.value),
+         inv.1 ∙ ap (chars_after out) step ∙ chars_after_cons _ _ _
+           ∙ ap (λ x. chars_after x (chars known.g.result (drop (p + 1) t))) (sym pushed)
+           ∙ ap (λ q. chars_after known.if-c-eq92.out (chars known.g.result (drop q t))) (sym moved))
+    ]
+
+pub chars-returns {𝓁} : chars-returns-goal {𝓁}
+unfolding chars
+chars-returns known =
+    let t = known.args.text.now in
+    let inv = known.loop-g.invariant in
+    let p = known.loop-g.p in
+    let g = known.loop-g.g in
+    let out = known.loop-g.out in
+    let step : chars g (drop p t) ≡ _ = elim known.not-then-g-gt0.branch [
+    | inl way ↦ let z : g ≡ 0 = omega only way.if-g-gt0.is in rw z refl
+    | inr way ↦ rw (drop_end t p (omega only (way.if-p-len.is, way.len.ensures.value))) (chars_empty g)
+    ] in
+    inv.1 ∙ ap (chars_after out) step ∙ chars_after_none _

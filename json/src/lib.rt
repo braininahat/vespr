@@ -171,3 +171,33 @@ pub fn escape(text: &[u32], pos: usize) -> Option<(u32, usize)>
         None
     }
 }
+
+/// The code points of a string up to its closing quote, and the position after that quote;
+/// pos is just after the opening quote. As the Spec, it reads at most fuel code points.
+#[total]
+pub fn chars(text: &[u32], pos: usize, fuel: usize) -> Option<(Vec<u32>, usize)>
+    requires { pos ≤ length text.now }
+    ensures { specs.Parsed text.now (spec.chars fuel (drop pos text.now)) result }
+{
+    let mut out: Vec<u32> = Vec::new();
+    let mut p = pos;
+    let mut g = fuel;
+    while g > 0 && p < text.len() {
+        let c = text[p];
+        if c == 34 {
+            return Some((out, p + 1));
+        }
+        if c == 92 {
+            let Some((e, q)) = escape(text, p + 1) else { return None };
+            out.push(e);
+            p = q;
+        } else if c < 32 {
+            return None;
+        } else {
+            out.push(c);
+            p += 1;
+        }
+        g -= 1;
+    }
+    None
+}
