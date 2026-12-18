@@ -131,8 +131,8 @@ chars (suc f) (c ∷ cs) =
         (then (escape cs) λ e. then (chars f e.1) λ r. some (e.0 ∷ r.0, r.1))
         (cond (ltb c 32) none (then (chars f cs) λ r. some (c ∷ r.0, r.1))))
 
--- Values, arrays and objects. f is fuel: each nested call has read at least one character
--- since the last, so one more than the length of the text is enough.
+-- Values, arrays and objects. f is fuel: between two characters read there are at most three
+-- nested calls, so three for each character, and three more, are enough.
 unfoldable mutual
   pub value : ℕ → List ℕ → Option (Json × List ℕ)
   value zero s = none
@@ -185,7 +185,7 @@ unfoldable mutual
 -- A whole JSON text: one value, with only whitespace around it.
 abbrev pub parse : List ℕ → Option Json
 parse s =
-    then (value (suc (length s)) s) λ v.
+    then (value (3 * suc (length s)) s) λ v.
       Option-elim (after [] v.1) none λ rest. cond (eqb (length rest) 0) (some v.0) none
 
 -- The value of the first member with this key.

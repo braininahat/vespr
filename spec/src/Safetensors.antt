@@ -2,7 +2,7 @@
 -- The file is an 8-byte little-endian header length N, N bytes of a UTF-8 JSON object, then the
 -- tensors' bytes. Each tensor's entry gives its dtype, its shape and the byte range of its data
 -- (counted from the end of the header). Only little-endian F32 tensors are read here, and every
--- element must be finite. Entries that GPT-2 does not use, such as h.N.attn.bias, are ignored.
+-- element must lie strictly between −32 and 32. Entries that GPT-2 does not use, such as h.N.attn.bias, are ignored.
 from Prim.Native.Nat use ℕ, suc, zero, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌^◌
 from native.Bool use eqb, leb, ltb
 from native.List use drop, length, take
@@ -22,10 +22,11 @@ unfoldable pub le : Bytes → ℕ
 le [] = 0
 le (b ∷ bs) = b + 256 * le bs
 
--- IEEE 754 binary32: sign, 8 exponent bits, 23 fraction bits. All ones in the exponent is an
--- infinity or a NaN, which no weight may be.
-abbrev pub f32_finite : ℕ → Bool
-f32_finite u = not (eqb (u / 8388608 % 256) 255)
+-- IEEE 754 binary32: sign, 8 exponent bits, 23 fraction bits. A weight's exponent may be at most
+-- 131, so that it lies strictly between −32 and 32; this rules out infinities and NaNs too.
+-- Layer norm then bounds every activation by the weights alone, so that none can overflow.
+abbrev pub f32_moderate : ℕ → Bool
+f32_moderate u = leb (u / 8388608 % 256) 131
 
 abbrev pub f32_value : ℕ → ℝ
 f32_value u =
@@ -82,19 +83,19 @@ PartsOf file p =
       × IsText (take n (drop 8 file)) text × (parse text ≡ some (object p.header))
       × (drop (8 + n) file ≡ p.bytes)
 
--- Element k of a tensor, and whether all of its elements are finite.
+-- Element k of a tensor, and whether all of its elements are moderate.
 abbrev pub element : Bytes → Tensor → ℕ → ℝ
 element bytes t k = f32_value (le (take 4 (drop (t.start + 4 * k) bytes)))
 
-unfoldable pub finite_from : Bytes → ℕ → ℕ → Bool
-finite_from bytes at zero = true
-finite_from bytes at (suc n) = f32_finite (le (take 4 (drop at bytes))) && finite_from bytes (at + 4) n
+unfoldable pub moderate_from : Bytes → ℕ → ℕ → Bool
+moderate_from bytes at zero = true
+moderate_from bytes at (suc n) = f32_moderate (le (take 4 (drop at bytes))) && moderate_from bytes (at + 4) n
 
--- The tensor named `name`, of this shape, within the data, with finite elements.
+-- The tensor named `name`, of this shape, within the data, with moderate elements.
 abbrev pub fits : Parts → List ℕ → List ℕ → Bool
 fits p name shape =
     Option-elim (entry p.header name) false λ t.
-      same t.shape shape && leb t.stop (length p.bytes) && finite_from p.bytes t.start (product shape)
+      same t.shape shape && leb t.stop (length p.bytes) && moderate_from p.bytes t.start (product shape)
   where
     same : List ℕ → List ℕ → Bool
     same [] [] = true

@@ -1,0 +1,15 @@
+c_attn     worst error / tolerance = 0.0091
+c_fc       worst error / tolerance = 0.0098
+c_proj     worst error / tolerance = 0.0041
+embed      worst error / tolerance = 0.5000
+gelu       worst error / tolerance = 0.0627
+ln_1       worst error / tolerance = 0.0008
+ln_2       worst error / tolerance = 0.0012
+ln_f       worst error / tolerance = 0.0005
+logits     worst error / tolerance = 0.0047
+mix        worst error / tolerance = 0.2555
+mlp_proj   worst error / tolerance = 0.0016
+residual   worst error / tolerance = 0.5000
+score      worst error / tolerance = 0.0193
+softmax    worst error / tolerance = 0.1505
+first token agrees with the oracle: 12

@@ -8,6 +8,13 @@ from vespr.Gpt2 use Config, Weights, logits
 from vespr.Linear use Vector
 from vespr.Real use whole, ℝ, ℝ_field, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from reals.Field.CompleteField use abs
+from reals.Field.FieldLaws use algebra, reify, ≤_of_<, ≤_refl
+from reals.Field.Size use ≤±_of_abs-≤, ◌≤±◌
+from reals.Solver.Linear use lin, over, ◌&◌
+from reals.Solver.Poly use follows
+from native.Decide use ℕ_discrete
+
+from std.Path use subst
 
 -- v is a best next token among the first n: no logit is higher than its.
 abbrev pub IsGreedy : ℕ → Vector → ℕ → Type 0
@@ -26,7 +33,7 @@ GreedyContinuation c W p k g N =
 -- A Certified token: by computed logits ℓ̂, each within ε of the true ones,
 -- v leads every other token by more than 2ε.
 abbrev pub Certified : ℕ → Vector → ℝ → ℕ → Type 0
-Certified n ℓ̂ ε v = (v <ℕ n) × ((u : ℕ) → u <ℕ n → u ≢ v → ℓ̂ u + whole 2 * ε < ℓ̂ v)
+Certified n ℓ̂ ε v = (v <ℕ n) × ((u : ℕ) → u <ℕ n → u ≢ v → ℓ̂ u + ε + ε < ℓ̂ v)
 
 -- Why Certified tokens matter: one is a best next token of the true logits.
 pub certified-is-greedy :
@@ -34,4 +41,15 @@ pub certified-is-greedy :
     → ((u : ℕ) → u <ℕ n → abs (ℓ̂ u - ℓ u) ≤ ε)
     → Certified n ℓ̂ ε v
     → IsGreedy n ℓ v
-certified-is-greedy n ℓ ℓ̂ ε v close cert = ?certified-is-greedy
+certified-is-greedy n ℓ ℓ̂ ε v close cert =
+    (cert.0, λ u below. elim (ℕ_discrete u v)
+      [ yes same ↦ subst (λ w. ℓ u ≤ ℓ w) same (≤_refl (ℓ u))
+      | no other ↦
+          beats (ℓ u) (ℓ̂ u) (ℓ v) (ℓ̂ v) ε
+            (≤±_of_abs-≤ _ _ (close u below)) (≤±_of_abs-≤ _ _ (close v cert.0))
+            (≤_of_< _ _ (cert.1 u below other)) ])
+  where
+    -- a token that the computed logits put more than 2ε ahead is ahead by the true ones
+    beats : (a â b b̂ e : ℝ) → â - a ≤± e → b̂ - b ≤± e → â + e + e ≤ b̂ → a ≤ b
+    beats = over (algebra ℝ) 5 _ λ ρ. simp reify λ h k l.
+        lin (h.0 & h.1 & k.0 & k.1 & l) unfold follows in tt

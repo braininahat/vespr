@@ -1,0 +1,58 @@
+-- What the program prints. It is run as `vespr WEIGHTS VOCAB MERGES N` with a prompt on standard
+-- input, and prints the N tokens that follow the prompt, as bytes, on standard output.
+-- This file states the answer as a function of the bytes it was given; the program's contract
+-- adds which files and streams it may touch, and that it exits 1 only when the answer is a refusal.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.List use get_or, length
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+from vespr.Faithful use FaithfulContinuation
+from vespr.Files use TablesOf
+from vespr.Gpt2 use Weights, gpt2_small
+from vespr.Json use digits_value
+from vespr.Safetensors use WeightsOf
+from vespr.Tokenizer use Bytes, IsText, Tables, decode, encode
+
+-- N, written in decimal digits.
+abbrev pub count_of : Bytes → Option ℕ
+count_of arg = elim arg [ [] ↦ none | c ∷ cs ↦ digits_value 0 (c ∷ cs) ]
+
+-- Everything that the program reads, and the prompt's tokens.
+pub record Inputs : Type 1 where
+  pub tables : Tables
+  pub weights : Weights
+  pub count : ℕ
+  pub ids : List ℕ
+
+-- The bytes given are what the program needs: two text files in GPT-2's forms, a weights file
+-- with GPT-2 small's tensors in safetensors form, N in decimal, and a prompt in UTF-8 that is at
+-- least one token long, has no token beyond the vocabulary, and leaves room for N more tokens.
+abbrev pub Accepts : (weights vocab merges arg prompt : Bytes) → Inputs → Type 1
+Accepts wf vf mf arg prompt i =
+    TablesOf vf mf i.tables × WeightsOf gpt2_small wf i.weights × (count_of arg ≡ some i.count)
+      × (text : List ℕ) × IsText prompt text × (encode i.tables text ≡ some i.ids)
+      × (0 < length i.ids) × (length i.ids + i.count ≤ gpt2_small.context)
+      × ((k : ℕ) → k < length i.ids → get_or i.ids k 0 < gpt2_small.vocab)
+
+-- g is a list of N tokens that may follow the prompt.
+abbrev pub Follows : Inputs → List ℕ → Type 1
+Follows i g =
+    (length g ≡ i.count)
+      × FaithfulContinuation gpt2_small i.weights (λ k. get_or i.ids k 0) (length i.ids - 1)
+          (λ k. get_or g k 0) i.count
+
+-- The program may print `out`, the generated tokens' bytes, and exit 0.
+abbrev pub Prints : (weights vocab merges arg prompt out : Bytes) → Type 1
+Prints wf vf mf arg prompt out =
+    (i : Inputs) × Accepts wf vf mf arg prompt i
+      × (g : List ℕ) × Follows i g × (decode i.tables.vocab g ≡ some out)
+
+-- The program may refuse, by exiting 1, only when it was not given what it needs, or when the
+-- tokens it generated have an id that the vocabulary does not spell.
+abbrev pub Refuses : (weights vocab merges arg prompt : Bytes) → Type 1
+Refuses wf vf mf arg prompt =
+    ((i : Inputs) → Accepts wf vf mf arg prompt i → ⊥)
+      ⊎ ((i : Inputs) × Accepts wf vf mf arg prompt i
+          × (g : List ℕ) × Follows i g × (decode i.tables.vocab g ≡ none))

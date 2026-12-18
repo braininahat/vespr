@@ -23,11 +23,11 @@ The value an Op's backward rule returns at a Kink, such as zero for ReLU at zero
 _Avoid_: subgradient, default gradient
 
 **Fast mode**:
-The binary's default way of running, which relies only on the Static bound. It is what benchmarks measure.
+The binary's default way of running, which promises a Faithful evaluation. It is what benchmarks measure.
 _Avoid_: unchecked mode, release mode
 
 **Certify mode**:
-The way of running in which the binary also computes a Runtime bound and labels each token Certified or uncertified.
+The way of running in which the binary also computes a Runtime bound and labels each token Certified or uncertified. It waits for verified derivatives.
 _Avoid_: safe mode, verified mode, debug mode
 
 **Certified token**:
@@ -38,8 +38,16 @@ _Avoid_: verified token, safe token
 A proved limit on how far one forward or backward call on the Reference path can stray from its Spec. It covers a single call, never a whole training run.
 _Avoid_: tolerance, precision guarantee
 
+**Faithful evaluation**:
+A floating-point evaluation of a model in which every stage gives a result within its Stage tolerance of its Spec, applied to the inputs that the evaluation itself computed. Fast mode's tokens come from one.
+_Avoid_: accurate run, correct rounding
+
+**Stage tolerance**:
+How far one stage of a Faithful evaluation may stray from its Spec on its own inputs: a few rounding units, times the sizes of the numbers that the stage combines.
+_Avoid_: epsilon, error bound
+
 **Static bound**:
-An Error bound proved once, ahead of time, for every input within stated ranges. It holds without any work at run time, but is loose.
+An Error bound proved once, ahead of time, for every input within stated ranges. For a deep model it compounds layer by layer until it says nothing, so no claim of the GPT-2 binary rests on one.
 _Avoid_: worst-case epsilon, a priori bound
 
 **Runtime bound**:

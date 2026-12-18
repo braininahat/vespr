@@ -1,0 +1,141 @@
+-- A Faithful evaluation of GPT-2: what a floating-point implementation may compute.
+-- Each stage's result lies within its Stage tolerance of the stage's exact meaning, applied to
+-- the inputs that the evaluation itself computed. Nothing is said about how far the stages'
+-- errors add up over the twelve blocks (docs/adr/0006).
+from Prim.Native.Nat use ℕ, suc, zero, ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌-◌ as ◌-ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌, ◌^◌ as ◌^ℕ◌
+from native.Rat use ◌//◌
+from reals.Field.CompleteField use abs
+from reals.Field.Size use ◌≤±◌
+from reals.Field.Sum use sum
+from reals.Analysis.Sqrt use sqrt-pos
+from vespr.Gpt2 use Block, Config, Weights, attention_scale, ln_ε, ln_ε-pos, width
+from vespr.Greedy use IsGreedy, joined
+from vespr.Linear use Matrix, Vector, dense, dot
+from vespr.Ops use gelu, layer_norm, mean, softmax, variance, variance_nonneg
+from vespr.Real use divide, nonneg-add-pos, rat, sqrt, whole, ℝ, ℝ_field, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+
+-- The unit of rounding: 2⁻²⁴, for f32 rounded to nearest.
+abbrev pub unit : ℝ
+unit = rat (1 // 16777216)
+
+-- What each term may lose to underflow: 2⁻¹²⁰.
+abbrev pub tiny : ℝ
+tiny = rat (1 // (2 ^ℕ 120))
+
+-- x̂ may stand for x: it is within tol of it.
+abbrev pub Near : (tol x̂ x : ℝ) → Type 0
+Near tol x̂ x = x̂ - x ≤± tol
+
+-- The tolerance of a sum of n terms whose sizes add up to s, in any order and with or without
+-- fused multiply-adds.
+abbrev pub sum_tol : ℕ → ℝ → ℝ
+sum_tol n s = whole (2 *ℕ (n +ℕ 2)) * unit * s + whole (n +ℕ 2) * tiny
+
+-- ---- The stages
+
+-- The first m outputs of a dense layer with n inputs.
+abbrev pub NearDense : (n m : ℕ) → Matrix → Vector → (x ŷ : Vector) → Type 0
+NearDense n m W b x ŷ =
+    (j : ℕ) → j <ℕ m
+    → Near (sum_tol n (sum (λ i. abs (x i * W i j)) n + abs (b j))) (ŷ j) (dense n W b x j)
+
+-- A layer norm over n features. Its tolerance grows with how far an entry lies from the mean,
+-- and with how large the entries are next to their spread, where subtracting the mean cancels.
+abbrev pub NearNorm : (n : ℕ) → (g b x ŷ : Vector) → Type 0
+NearNorm n g b x ŷ =
+    let σ : ℝ = sqrt (variance n x + ln_ε) in
+    let σ-pos : 𝟘 < σ = sqrt-pos _ (nonneg-add-pos _ _ (variance_nonneg n x) ln_ε-pos) in
+    let over_σ : ℝ → ℝ = λ y. divide y σ σ-pos in
+    (j : ℕ) → j <ℕ n
+    → Near
+        (whole (4 *ℕ (n +ℕ 2)) * unit
+            * (abs (g j) * (𝟙 + over_σ (abs (x j - mean n x))) * (𝟙 + over_σ (mean n (λ i. abs (x i))))
+              + abs (b j))
+          + whole (n +ℕ 2) * tiny)
+        (ŷ j) (layer_norm n ln_ε ln_ε-pos g b x j)
+
+-- The first m entries of GELU, entry by entry.
+abbrev pub NearGelu : (m : ℕ) → (x ŷ : Vector) → Type 0
+NearGelu m x ŷ = (j : ℕ) → j <ℕ m → Near (whole 32 * unit * abs (x j) + tiny) (ŷ j) (gelu (x j))
+
+-- The first m entries of a sum of two vectors.
+abbrev pub NearAdd : (m : ℕ) → (x y ẑ : Vector) → Type 0
+NearAdd m x y ẑ = (j : ℕ) → j <ℕ m → Near (whole 2 * unit * (abs (x j) + abs (y j)) + tiny) (ẑ j) (x j + y j)
+
+-- Softmax over the first n entries. Subtracting the largest score before exponentiating costs
+-- each weight a relative error of about the scores' size, hence the sum of their sizes.
+abbrev pub NearSoftmax : (n : ℕ) → (s p̂ : Vector) → Type 0
+NearSoftmax n s p̂ =
+    (u : ℕ) → u <ℕ n
+    → Near
+        (unit * (whole (2 *ℕ (n +ℕ 34)) + whole 2 * sum (λ k. abs (s k)) n) * softmax n s u + tiny)
+        (p̂ u) (softmax n s u)
+
+-- ---- A whole evaluation, after T tokens
+
+-- What an evaluation computed: the residual stream entering each block, and each stage's result,
+-- by block l, position t and entry j. Attention scores and weights are by block, head h,
+-- position t and the position u that t looks at.
+pub record Trace : Type 1 where
+  pub stream : ℕ → ℕ → Vector -- stream c.layers is the stream after the last block
+  pub normed : ℕ → ℕ → Vector
+  pub qkv : ℕ → ℕ → Vector
+  pub score : ℕ → ℕ → ℕ → Vector
+  pub weight : ℕ → ℕ → ℕ → Vector
+  pub mixed : ℕ → ℕ → Vector -- head h's entry i is at h·d + i
+  pub attended : ℕ → ℕ → Vector
+  pub middle : ℕ → ℕ → Vector
+  pub normed_2 : ℕ → ℕ → Vector
+  pub widened : ℕ → ℕ → Vector
+  pub activated : ℕ → ℕ → Vector
+  pub narrowed : ℕ → ℕ → Vector
+  pub last : Vector -- the final layer norm, at the last position
+  pub logits : Vector
+
+-- Block l of a Faithful evaluation, at position t.
+abbrev pub FaithfulBlock : Config → Block → Trace → (l t : ℕ) → Type 0
+FaithfulBlock c B e l t =
+    let w : ℕ = width c in
+    let d : ℕ = c.head_width in
+    let query : ℕ → Vector = λ h i. e.qkv l t ((h *ℕ d) +ℕ i) in
+    let key : ℕ → ℕ → Vector = λ h u i. e.qkv l u (w +ℕ ((h *ℕ d) +ℕ i)) in
+    let value : ℕ → ℕ → Vector = λ h u i. e.qkv l u ((2 *ℕ w) +ℕ ((h *ℕ d) +ℕ i)) in
+    NearNorm w B.ln_1_g B.ln_1_b (e.stream l t) (e.normed l t)
+      × NearDense w (3 *ℕ w) B.attn_w B.attn_b (e.normed l t) (e.qkv l t)
+      × ((h u : ℕ) → h <ℕ c.heads → u ≤ℕ t
+          → Near (attention_scale d * sum_tol d (sum (λ i. abs (query h i * key h u i)) d))
+              (e.score l h t u) (attention_scale d * dot d (query h) (key h u)))
+      × ((h : ℕ) → h <ℕ c.heads → NearSoftmax (suc t) (e.score l h t) (e.weight l h t))
+      × ((h i : ℕ) → h <ℕ c.heads → i <ℕ d
+          → Near (sum_tol (suc t) (sum (λ u. abs (e.weight l h t u * value h u i)) (suc t)))
+              (e.mixed l t ((h *ℕ d) +ℕ i)) (sum (λ u. e.weight l h t u * value h u i) (suc t)))
+      × NearDense w w B.proj_w B.proj_b (e.mixed l t) (e.attended l t)
+      × NearAdd w (e.stream l t) (e.attended l t) (e.middle l t)
+      × NearNorm w B.ln_2_g B.ln_2_b (e.middle l t) (e.normed_2 l t)
+      × NearDense w (4 *ℕ w) B.fc_w B.fc_b (e.normed_2 l t) (e.widened l t)
+      × NearGelu (4 *ℕ w) (e.widened l t) (e.activated l t)
+      × NearDense (4 *ℕ w) w B.out_w B.out_b (e.activated l t) (e.narrowed l t)
+      × NearAdd w (e.middle l t) (e.narrowed l t) (e.stream (suc l) t)
+
+-- A Faithful evaluation of GPT-2 on the tokens at positions 0 to t, which gives logits for what
+-- comes after position t.
+abbrev pub Faithful : Config → Weights → (tokens : ℕ → ℕ) → (t : ℕ) → Trace → Type 0
+Faithful c W tokens t e =
+    let w : ℕ = width c in
+    ((u : ℕ) → u ≤ℕ t → NearAdd w (W.wte (tokens u)) (W.wpe u) (e.stream 0 u))
+      × ((l u : ℕ) → l <ℕ c.layers → u ≤ℕ t → FaithfulBlock c (W.blocks l) e l u)
+      × NearNorm w W.ln_f_g W.ln_f_b (e.stream c.layers t) e.last
+      × ((v : ℕ) → v <ℕ c.vocab
+          → Near (sum_tol w (sum (λ i. abs (e.last i * W.wte v i)) w)) (e.logits v) (dot w e.last (W.wte v)))
+
+-- v is the first of the best tokens among the first n. Computed logits are floating-point numbers,
+-- which compare exactly, so an implementation can tell; a tie goes to the lowest id.
+abbrev pub IsFirstBest : ℕ → Vector → ℕ → Type 0
+IsFirstBest n ℓ̂ v = IsGreedy n ℓ̂ v × ((u : ℕ) → u <ℕ v → ℓ̂ u < ℓ̂ v)
+
+-- g 0, …, g (N − 1) continue the prompt p, of length suc k: each is the first best token by a
+-- Faithful evaluation of everything before it.
+abbrev pub FaithfulContinuation : Config → Weights → (ℕ → ℕ) → ℕ → (ℕ → ℕ) → ℕ → Type 1
+FaithfulContinuation c W p k g N =
+    (i : ℕ) → i <ℕ N
+    → (e : Trace) × Faithful c W (joined p k g) (k +ℕ i) e × IsFirstBest c.vocab e.logits (g i)
