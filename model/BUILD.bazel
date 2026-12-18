@@ -17,6 +17,7 @@ rattle_library(
     deps = [
         "//gelu",
         "//kernels",
+        "//layout",
         "//norm",
         "//softmax",
         "@rattle//examples/ray_tracer/lemmas",

@@ -1,28 +1,201 @@
-//! GPT-2 small, one position at a time.
+//! GPT-2 small, one position at a time, in plain f32.
+//!
+//! The cache holds, for each block l and position u, the row of queries, keys and values that
+//! block l computed at position u: 2304 floats from `(l * 1024 + u) * 2304`. A position's blocks
+//! read the rows of the positions before it, so positions are computed in order.
 
 #![targets("x86_64-linux")]
 
-use kernels::add;
+use gelu::gelu;
+use kernels::{add, dense, dot, first_best};
+use layout::{Block, Weights};
+use norm::layer_norm;
+use softmax::softmax;
 
-pub struct Block {
-    pub ln_1_g: Vec<f32>,
-    pub ln_1_b: Vec<f32>,
-}
+/// Floats in the cache: 12 blocks × 1024 positions × 2304.
+pub const CACHE: usize = 28311552;
 
-pub struct Weights {
-    pub wte: Vec<f32>,
-    pub wpe: Vec<f32>,
-    pub blocks: Vec<Block>,
-}
-
-/// The embedding of a token at a position.
-pub fn embed<level l>(w: &Weights, token: usize, pos: usize) -> Vec<f32>
+/// Head h of block l's attention at position pos: its scores for positions 0 to pos, its weights,
+/// and entries h·64 to h·64 + 63 of `mixed`. Pushes the scores and the weights.
+#[total]
+pub fn head<level k>(
+    cache: &[f32],
+    l: usize,
+    pos: usize,
+    h: usize,
+    mixed: &mut [f32],
+    scores: &mut Vec<Vec<f32>>,
+    weights: &mut Vec<Vec<f32>>,
+)
 where
-    l >= 1,
-    logic l
-    requires { length w.now.wte ≡ 0 }
+    k >= 1,
+    logic k
+    requires { l < 12 × pos < 1024 × h < 12 × length mixed.old ≡ 768 }
+    requires { length scores.old ≡ h × length weights.old ≡ h }
+    requires cache { specs.RowsFit cache.now l (pos + 1) }
+    requires done { specs.MixedUpto mixed.old (h * 64) }
+    ensures { length mixed.new ≡ 768 × length scores.new ≡ h + 1 × length weights.new ≡ h + 1 }
+    ensures kept { specs.Kept scores.old scores.new × specs.Kept weights.old weights.new }
+    ensures others { specs.SameOutside mixed.old mixed.new (h * 64) 64 }
+    ensures done { specs.MixedUpto mixed.new (h * 64 + 64) }
+    ensures facts { specs.HeadFacts cache.now l pos h scores.new weights.new mixed.new }
+{
+    let n = pos + 1;
+    let base = l * 2359296;
+    let mut s = vec![0.0f32; n];
+    let mut u = 0;
+    while u < n {
+        s[u] = dot(cache, base + pos * 2304 + h * 64, 1, cache, base + u * 2304 + 768 + h * 64, 1, 64) * 0.125f32;
+        u += 1;
+    }
+    let mut p = vec![0.0f32; n];
+    softmax(s.as_slice(), p.as_mut_slice());
+    let mut i = 0;
+    while i < 64 {
+        mixed[h * 64 + i] = dot(p.as_slice(), 0, 1, cache, base + 1536 + h * 64 + i, 2304, n);
+        i += 1;
+    }
+    scores.push(s);
+    weights.push(p);
+}
+
+/// Block l at position pos: computes its row of the cache, then x becomes the block's output.
+#[total]
+pub fn block<level k>(b: &Block, cache: &mut [f32], l: usize, pos: usize, x: &mut Vec<f32>)
+where
+    k >= 1,
+    logic k
+    requires { l < 12 × pos < 1024 }
+    requires shaped { specs.BlockShaped b.now }
+    requires cache { specs.RowsFit cache.old l pos }
+    requires input { specs.StreamFits l x.old }
+    ensures cache { specs.RowsFit cache.new l (pos + 1) × specs.OnlyRow cache.old cache.new l pos }
+    ensures output { specs.StreamFits (l + 1) x.new }
+    ensures facts { specs.BlockDone b.now cache.new l pos x.old x.new }
+{
+    let mut normed = vec![0.0f32; 768];
+    layer_norm(x.as_slice(), b.ln_1_g.as_slice(), b.ln_1_b.as_slice(), normed.as_mut_slice());
+    let mut qkv = vec![0.0f32; 2304];
+    dense(normed.as_slice(), b.attn_w.as_slice(), b.attn_b.as_slice(), qkv.as_mut_slice());
+    let row = (l * 1024 + pos) * 2304;
+    let mut j = 0;
+    while j < 2304 {
+        cache[row + j] = qkv[j];
+        j += 1;
+    }
+
+    let mut mixed = vec![0.0f32; 768];
+    let mut scores: Vec<Vec<f32>> = Vec::new();
+    let mut weights: Vec<Vec<f32>> = Vec::new();
+    let mut h = 0;
+    while h < 12 {
+        head(cache, l, pos, h, mixed.as_mut_slice(), &mut scores, &mut weights);
+        h += 1;
+    }
+
+    let mut attended = vec![0.0f32; 768];
+    dense(mixed.as_slice(), b.proj_w.as_slice(), b.proj_b.as_slice(), attended.as_mut_slice());
+    let mut middle = vec![0.0f32; 768];
+    add(x.as_slice(), 0, attended.as_slice(), 0, middle.as_mut_slice());
+    let mut normed_2 = vec![0.0f32; 768];
+    layer_norm(middle.as_slice(), b.ln_2_g.as_slice(), b.ln_2_b.as_slice(), normed_2.as_mut_slice());
+    let mut widened = vec![0.0f32; 3072];
+    dense(normed_2.as_slice(), b.fc_w.as_slice(), b.fc_b.as_slice(), widened.as_mut_slice());
+    let mut activated = vec![0.0f32; 3072];
+    gelu(widened.as_slice(), activated.as_mut_slice());
+    let mut narrowed = vec![0.0f32; 768];
+    dense(activated.as_slice(), b.out_w.as_slice(), b.out_b.as_slice(), narrowed.as_mut_slice());
+    add(middle.as_slice(), 0, narrowed.as_slice(), 0, x.as_mut_slice());
+}
+
+/// All twelve blocks at position pos, for the token there: fills the cache's rows at pos, and
+/// returns the stream after the last block.
+#[total]
+pub fn position<level k>(w: &Weights, cache: &mut Vec<f32>, token: usize, pos: usize) -> Vec<f32>
+where
+    k >= 1,
+    logic k
+    requires { token < 50257 × pos < 1024 }
+    requires shaped { specs.Shaped w.now }
+    requires cache { specs.AllRowsFit cache.old pos }
+    ensures cache { specs.AllRowsFit cache.new (pos + 1) }
+    ensures output { specs.StreamFits 12 result }
+    ensures facts { specs.PositionDone w.now cache.old cache.new token pos result }
 {
     let mut x = vec![0.0f32; 768];
-    add(&w.wte, token * 768, &w.wpe, pos * 768, x.as_mut_slice());
+    add(w.wte.as_slice(), token * 768, w.wpe.as_slice(), pos * 768, x.as_mut_slice());
+    let mut l = 0;
+    while l < 12 {
+        block(&w.blocks[l], cache.as_mut_slice(), l, pos, &mut x);
+        l += 1;
+    }
     x
+}
+
+/// The next token after a position whose stream after the last block is x: the final layer norm,
+/// the logits against every token's embedding, and the first best of them.
+#[total]
+pub fn next_token<level k>(w: &Weights, x: &[f32]) -> usize
+where
+    k >= 1,
+    logic k
+    requires shaped { specs.Shaped w.now }
+    requires input { specs.StreamFits 12 x.now }
+    ensures { result < 50257 }
+    ensures facts { specs.NextDone w.now x.now result }
+{
+    let mut last = vec![0.0f32; 768];
+    layer_norm(x, w.ln_f_g.as_slice(), w.ln_f_b.as_slice(), last.as_mut_slice());
+    let mut logits = vec![0.0f32; 50257];
+    let mut v = 0;
+    while v < 50257 {
+        logits[v] = dot(last.as_slice(), 0, 1, w.wte.as_slice(), v * 768, 1, 768);
+        v += 1;
+    }
+    first_best(logits.as_slice())
+}
+
+/// The token at position pos of the prompt followed by what was generated.
+#[total]
+fn token_at(prompt: &[u32], out: &[u32], pos: usize) -> usize
+    requires { pos < length prompt.now + length out.now }
+    ensures { result ≡ specs.joined_at prompt.now out.now pos }
+{
+    if pos < prompt.len() {
+        prompt[pos] as usize
+    } else {
+        out[pos - prompt.len()] as usize
+    }
+}
+
+/// n tokens after the prompt, each the first best by a Faithful evaluation of everything before
+/// it. This version computes every position again for each token.
+#[total]
+pub fn generate<level k>(w: &Weights, prompt: &[u32], n: usize) -> Vec<u32>
+where
+    k >= 1,
+    logic k
+    requires { 0 < length prompt.now × length prompt.now + n ≤ 1024 }
+    requires shaped { specs.Shaped w.now }
+    requires tokens { specs.InVocab prompt.now }
+    ensures { length result ≡ n }
+    ensures facts { specs.Continues w.now prompt.now result }
+{
+    let mut out: Vec<u32> = Vec::new();
+    let mut i = 0;
+    while i < n {
+        let mut cache = vec![0.0f32; CACHE];
+        let last = prompt.len() + i;
+        let mut x = vec![0.0f32; 768];
+        let mut pos = 0;
+        while pos <= last {
+            let token = token_at(prompt, out.as_slice(), pos);
+            x = position(w, &mut cache, token, pos);
+            pos += 1;
+        }
+        let next = next_token(w, x.as_slice());
+        out.push(next as u32);
+        i += 1;
+    }
+    out
 }
