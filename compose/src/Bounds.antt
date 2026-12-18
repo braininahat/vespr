@@ -1,0 +1,54 @@
+-- How large stage results can be: each Stage tolerance is small next to the sizes it is made of.
+from Prim.Native.Nat use ℕ, suc, zero, ◌<◌ as ◌<ℕ◌, ◌+◌ as ◌+ℕ◌
+from reals.Field.CompleteField use abs, neg, ◌≤±◌
+from reals.Field.FieldLaws use algebra, reify
+from reals.Field.Size use abs-≤, ≤±-abs, ≤±-add, ≤±-mul, ≤±_more, ≤±_of_abs-≤
+from reals.Field.Sum use sum, sum_mono, abs-sum, sum-const, ≤±-sum
+from reals.Solver.Linear use lin, over, ◌&◌, ◌✕◌
+from reals.Solver.Poly use follows
+use reals.Solver.Order as Order
+from std.Path use ◌≡◌, subst, sym
+from vespr.Faithful use Near
+from vespr.Linear use Matrix, Vector, dense
+from vespr.Real use whole, ℝ, ℝ_field, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+
+pub abs_nonneg : (v : ℝ) → 𝟘 ≤ abs v
+abs_nonneg v = Order.abs_nonneg (algebra ℝ) v
+
+-- ---- Arithmetic, each step by the linear solver
+
+pub near_le : (tol ŷ y A : ℝ) → ŷ - y ≤± tol → neg A ≤ y → y ≤ A → (neg (A + tol) ≤ ŷ) × (ŷ ≤ A + tol)
+near_le = over (algebra ℝ) 4 _ λ ρ. simp reify λ h lo hi.
+    (lin (h.0 & h.1 & lo & hi) unfold follows in tt, lin (h.0 & h.1 & lo & hi) unfold follows in tt)
+
+pub add_le : (a b A B : ℝ) → a ≤ A → b ≤ B → a + b ≤ A + B
+add_le = over (algebra ℝ) 4 _ λ ρ. simp reify λ h k. lin (h & k) unfold follows in tt
+
+-- ---- Sizes
+
+-- A value within tol of something at most A in size is at most A + tol in size.
+pub near_abs : (tol ŷ y A : ℝ) → Near tol ŷ y → abs y ≤ A → abs ŷ ≤ A + tol
+near_abs tol ŷ y A near small =
+    let r = ≤±_of_abs-≤ y A small in
+    abs-≤ ŷ (A + tol) (near_le tol ŷ y A near r.0 r.1)
+
+pub prod_le : (x y X Y : ℝ) → abs x ≤ X → abs y ≤ Y → abs (x * y) ≤ X * Y
+prod_le x y X Y hx hy = abs-≤ _ _ (≤±-mul x X y Y (≤±_of_abs-≤ x X hx) (≤±_of_abs-≤ y Y hy))
+
+-- n terms, each at most c: at most n·c.
+pub sum_le_const : (f : ℕ → ℝ) (n : ℕ) (c : ℝ) → ((k : ℕ) → k <ℕ n → f k ≤ c) → sum f n ≤ whole n * c
+sum_le_const f n c h = subst (λ r. sum f n ≤ r) (sum-const c n) (sum_mono f (λ k. c) n h)
+
+-- The size of output j of a dense layer, from bounds on its inputs, weights and bias.
+pub dense_size_le : (n : ℕ) (W : Matrix) (b x : Vector) (j : ℕ) (Bx Bw : ℝ)
+    → ((i : ℕ) → i <ℕ n → abs (x i) ≤ Bx) → ((i : ℕ) → i <ℕ n → abs (W i j) ≤ Bw) → abs (b j) ≤ Bw
+    → sum (λ i. abs (x i * W i j)) n + abs (b j) ≤ whole n * (Bx * Bw) + Bw
+dense_size_le n W b x j Bx Bw hx hw hb =
+    add_le _ _ _ _ (sum_le_const (λ i. abs (x i * W i j)) n (Bx * Bw) (λ i h. prod_le _ _ _ _ (hx i h) (hw i h))) hb
+
+-- A dense output is at most its size.
+pub dense_abs_le : (n : ℕ) (W : Matrix) (b x : Vector) (j : ℕ)
+    → abs (dense n W b x j) ≤ sum (λ i. abs (x i * W i j)) n + abs (b j)
+unfolding dense
+dense_abs_le n W b x j =
+    abs-≤ _ _ (≤±-add _ _ _ _ (≤±-sum (λ i. x i * W i j) (λ i. abs (x i * W i j)) n (λ i h. ≤±-abs _)) (≤±-abs (b j)))
