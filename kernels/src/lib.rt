@@ -1,0 +1,23 @@
+//! The numerical kernels of GPT-2 on f32, each near its Spec on its own inputs.
+
+#![targets("x86_64-linux")]
+
+
+/// Output j of a dense layer with n inputs and m outputs: Σᵢ x[i] w[i·m + j] + b[j].
+#[total]
+pub fn dense_one<level l>(x: &[f32], w: &[f32], b: &[f32], m: usize, j: usize) -> f32
+where
+    l >= 1,
+    logic l
+    requires { j < m × length w.now ≡ length x.now * m × length b.now ≡ m }
+    requires fits { specs.DenseFits x.now w.now b.now m j }
+    ensures { specs.NearDenseOne x.now w.now b.now m j result }
+{
+    let mut acc = b[j];
+    let mut i = 0;
+    while i < x.len() {
+        acc = x[i].mul_add(w[i * m + j], acc);
+        i += 1;
+    }
+    acc
+}

@@ -1,0 +1,54 @@
+-- What the kernels' f32 values stand for in the Spec.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌^◌
+from native.List use get_or, length
+from reals.Field.CompleteField use abs
+from reals.Field.Sum use sum
+from vespr.Faithful use Near, sum_tol, tiny, unit
+from vespr.Linear use dense
+from vespr.Real use whole, ℝ, ℝ_field, ◌*◌ as ◌*ℝ◌, ◌+◌ as ◌+ℝ◌, ◌≤◌
+from std.List use List
+from Rattle.lemmas.specs.Prelude use Float, fin, false, pos
+pub from Rattle.lemmas.specs.Floats use IsFinite, real
+from vespr.Linear use Matrix, Vector
+
+abbrev pub zero : Float
+zero = fin false 0 (pos 0)
+
+-- A list of floats as a Spec vector, and as a matrix with m columns, stored row by row.
+abbrev pub vec : List Float → Vector
+vec xs = λ k. real (get_or xs k zero)
+
+abbrev pub mat : ℕ → List Float → Matrix
+mat m ws = λ i j. real (get_or ws (i * m + j) zero)
+
+-- Every float of the list is finite.
+abbrev pub AllFinite : List Float → Type 0
+AllFinite xs = (k : ℕ) → k < length xs → IsFinite (get_or xs k zero)
+
+-- The first k terms of output j of a dense layer, and the sum of their sizes, with the bias.
+abbrev pub value_upto : (xs ws bs : List Float) (m j k : ℕ) → ℝ
+value_upto xs ws bs m j k = sum (λ i. vec xs i *ℝ mat m ws i j) k +ℝ vec bs j
+
+abbrev pub size_upto : (xs ws bs : List Float) (m j k : ℕ) → ℝ
+size_upto xs ws bs m j k = sum (λ i. abs (vec xs i *ℝ mat m ws i j)) k +ℝ abs (vec bs j)
+
+-- A bound on sizes, far below f32's largest, 2¹²⁸.
+abbrev pub limit : ℝ
+limit = whole (2 ^ 100)
+
+-- The tolerance with k terms, in the form that the proofs use; it is sum_tol.
+abbrev pub tol : ℕ → ℝ → ℝ
+tol k s = whole 2 *ℝ whole (k + 2) *ℝ unit *ℝ s +ℝ whole (k + 2) *ℝ tiny
+
+-- Output j can be computed in f32 without overflow.
+abbrev pub DenseFits : (xs ws bs : List Float) (m j : ℕ) → Type 0
+DenseFits xs ws bs m j =
+    AllFinite xs × AllFinite ws × AllFinite bs × (size_upto xs ws bs m j (length xs) ≤ limit)
+      × (length xs < 4194304)
+
+-- r is finite, and stands for output j of a dense layer with the inputs xs, the m columns of ws
+-- and the bias bs.
+abbrev pub NearDenseOne : (xs ws bs : List Float) (m j : ℕ) (r : Float) → Type 0
+NearDenseOne xs ws bs m j r =
+    let n : ℕ = length xs in
+    IsFinite r × Near (sum_tol n (size_upto xs ws bs m j n)) (real r) (dense n (mat m ws) (vec bs) (vec xs) j)

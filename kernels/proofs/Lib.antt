@@ -1,0 +1,32 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub mod Dense
+
+from Rattle.kernels.crate.needs use
+    dense_one-loop-i-init-goal, dense_one-loop-i-preserved-goal, dense_one-returns-goal
+from Rattle.kernels.crate.proofs.Dense use dense_start, dense_step, dense_end
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from std.Path use subst, sym
+from Prim.Native.Nat use ◌<◌, ◌≤◌
+
+pub dense_one-loop-i-init {𝓁} : dense_one-loop-i-init-goal {𝓁}
+dense_one-loop-i-init known =
+    let r = known.requires in
+    dense_start known.args.x.now known.args.w.now known.args.b.now known.args.m known.args.j
+      known.element-b.value r.fits known.element-b.is
+
+pub dense_one-loop-i-preserved {𝓁} : dense_one-loop-i-preserved-goal {𝓁}
+dense_one-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let lt = subst (λ L. known.loop-i.i < L) known.len.ensures.value known.loop-i-test.is in
+    dense_step known.args.x.now known.args.w.now known.args.b.now known.args.m known.args.j
+      known.loop-i.i known.i.result known.loop-i.acc known.element-x.value known.element-w.value
+      known.mul_add-acc.result known.i.is known.requires.fits lt known.element-x.is
+      known.element-w.is inv.1 inv.2 known.mul_add-acc.ensures.number
+
+pub dense_one-returns {𝓁} : dense_one-returns-goal {𝓁}
+dense_one-returns known =
+    let inv = known.loop-i.invariant in
+    let ge = subst (λ L. L ≤ known.loop-i.i) known.len.ensures.value known.loop-i-test.is in
+    dense_end known.args.x.now known.args.w.now known.args.b.now known.args.m known.args.j
+      known.loop-i.i known.loop-i.acc inv.0 ge inv.1 inv.2

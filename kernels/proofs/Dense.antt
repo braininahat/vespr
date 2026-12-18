@@ -1,0 +1,199 @@
+-- One step of a dense layer's sum: a fused multiply-add rounds once, and the error so far grows
+-- by at most that rounding.
+
+from Prim.Native.Nat use ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
+from Rattle.kernels.specs use
+    AllFinite, DenseFits, IsFinite, NearDenseOne, limit, mat, real, size_upto, tol, value_upto, vec,
+    zero as float_zero
+from Rattle.lemmas.specs.Floats use Rounds, huge, mul_add_rounds, rounding_error
+from Rattle.lemmas.specs.Prelude use
+    Float, abs, atom, binary32, follows, inl, inr, linear, ap, refl, subst, sym, whole, whole-add,
+    whole-mul, whole-suc, whole_mono, whole_nonneg, ℕ, ℝ, ℝ_field, ≤±-abs, 𝟘, 𝟙, ◌&◌, ◌*◌, ◌+◌,
+    ◌-◌, ◌/◌, ◌∙◌, ◌≡◌, ◌≤±◌, ◌≤◌, ◌⊎◌, ◌✕◌, ≤_refl, ≤_trans, of_≡, suc, zero as nat_zero, false, ≤_antisymm
+from Rattle.lemmas.specs.Reals use bit
+from RattleIeee.Arithmetic use mul_add
+from reals.Field.Sum use sum
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, length
+from RattleIeee.Float use fin, inf, is_nan, nan
+from std.List use List
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from std.Option use some, some-injective
+from vespr.Faithful use Near, sum_tol, tiny, unit
+from vespr.Linear use dense
+
+pub tol-is-sum_tol : (k : ℕ) (s : ℝ) → tol k s ≡ sum_tol k s
+tol-is-sum_tol k s = ap (λ c. c * unit * s + whole (k +ℕ 2) * tiny) (sym (whole-mul 2 (k +ℕ 2)))
+
+pub finite_not_nan : (a : Float) → IsFinite a → is_nan a ≡ false
+finite_not_nan (fin _ _ _) h = refl
+finite_not_nan (inf _) h = grind_qf
+finite_not_nan (nan _ _ _) h = grind_qf
+
+mod _ where
+  unfolding follows
+
+  -- a stands for p within the error so far, z is the next exact term, and r is a + z rounded once,
+  -- with a relative error u and an absolute error t/8 for underflow.
+  pub accumulate : (D W u t s z a p r P S : ℝ)
+      → (𝟘 ≤ u) × (𝟘 ≤ t) × (𝟘 ≤ s) × (𝟘 ≤ D) × (whole 2 * D * u ≤ 𝟙) × (u ≤ 𝟙) × (W ≡ D + 𝟙)
+      → (P ≡ p + z) × (S ≡ s + abs z)
+      → a - p ≤± whole 2 * D * u * s + D * t
+      → r - (z + a) ≤± u * (s + abs z + (whole 2 * D * u * s + D * t) + t / 8)
+      → r - P ≤± whole 2 * W * u * S + W * t
+  accumulate D W u t s z a p r P S (pu, pt, ps, pD, small, below, next) (newP, newS) before step =
+      let size = ≤±-abs z in
+      let pz : 𝟘 ≤ abs z = linear (size.0 & size.1) (reify atom) in
+      let facts =
+        before.0 & before.1 & step.0 & step.1 & size.0 & size.1
+          & pu & pt & ps & pD & pz & small & below
+          & small ✕ (pu ✕ ps) & small ✕ pt & below ✕ pt & (pD ✕ pu) ✕ pz & pu ✕ pz in
+      subst (λ V. r - P ≤± whole 2 * V * u * S + V * t) (sym next)
+        (subst (λ Q. r - Q ≤± whole 2 * (D + 𝟙) * u * S + (D + 𝟙) * t) (sym newP)
+          (subst (λ Q. r - (p + z) ≤± whole 2 * (D + 𝟙) * u * Q + (D + 𝟙) * t) (sym newS)
+            (linear facts (reify atom), linear facts (reify atom))))
+
+  -- With fewer than 2²² terms, the error count times the unit stays below one half.
+  pub few : (k : ℕ) → k ≤ℕ 4194305 → (whole 2 * whole k * unit ≤ 𝟙) × (unit ≤ 𝟙) × (𝟘 ≤ unit)
+  few k h = let w = whole_mono ℝ k 4194305 h in (linear w (reify atom), linear tt (reify atom), linear tt (reify atom))
+
+  -- Partial sums of sizes grow.
+  pub partial_le : (f : ℕ → ℝ) → ((i : ℕ) → 𝟘 ≤ f i) → (k n : ℕ) → k ≤ℕ n → sum f k ≤ sum f n
+  unfolding sum
+  partial_le f pos k nat_zero h =
+      let none : k ≡ nat_zero = omega in
+      subst (λ c. sum f c ≤ sum f nat_zero) (sym none) (≤_refl _)
+  partial_le f pos k (suc n) h =
+      let cases : (k ≤ℕ n) ⊎ (k ≡ suc n) = omega in
+      elim cases
+        [ inl le ↦ ≤_trans _ _ _ (partial_le f pos k n le) (linear (pos n) (reify atom))
+        | inr same ↦ subst (λ c. sum f c ≤ sum f (suc n)) (sym same) (≤_refl _) ]
+
+  -- The sum so far is within the sum of the sizes of its terms.
+  pub value_within : (xs ws bs : List Float) (m j k : ℕ)
+      → value_upto xs ws bs m j k ≤± size_upto xs ws bs m j k
+  unfolding sum
+  value_within xs ws bs m j nat_zero =
+      let b = ≤±-abs (vec bs j) in (linear (b.0 & b.1) (reify atom), linear (b.0 & b.1) (reify atom))
+  value_within xs ws bs m j (suc k) =
+      let before = value_within xs ws bs m j k in
+      let term = ≤±-abs (vec xs k * mat m ws k j) in
+      let facts = before.0 & before.1 & term.0 & term.1 in
+      (linear facts (reify atom), linear facts (reify atom))
+
+  pub abs_nonneg : (v : ℝ) → 𝟘 ≤ abs v
+  abs_nonneg v = let b = ≤±-abs v in linear (b.0 & b.1) (reify atom)
+
+  dense_step1 : (xs ws bs : List Float) (m j i : ℕ) (acc vx vw r : Float)
+      → DenseFits xs ws bs m j
+      → i <ℕ length xs
+      → get_elem? xs i ≡ some vx
+      → get_elem? ws (i *ℕ m +ℕ j) ≡ some vw
+      → IsFinite acc
+      → real acc - value_upto xs ws bs m j i ≤± tol i (size_upto xs ws bs m j i)
+      → (is_nan (mul_add binary32 vx vw acc) ≡ false → r ≡ mul_add binary32 vx vw acc)
+      → IsFinite r
+        × (real r - value_upto xs ws bs m j (suc i) ≤± tol (suc i) (size_upto xs ws bs m j (suc i)))
+  unfolding sum
+  dense_step1 xs ws bs m j i acc vx vw r (fx, fw, fb, bound, count) lt gx gw facc close result =
+      let k : ℕ = i *ℕ m +ℕ j in
+      let lw : k <ℕ length ws = at_bound ws k gw in
+      let ex : get_or xs i float_zero ≡ vx =
+        some-injective _ _ (sym (get_elem?-eq-get_or xs float_zero lt) ∙ gx) in
+      let ew : get_or ws k float_zero ≡ vw =
+        some-injective _ _ (sym (get_elem?-eq-get_or ws float_zero lw) ∙ gw) in
+      let x : Float = get_or xs i float_zero in
+      let w : Float = get_or ws k float_zero in
+      let result' : is_nan (mul_add binary32 x w acc) ≡ false → r ≡ mul_add binary32 x w acc =
+        subst (λ v. is_nan (mul_add binary32 x v acc) ≡ false → r ≡ mul_add binary32 x v acc) (sym ew)
+          (subst (λ v. is_nan (mul_add binary32 v vw acc) ≡ false → r ≡ mul_add binary32 v vw acc)
+            (sym ex) result) in
+      let rounds = mul_add_rounds binary32 x w (fx i lt) (fw k lw) acc facc in
+      let n : ℕ = length xs in
+      let z : ℝ = real x * real w in
+      let s : ℝ = size_upto xs ws bs m j i in
+      let p : ℝ = value_upto xs ws bs m j i in
+      let T : ℝ = tol i s in
+      let within = value_within xs ws bs m j i in
+      let zabs = ≤±-abs z in
+      let pz = abs_nonneg z in
+      let (small, below, pu) = few (i +ℕ 2) omega in
+      let wn = whole_mono ℝ (i +ℕ 2) 4194305 omega in
+      let pD = whole_nonneg ℝ (i +ℕ 2) in
+      let grow =
+        partial_le (λ q. abs (vec xs q * mat m ws q j)) (λ q. abs_nonneg _) (suc i) n omega in
+      let pt : 𝟘 ≤ tiny = linear tt (reify atom) in
+      let ps : 𝟘 ≤ s = linear (within.0 & within.1) (reify atom) in
+      let size : ℝ = s + abs z + T in
+      let pb = abs_nonneg (vec bs j) in
+      let facts =
+        close.0 & close.1 & within.0 & within.1 & zabs.0 & zabs.1 & pz & small & below & pu
+          & wn & pD & grow & pt & ps & bound & pb & small ✕ ps & wn ✕ pt in
+      let fits : (z + real acc ≤± size) × (size ≤ whole 2 * huge) =
+        ((linear facts (reify atom), linear facts (reify atom)), linear facts (reify atom)) in
+      let (finite, err) = rounding_error rounds size fits in
+      let same : r ≡ mul_add binary32 x w acc = result' (finite_not_nan _ finite) in
+      let P : ℝ = value_upto xs ws bs m j (suc i) in
+      let S : ℝ = size_upto xs ws bs m j (suc i) in
+      let newP : P ≡ p + z = ≤_antisymm _ _ (linear tt (reify atom)) (linear tt (reify atom)) in
+      let newS : S ≡ s + abs z = ≤_antisymm _ _ (linear tt (reify atom)) (linear tt (reify atom)) in
+      let shift : suc i +ℕ 2 ≡ suc (i +ℕ 2) = omega in
+      let next : whole (suc i +ℕ 2) ≡ whole (i +ℕ 2) + 𝟙 = ap whole shift ∙ whole-suc _ in
+      let step = subst (λ q. real q - (z + real acc) ≤± unit * (size + tiny / 8)) (sym same) err in
+      (subst IsFinite (sym same) finite,
+        accumulate (whole (i +ℕ 2)) (whole (suc i +ℕ 2)) unit tiny s z (real acc) p (real r) P S
+          (pu, pt, ps, pD, small, below, next) (newP, newS) close step)
+
+  -- One trip of dense_one's loop keeps its invariant.
+  pub dense_step : (xs ws bs : List Float) (m j i i' : ℕ) (acc vx vw r : Float)
+      → i' ≡ i +ℕ 1
+      → DenseFits xs ws bs m j
+      → i <ℕ length xs
+      → get_elem? xs i ≡ some vx
+      → get_elem? ws (i *ℕ m +ℕ j) ≡ some vw
+      → IsFinite acc
+      → real acc - value_upto xs ws bs m j i ≤± tol i (size_upto xs ws bs m j i)
+      → (is_nan (mul_add binary32 vx vw acc) ≡ false → r ≡ mul_add binary32 vx vw acc)
+      → (i' ≤ℕ length xs) × IsFinite r
+        × (real r - value_upto xs ws bs m j i' ≤± tol i' (size_upto xs ws bs m j i'))
+  unfolding sum
+  dense_step xs ws bs m j i i' acc vx vw r ii fits lt gx gw facc close result =
+      let one : i +ℕ 1 ≡ suc i = omega in
+      let next_i : i' ≡ suc i = ii ∙ one in
+      subst (λ q. (q ≤ℕ length xs) × IsFinite r
+                    × (real r - value_upto xs ws bs m j q ≤± tol q (size_upto xs ws bs m j q)))
+        (sym next_i)
+        (let rest = dense_step1 xs ws bs m j i acc vx vw r fits lt gx gw facc close result in
+          (omega, rest.0, rest.1))
+
+  -- Before the loop, acc is the bias.
+  pub dense_start : (xs ws bs : List Float) (m j : ℕ) (b0 : Float)
+      → DenseFits xs ws bs m j
+      → get_elem? bs j ≡ some b0
+      → (0 ≤ℕ length xs) × IsFinite b0
+        × (real b0 - value_upto xs ws bs m j 0 ≤± tol 0 (size_upto xs ws bs m j 0))
+  unfolding sum
+  dense_start xs ws bs m j b0 (fx, fw, fb, bound, count) gb =
+      let lb : j <ℕ length bs = at_bound bs j gb in
+      let eb : get_or bs j float_zero ≡ b0 =
+        some-injective _ _ (sym (get_elem?-eq-get_or bs float_zero lb) ∙ gb) in
+      let pb = abs_nonneg (vec bs j) in
+      let pt : 𝟘 ≤ tiny = linear tt (reify atom) in
+      let (small, below, pu) = few 2 omega in
+      let close : real b0 - value_upto xs ws bs m j 0 ≤± tol 0 (size_upto xs ws bs m j 0) =
+        subst (λ q. real q - value_upto xs ws bs m j 0 ≤± tol 0 (size_upto xs ws bs m j 0)) eb
+          (let facts = pb & pt & pu & pu ✕ pb in (linear facts (reify atom), linear facts (reify atom))) in
+      (omega, subst IsFinite eb (fb j lb), close)
+
+  -- After the loop, acc stands for the whole output.
+  pub dense_end : (xs ws bs : List Float) (m j i : ℕ) (acc : Float)
+      → i ≤ℕ length xs → length xs ≤ℕ i
+      → IsFinite acc
+      → real acc - value_upto xs ws bs m j i ≤± tol i (size_upto xs ws bs m j i)
+      → NearDenseOne xs ws bs m j acc
+  unfolding dense
+  dense_end xs ws bs m j i acc le ge facc close =
+      let all : i ≡ length xs = omega in
+      let n : ℕ = length xs in
+      (facc,
+        subst (λ e. real acc - value_upto xs ws bs m j n ≤± e) (tol-is-sum_tol n (size_upto xs ws bs m j n))
+          (subst (λ q. real acc - value_upto xs ws bs m j q ≤± tol q (size_upto xs ws bs m j q)) all close))

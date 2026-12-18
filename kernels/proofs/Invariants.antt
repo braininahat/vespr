@@ -1,0 +1,18 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
+from native.List use length
+from Rattle.kernels.crate.given use dense_one-given
+from Rattle.kernels.specs use IsFinite, real, size_upto, tol, value_upto
+from Rattle.lemmas.specs.Prelude use ℝ_field, ◌-◌ as ◌-ℝ◌, ◌≤±◌
+
+-- After i trips, acc holds the first i terms and the bias, within the tolerance of i terms.
+abbrev pub dense_one {𝓁} : dense_one-given {𝓁, _}
+dense_one = record {
+  loop-i = λ now.
+    (now.i ≤ length now.x.now) × IsFinite now.acc
+      × (real now.acc -ℝ value_upto now.x.now now.w.now now.b.now now.m now.j now.i
+          ≤± tol now.i (size_upto now.x.now now.w.now now.b.now now.m now.j now.i));
+  loop-i-measure = λ now. length now.x - now.i;
+}
