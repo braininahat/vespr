@@ -1,0 +1,142 @@
+"""The unattended self-improvement loop: an agent makes the binary faster, the gate decides.
+
+  bench/agent_loop.py [--iterations N] [--branch timelapse] [--model opus] [--hours H]
+
+Each iteration starts a fresh worktree at the head of BRANCH, asks a headless Claude Code agent to
+make one change that makes //app:vespr faster with every proof still closed, and runs
+bench/gate.sh on what it committed. The gate accepts only if the build proves with no open goal,
+spec/ and main's contract are unchanged, no trust was added, the oracle test passes, and it is
+faster. An accepted change stays on BRANCH as the agent committed it, followed by a data commit
+with its benchmark record; a rejected one is logged by the gate with its reason and dropped.
+Nobody reviews the agent's diffs: the gate is the review.
+
+The agent may run only the tools listed in TOOLS: no network, no push, no other folders."""
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / "bench" / "out"
+
+TOOLS = [
+    "Read", "Edit", "Write", "Glob", "Grep",
+    "Bash(bazel build:*)", "Bash(bazel query:*)", "Bash(git add:*)", "Bash(git commit:*)",
+    "Bash(git diff:*)", "Bash(git status:*)", "Bash(git log:*)", "Bash(git show:*)",
+    "Bash(git restore:*)", "Bash(ls:*)", "Bash(cat:*)", "Bash(head:*)", "Bash(tail:*)",
+    "Bash(grep:*)", "Bash(wc:*)", "Bash(python3 tests/binary_vs_oracle.py:*)",
+    "Bash(python3 bench/run.py:*)", "Bash(antt check:*)",
+]
+
+PROMPT = """You are improving Vespr, GPT-2 small inference written in Rattle and proved correct against
+a real-number Spec (README.md, docs/PROVING.md). Your goal: make the binary //app:vespr generate
+tokens faster, while it still builds with every proof goal closed.
+
+Make ONE focused change (or a few related ones) that you expect to speed it up, then commit it.
+A gate will check your commit and reject it unless ALL of these hold:
+- `bazel build //app:vespr //app:verdict` succeeds: every function's proof goals are answered.
+- spec/ is unchanged, app/specs/ is unchanged, and main's contract in app/src/main.rt (everything
+  from `fn main` to the line before its body's `{`) is unchanged, character for character.
+- No new `axiom`, `postulate`, `proved = False`, `--unproved`, `#[unproved]`, `trusted` or
+  `foreign` anywhere (outside docs and bench).
+- `python3 tests/binary_vs_oracle.py bazel-bin/app/vespr` passes: the same text as the float64
+  oracle on 12 prompts.
+- `python3 bench/run.py bazel-bin/app/vespr 7` reports more tokens per second than the current
+  version (at least 2% more).
+You may change any other code, contract or proof, including the contracts of internal functions,
+as long as the build proves. Ideas, roughly in order of payoff: keep the cache across generated
+tokens instead of recomputing every position (a KV cache; compose/src/Traces.antt already proves a
+Faithful evaluation grows one position at a time); avoid the 113 MB cache allocation per token;
+block the dense layers for cache reuse; SIMD with AVX2 (8 f32 lanes) in the dot products, which
+the Spec's tolerances allow since they hold in any order of summation; threads across output
+columns or heads (this machine has 7 performance cores; bench/run.py passes the thread count as
+the last argument). Read docs/PROVING.md before writing proofs, and look at how the existing
+crates are proved.
+
+Build with `bazel build //app:vespr`. Proofs take minutes: iterate on pure lemmas with
+`antt check src` in a scratch AnTT project when you can. When the build passes, run the oracle
+test and the benchmark yourself, then commit with a message that says what you changed and what
+it measured. If you cannot make the proof go through, do not commit a broken state: restore the
+files and explain why in your final message.
+
+{history}"""
+
+
+def git(*args, cwd=ROOT):
+    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def history_note():
+    lines = []
+    hist = sorted((ROOT / "bench" / "history").glob("*.json"), key=lambda p: p.stat().st_mtime)
+    for p in hist[-8:]:
+        r = json.loads(p.read_text())
+        lines.append(f"- accepted {r['commit'][:9]}: {r.get('subject', '')} ({r['tokens_per_second']} tok/s)")
+    rej = ROOT / "bench" / "rejections.jsonl"
+    if rej.exists():
+        for line in rej.read_text().splitlines()[-8:]:
+            r = json.loads(line)
+            lines.append(f"- rejected {r['candidate'][:9]} at {r['stage']}: {r['reason']}")
+    return ("What happened so far:\n" + "\n".join(lines)) if lines else "You are the first attempt."
+
+
+def iteration(k, branch, model, timeout):
+    base = git("rev-parse", branch)
+    wt = ROOT.parent / f"vespr-loop-{k}-{base[:7]}"
+    name = f"loop/{k}-{base[:7]}"
+    git("worktree", "add", "-q", "-b", name, str(wt), base)
+    env = dict(os.environ, PATH=f"{Path.home()}/.local/bin:{os.environ['PATH']}")
+    log = OUT / f"loop-{k}.json"
+    try:
+        start = time.time()
+        run = subprocess.run(
+            ["claude", "-p", PROMPT.format(history=history_note()), "--model", model,
+             "--output-format", "json", "--permission-mode", "acceptEdits",
+             "--allowedTools", *TOOLS],
+            cwd=wt, env=env, capture_output=True, text=True, timeout=timeout)
+        log.write_text(run.stdout or run.stderr)
+        cand = git("rev-parse", "HEAD", cwd=wt)
+        if cand == base:
+            print(f"[{k}] no commit after {time.time() - start:.0f}s", flush=True)
+            with open(ROOT / "bench" / "rejections.jsonl", "a") as f:
+                f.write(json.dumps({"candidate": base, "base": base, "stage": "agent",
+                                    "reason": "the agent committed nothing", "time_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                                    "detail": (run.stdout or "")[-500:]}) + "\n")
+            return
+        gate = subprocess.run(["bash", "bench/gate.sh", base, cand], cwd=ROOT, env=env)
+        if gate.returncode != 0:
+            print(f"[{k}] {cand[:9]} rejected", flush=True)
+            return
+        # Accepted: the agent's commit, then a data commit with its record, become the branch.
+        dest = wt / "bench" / "history"
+        dest.mkdir(parents=True, exist_ok=True)
+        shutil.copy(ROOT / "bench" / "history" / f"{cand}.json", dest / f"{cand}.json")
+        if (ROOT / "bench" / "rejections.jsonl").exists():
+            shutil.copy(ROOT / "bench" / "rejections.jsonl", wt / "bench" / "rejections.jsonl")
+        git("add", "bench/history", "bench/rejections.jsonl", cwd=wt)
+        git("commit", "-q", "-m", f"bench: record {cand[:9]}", cwd=wt)
+        git("branch", "-f", branch, git("rev-parse", "HEAD", cwd=wt))
+        print(f"[{k}] {cand[:9]} accepted", flush=True)
+    finally:
+        git("worktree", "remove", "--force", str(wt))
+        subprocess.run(["git", "branch", "-D", name], cwd=ROOT, capture_output=True)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--iterations", type=int, default=10)
+    ap.add_argument("--branch", default="timelapse")
+    ap.add_argument("--model", default="opus")
+    ap.add_argument("--hours", type=float, default=3.0, help="time limit for one agent")
+    a = ap.parse_args()
+    OUT.mkdir(parents=True, exist_ok=True)
+    for k in range(a.iterations):
+        iteration(k, a.branch, a.model, int(a.hours * 3600))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

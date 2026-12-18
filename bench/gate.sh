@@ -88,7 +88,12 @@ build_seconds=$(echo "$(date +%s.%N) - $t0" | bc 2>/dev/null || "$GATE_PYTHON" -
 [ "$build_rc" -eq 0 ] || reject build "build failed (exit $build_rc)" "$(tail -n 20 "$LOG")"
 
 "$GATE_PYTHON" "$UTIL" axioms <"$LOG" >"$TMP/axioms"
+# The base's record, or its nearest first-parent ancestor's: the loop puts each accepted record in a
+# data commit on top of the candidate, and that data commit is the next base.
 base_rec=$HIST/$BASE.json
+for rev in $(git -C "$ROOT" rev-list --first-parent --max-count=200 "$BASE"); do
+  if [ -f "$HIST/$rev.json" ]; then base_rec=$HIST/$rev.json; break; fi
+done
 if [ -f "$base_rec" ]; then
   "$GATE_PYTHON" "$UTIL" jget "$base_rec" axioms >"$TMP/base_axioms"
   if ! diff -q "$TMP/base_axioms" "$TMP/axioms" >/dev/null; then

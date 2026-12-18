@@ -1,0 +1,11 @@
+{"machine": "Intel(R) Core(TM) i9-14900KF", "runs": [
+{"system": "llama.cpp f32", "threads": 1, "phase": "prompt", "tokens_per_second": 354.433786}
+,
+{"system": "llama.cpp f32", "threads": 1, "phase": "gen", "tokens_per_second": 43.552122}
+,{"system": "PyTorch f32 (HF transformers)", "threads": 1, "phase": "gen", "tokens_per_second": 49.95}
+,
+{"system": "llama.cpp f32", "threads": 7, "phase": "prompt", "tokens_per_second": 754.011505}
+,
+{"system": "llama.cpp f32", "threads": 7, "phase": "gen", "tokens_per_second": 96.296239}
+,{"system": "PyTorch f32 (HF transformers)", "threads": 7, "phase": "gen", "tokens_per_second": 103.92}
+]}
