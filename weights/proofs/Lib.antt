@@ -18,4 +18,5 @@ pub from Rattle.weights.crate.proofs.Locating use
     locate-returns
 pub mod Names
 pub mod Reading
-pub from Rattle.weights.crate.proofs.Reading use read-loop-k-preserved
+pub from Rattle.weights.crate.proofs.Reading use
+    read-loop-k-preserved, layer_name-loop-i-init, layer_name-loop-i-preserved, layer_name-returns
