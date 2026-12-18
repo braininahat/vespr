@@ -4,15 +4,15 @@ from Prim.Native.Nat use ℕ, ◌<◌ as ◌<ℕ◌
 from std.Path use ◌≡◌
 from vespr.Gpt2 use Block, Weights
 from vespr.Linear use Matrix, Vector
-from vespr.Real use ℝ
 
-abbrev pub VecAgree : ℕ → Vector → Vector → Type 0
+
+abbrev pub VecAgree : ℕ → Vector → Vector → Type 1
 VecAgree n x y = (k : ℕ) → k <ℕ n → x k ≡ y k
 
-abbrev pub MatAgree : ℕ → ℕ → Matrix → Matrix → Type 0
+abbrev pub MatAgree : ℕ → ℕ → Matrix → Matrix → Type 1
 MatAgree n m A B = (i j : ℕ) → i <ℕ n → j <ℕ m → A i j ≡ B i j
 
-abbrev pub BlockAgree : Block → Block → Type 0
+abbrev pub BlockAgree : Block → Block → Type 1
 BlockAgree B B' =
     VecAgree 768 B.ln_1_g B'.ln_1_g × VecAgree 768 B.ln_1_b B'.ln_1_b
       × MatAgree 768 2304 B.attn_w B'.attn_w × VecAgree 2304 B.attn_b B'.attn_b
@@ -22,7 +22,7 @@ BlockAgree B B' =
       × MatAgree 3072 768 B.out_w B'.out_w × VecAgree 768 B.out_b B'.out_b
 
 -- W and W' agree on GPT-2 small's tensors, within their shapes.
-abbrev pub Agree : Weights → Weights → Type 0
+abbrev pub Agree : Weights → Weights → Type 1
 Agree W W' =
     MatAgree 50257 768 W.wte W'.wte × MatAgree 1024 768 W.wpe W'.wpe
       × ((l : ℕ) → l <ℕ 12 → BlockAgree (W.blocks l) (W'.blocks l))
