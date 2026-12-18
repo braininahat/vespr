@@ -20,3 +20,6 @@ pub mod Names
 pub mod Reading
 pub from Rattle.weights.crate.proofs.Reading use
     read-loop-k-preserved, layer_name-loop-i-init, layer_name-loop-i-preserved, layer_name-returns
+pub mod Tensors
+pub mod Picking
+pub from Rattle.weights.crate.proofs.Picking use tensor-returns-else-locate, tensor-returns

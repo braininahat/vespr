@@ -1,0 +1,61 @@
+-- A tensor that the code read stands for the file's.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌<◌, ◌≤◌
+from Rattle.weights.crate.proofs.Bits use bits_value
+from Rattle.weights.crate.proofs.Bytes use moderate_all, moderate_get
+from Rattle.weights.crate.proofs.Entries use fits_intro, fits_parts
+from Rattle.weights.specs use Got, Read, parts, word_at
+from Rattle.kernels.specs use IsFinite, real, vec, zero
+from Rattle.lemmas.specs.Prelude use Float
+from native.List use get_or, length
+from reals.Field.CompleteField use abs, ◌≤◌ as ◌≤ℝ◌
+from vespr.Real use whole, ℝ, ℝ_field
+from std.Bool use false, true
+from std.List use List
+from std.Option use Option, Option-elim, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from vespr.Json use Members
+from vespr.Safetensors use Tensor, entry, f32_moderate, f32_value, product
+
+value_eq : (bytes : List ℕ) (s : ℕ) (v : List Float) (k : ℕ)
+    → get_or v k zero ≡ RattleIeee.Bits.of_bits RattleIeee.Float.binary32 (word_at bytes s k)
+    → word_at bytes s k < 4294967296 → f32_moderate (word_at bytes s k) ≡ true
+    → vec v k ≡ f32_value (word_at bytes s k)
+value_eq bytes s v k e lt md = ap real e ∙ (bits_value (word_at bytes s k) lt md).1
+
+pub tensor_some : (h : Members) (bytes name shape : List ℕ) (count : ℕ) (t : Tensor) (v : List Float)
+    → entry h name ≡ some t → t.shape ≡ shape → t.stop ≤ length bytes → count ≡ product shape
+    → Read bytes t.start count (some v) → Got h bytes name shape count (some v)
+unfolding Option-elim
+tensor_some h bytes name shape count t v found hs hl hc R =
+    let each = R.1 in
+    let md = moderate_all bytes t.start (product shape) (λ k hk. (each k (subst (λ n. k < n) (sym hc) hk)).1) in
+    (fits_intro (parts h bytes) name shape t found hs hl md,
+      (R.0,
+        λ k hk.
+          let kc : k < count = subst (λ n. k < n) R.0 hk in
+          let E = each k kc in
+          subst IsFinite (sym E.0) (bits_value (word_at bytes t.start k) E.2 E.1).0,
+        λ k hk.
+          let E = each k hk in
+          subst (λ y. abs y ≤ℝ whole 32) (sym (value_eq bytes t.start v k E.0 E.2 E.1))
+            (bits_value (word_at bytes t.start k) E.2 E.1).2),
+      λ k hk.
+        let E = each k hk in
+        rw found (sym (value_eq bytes t.start v k E.0 E.2 E.1)))
+
+pub tensor_none : (h : Members) (bytes name shape : List ℕ) (count : ℕ) (t : Tensor)
+    → entry h name ≡ some t → count ≡ product shape
+    → Read bytes t.start count none → Got h bytes name shape count none
+tensor_none h bytes name shape count t found hc R = record { lower = λ hf.
+    let F = fits_parts (parts h bytes) name shape hf in
+    let same : F.t ≡ t = cc only (sym F.found ∙ found) in
+    let k = R.0 in
+    let yes = moderate_get bytes F.t.start (product shape) k F.moderate (subst (λ n. k < n) hc R.1) in
+    let f : true ≡ false = sym yes ∙ ap (λ x. f32_moderate (word_at bytes x.start k)) same ∙ R.2 in
+    absurd (cc only f) }
+
+pub tensor_end : (h : Members) (bytes name shape : List ℕ) (count : ℕ) (t : Tensor) (o : Option (List Float))
+    → entry h name ≡ some t → t.shape ≡ shape → t.stop ≤ length bytes → count ≡ product shape
+    → Read bytes t.start count o → Got h bytes name shape count o
+tensor_end h bytes name shape count t (some v) found hs hl hc R = tensor_some h bytes name shape count t v found hs hl hc R
+tensor_end h bytes name shape count t none found hs hl hc R = tensor_none h bytes name shape count t found hc R

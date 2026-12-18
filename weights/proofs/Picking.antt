@@ -1,0 +1,35 @@
+-- The answers for `tensor`.
+from RattleGenerated.Prelude use ThisTarget
+mod Picking ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌<◌, ◌≤◌
+from Rattle.weights.crate.needs use tensor-returns-else-locate-goal, tensor-returns-goal
+from Rattle.weights.crate.proofs.Entries use fits_parts
+from Rattle.weights.crate.proofs.Tensors use tensor_end
+from Rattle.weights.specs use Located, Read, parts
+from Rattle.json.specs use members
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub tensor-returns-else-locate {𝓁} : tensor-returns-else-locate-goal {𝓁}
+tensor-returns-else-locate known = record { lower = λ hf.
+    let h = members known.args.hd.now in
+    let bytes = known.args.bytes.now in
+    let name = known.args.name.now in
+    let shape = known.args.shape.now in
+    let F = fits_parts (parts h bytes) name shape hf in
+    let L = subst (Located h name shape known.args.count known.len.result) known.in-None.is known.locate-a.ensures.value in
+    L F.t F.found F.shaped (subst (λ n. F.t.stop ≤ n) (sym known.len.ensures.value) F.inside) }
+
+pub tensor-returns {𝓁} : tensor-returns-goal {𝓁}
+tensor-returns known =
+    let h = members known.args.hd.now in
+    let bytes = known.args.bytes.now in
+    let name = known.args.name.now in
+    let shape = known.args.shape.now in
+    let a = known.in-Some.field-0 in
+    let L = subst (Located h name shape known.args.count known.len.result) known.in-Some.is known.locate-a.ensures.value in
+    let t = L.0 in
+    let R = subst (λ s. Read bytes s known.args.count known.read.result) (sym L.3) known.read.ensures.value in
+    tensor_end h bytes name shape known.args.count t known.read.result L.1 L.2
+      (subst (λ n. t.stop ≤ n) known.len.ensures.value L.5) known.requires.0 R
