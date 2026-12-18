@@ -1,0 +1,1 @@
+{"name": "compose","mounts": {"std": "../antt/lib","native": "../antt/lib/native","reals": "../antt/lib/reals","vespr": "../spec"},"native-extensions": ["nat"]}

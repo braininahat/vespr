@@ -1,0 +1,121 @@
+-- A Faithful evaluation built one position at a time.
+from Prim.Native.Nat use ℕ, suc, zero, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
+from std.Bool use Bool, cond, false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from compose.Blocks use BlockFacts, Stages, block_is, rows_congr, stages_of
+from vespr.Faithful use Faithful, FaithfulBlock, Near, NearAdd, NearNorm, Trace, sum_tol
+from vespr.Gpt2 use Config, Weights, width
+from vespr.Linear use Vector, dot
+from reals.Field.CompleteField use abs
+from reals.Field.Sum use sum
+from vespr.Real use ℝ, ℝ_field, ◌*◌
+
+-- What one position computed: the stream entering each block (and leaving the last), each
+-- block's rows of queries, keys and values and its stages, and the final norm and logits.
+pub record Position : Type 1 where
+  pub streams : ℕ → Vector
+  pub rows : ℕ → Vector
+  pub stages : ℕ → Stages
+  pub last : Vector
+  pub logits : Vector
+
+-- e, with position n replaced by P.
+abbrev pub extend : Trace → ℕ → Position → Trace
+extend e n P = record {
+  stream = λ l t. cond (eqb t n) (P.streams l) (e.stream l t);
+  normed = λ l t. cond (eqb t n) (P.stages l).normed (e.normed l t);
+  qkv = λ l t. cond (eqb t n) (P.rows l) (e.qkv l t);
+  score = λ l h t. cond (eqb t n) ((P.stages l).score h) (e.score l h t);
+  weight = λ l h t. cond (eqb t n) ((P.stages l).weight h) (e.weight l h t);
+  mixed = λ l t. cond (eqb t n) (P.stages l).mixed (e.mixed l t);
+  attended = λ l t. cond (eqb t n) (P.stages l).attended (e.attended l t);
+  middle = λ l t. cond (eqb t n) (P.stages l).middle (e.middle l t);
+  normed_2 = λ l t. cond (eqb t n) (P.stages l).normed_2 (e.normed_2 l t);
+  widened = λ l t. cond (eqb t n) (P.stages l).widened (e.widened l t);
+  activated = λ l t. cond (eqb t n) (P.stages l).activated (e.activated l t);
+  narrowed = λ l t. cond (eqb t n) (P.stages l).narrowed (e.narrowed l t);
+  last = P.last;
+  logits = P.logits }
+
+-- The stages of extend e n P at position t, read through a test b standing for eqb t n.
+abbrev pub stages_at : Trace → Position → (l t : ℕ) → Bool → Stages
+stages_at e P l t b = record {
+  normed = cond b (P.stages l).normed (e.normed l t);
+  score = λ h. cond b ((P.stages l).score h) (e.score l h t);
+  weight = λ h. cond b ((P.stages l).weight h) (e.weight l h t);
+  mixed = cond b (P.stages l).mixed (e.mixed l t);
+  attended = cond b (P.stages l).attended (e.attended l t);
+  middle = cond b (P.stages l).middle (e.middle l t);
+  normed_2 = cond b (P.stages l).normed_2 (e.normed_2 l t);
+  widened = cond b (P.stages l).widened (e.widened l t);
+  activated = cond b (P.stages l).activated (e.activated l t);
+  narrowed = cond b (P.stages l).narrowed (e.narrowed l t) }
+
+-- Positions 0 to n − 1 of a Faithful evaluation: embeddings and every block.
+abbrev pub Prefix : Config → Weights → (ℕ → ℕ) → ℕ → Trace → Type 0
+Prefix c W tokens n e =
+    ((u : ℕ) → u <ℕ n → NearAdd (width c) (W.wte (tokens u)) (W.wpe u) (e.stream 0 u))
+      × ((l u : ℕ) → l <ℕ c.layers → u <ℕ n → FaithfulBlock c (W.blocks l) e l u)
+
+-- What position n must satisfy, given the rows of the positions before it.
+abbrev pub PositionFacts : Config → Weights → (ℕ → ℕ) → ℕ → Trace → Position → Type 0
+PositionFacts c W tokens n e P =
+    NearAdd (width c) (W.wte (tokens n)) (W.wpe n) (P.streams 0)
+      × ((l : ℕ) → l <ℕ c.layers
+          → BlockFacts c (W.blocks l) (λ u. cond (eqb u n) (P.rows l) (e.qkv l u)) n
+              (P.streams l) (P.streams (suc l)) (P.stages l))
+
+pub extend_prefix : (c : Config) (W : Weights) (tokens : ℕ → ℕ) (n : ℕ) (e : Trace) (P : Position)
+    → Prefix c W tokens n e → PositionFacts c W tokens n e P
+    → Prefix c W tokens (suc n) (extend e n P)
+extend_prefix c W tokens n e P (embeds, blocks) (embed, here) =
+    (λ u h.
+       let cases : (u ≡ n) ⊎ (u <ℕ n) = omega in
+       elim cases
+         [ inl same ↦
+             let yes : eqb u n ≡ true = (eqb-eq-true_iff u n).1 same in
+             subst (λ b. NearAdd (width c) (W.wte (tokens u)) (W.wpe u) (cond b (P.streams 0) (e.stream 0 u)))
+               (sym yes) (subst (λ v. NearAdd (width c) (W.wte (tokens v)) (W.wpe v) (P.streams 0)) (sym same) embed)
+         | inr less ↦
+             let no : eqb u n ≡ false = (eqb-eq-false_iff u n).1 (λ p. absurd omega) in
+             subst (λ b. NearAdd (width c) (W.wte (tokens u)) (W.wpe u) (cond b (P.streams 0) (e.stream 0 u)))
+               (sym no) (embeds u less) ],
+     λ l u hl h.
+       let rows_ext : ℕ → Vector = λ v. cond (eqb v n) (P.rows l) (e.qkv l v) in
+       let cases : (u ≡ n) ⊎ (u <ℕ n) = omega in
+       elim cases
+         [ inl same ↦
+             let yes : eqb u n ≡ true = (eqb-eq-true_iff u n).1 same in
+             let at_n : BlockFacts c (W.blocks l) rows_ext u (P.streams l) (P.streams (suc l)) (P.stages l) =
+               subst (λ v. BlockFacts c (W.blocks l) rows_ext v (P.streams l) (P.streams (suc l)) (P.stages l))
+                 (sym same) (here l hl) in
+             subst (λ b. BlockFacts c (W.blocks l) rows_ext u (cond b (P.streams l) (e.stream l u))
+                 (cond b (P.streams (suc l)) (e.stream (suc l) u)) (stages_at e P l u b))
+               (sym yes) at_n
+         | inr less ↦
+             let no : eqb u n ≡ false = (eqb-eq-false_iff u n).1 (λ p. absurd omega) in
+             let before : BlockFacts c (W.blocks l) (λ v. e.qkv l v) u (e.stream l u) (e.stream (suc l) u) (stages_of e l u) =
+               blocks l u hl less in
+             let moved : BlockFacts c (W.blocks l) rows_ext u (e.stream l u) (e.stream (suc l) u) (stages_of e l u) =
+               rows_congr c (W.blocks l) (λ v. e.qkv l v) rows_ext u (e.stream l u) (e.stream (suc l) u)
+                 (stages_of e l u)
+                 (λ v hv. let other : eqb v n ≡ false = (eqb-eq-false_iff v n).1 (λ p. absurd omega) in
+                    ap (λ b. cond b (P.rows l) (e.qkv l v)) (sym other))
+                 before in
+             subst (λ b. BlockFacts c (W.blocks l) rows_ext u (cond b (P.streams l) (e.stream l u))
+                 (cond b (P.streams (suc l)) (e.stream (suc l) u)) (stages_at e P l u b))
+               (sym no) moved ])
+
+-- Prefix n + 1 and the final norm and logits at position n make a Faithful evaluation of the
+-- tokens at positions 0 to n.
+pub faithful_of : (c : Config) (W : Weights) (tokens : ℕ → ℕ) (n : ℕ) (e : Trace)
+    → Prefix c W tokens (suc n) e
+    → NearNorm (width c) W.ln_f_g W.ln_f_b (e.stream c.layers n) e.last
+    → ((v : ℕ) → v <ℕ c.vocab
+        → Near (sum_tol (width c) (sum (λ i. abs (e.last i * W.wte v i)) (width c))) (e.logits v)
+            (dot (width c) e.last (W.wte v)))
+    → Faithful c W tokens n e
+faithful_of c W tokens n e (embeds, blocks) final logits =
+    (λ u h. embeds u omega, λ l u hl h. blocks l u hl omega, final, logits)

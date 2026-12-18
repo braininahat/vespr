@@ -1,0 +1,94 @@
+-- One block at one position, with its stage results named apart from a Trace.
+from Prim.Native.Nat use ℕ, suc, zero, ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
+from reals.Field.CompleteField use abs
+from reals.Field.Sum use sum
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌≡◌
+from vespr.Faithful use
+    FaithfulBlock, Near, NearAdd, NearDense, NearGelu, NearNorm, NearSoftmax, Trace, sum_tol
+from vespr.Gpt2 use Block, Config, attention_scale, width
+from vespr.Linear use Vector, dot
+from vespr.Real use ℝ, ℝ_field, ◌*◌, ◌+◌
+
+-- What block B computed at position t: rows u are the queries, keys and values of position u
+-- (rows t is this position's), x came in and y went out.
+pub record Stages : Type 1 where
+  pub normed : Vector
+  pub score : ℕ → Vector
+  pub weight : ℕ → Vector
+  pub mixed : Vector
+  pub attended : Vector
+  pub middle : Vector
+  pub normed_2 : Vector
+  pub widened : Vector
+  pub activated : Vector
+  pub narrowed : Vector
+
+abbrev pub BlockFacts : Config → Block → (rows : ℕ → Vector) → (t : ℕ) → (x y : Vector) → Stages → Type 0
+BlockFacts c B rows t x y s =
+    let w : ℕ = width c in
+    let d : ℕ = c.head_width in
+    let query : ℕ → Vector = λ h i. rows t ((h *ℕ d) +ℕ i) in
+    let key : ℕ → ℕ → Vector = λ h u i. rows u (w +ℕ ((h *ℕ d) +ℕ i)) in
+    let value : ℕ → ℕ → Vector = λ h u i. rows u ((2 *ℕ w) +ℕ ((h *ℕ d) +ℕ i)) in
+    NearNorm w B.ln_1_g B.ln_1_b x s.normed
+      × NearDense w (3 *ℕ w) B.attn_w B.attn_b s.normed (rows t)
+      × ((h u : ℕ) → h <ℕ c.heads → u ≤ℕ t
+          → Near (attention_scale d * sum_tol d (sum (λ i. abs (query h i * key h u i)) d))
+              (s.score h u) (attention_scale d * dot d (query h) (key h u)))
+      × ((h : ℕ) → h <ℕ c.heads → NearSoftmax (suc t) (s.score h) (s.weight h))
+      × ((h i : ℕ) → h <ℕ c.heads → i <ℕ d
+          → Near (sum_tol (suc t) (sum (λ u. abs (s.weight h u * value h u i)) (suc t)))
+              (s.mixed ((h *ℕ d) +ℕ i)) (sum (λ u. s.weight h u * value h u i) (suc t)))
+      × NearDense w w B.proj_w B.proj_b s.mixed s.attended
+      × NearAdd w x s.attended s.middle
+      × NearNorm w B.ln_2_g B.ln_2_b s.middle s.normed_2
+      × NearDense w (4 *ℕ w) B.fc_w B.fc_b s.normed_2 s.widened
+      × NearGelu (4 *ℕ w) s.widened s.activated
+      × NearDense (4 *ℕ w) w B.out_w B.out_b s.activated s.narrowed
+      × NearAdd w s.middle s.narrowed y
+
+-- A Trace's stages at block l, position t.
+abbrev pub stages_of : Trace → (l t : ℕ) → Stages
+stages_of e l t = record {
+  normed = e.normed l t; score = λ h. e.score l h t; weight = λ h. e.weight l h t;
+  mixed = e.mixed l t; attended = e.attended l t; middle = e.middle l t;
+  normed_2 = e.normed_2 l t; widened = e.widened l t; activated = e.activated l t;
+  narrowed = e.narrowed l t }
+
+pub block_is : (c : Config) (B : Block) (e : Trace) (l t : ℕ)
+    → FaithfulBlock c B e l t
+      ≡ BlockFacts c B (λ u. e.qkv l u) t (e.stream l t) (e.stream (suc l) t) (stages_of e l t)
+block_is c B e l t = refl
+
+-- Sums that agree term by term agree.
+pub sum_ext : (f g : ℕ → ℝ) (n : ℕ) → ((k : ℕ) → k <ℕ n → f k ≡ g k) → sum f n ≡ sum g n
+unfolding sum
+sum_ext f g zero h = refl
+sum_ext f g (suc n) h = ap₂ (λ a b. a + b) (sum_ext f g n (λ k l. h k omega)) (h n omega)
+
+-- A block's facts read the rows of positions 0 to t only.
+pub rows_congr : (c : Config) (B : Block) (rows rows' : ℕ → Vector) (t : ℕ) (x y : Vector) (s : Stages)
+    → ((u : ℕ) → u ≤ℕ t → rows u ≡ rows' u)
+    → BlockFacts c B rows t x y s → BlockFacts c B rows' t x y s
+rows_congr c B rows rows' t x y s same (n1, qkv, sc, sm, mx, pr, a1, n2, fc, ge, ou, a2) =
+    let w : ℕ = width c in
+    let d : ℕ = c.head_width in
+    let here : rows t ≡ rows' t = same t omega in
+    (n1,
+      subst (λ r. NearDense w (3 *ℕ w) B.attn_w B.attn_b s.normed r) here qkv,
+      λ h u hh ut.
+        subst₂ (λ (r1 r2 : Vector).
+            Near (attention_scale d * sum_tol d (sum (λ i. abs (r1 ((h *ℕ d) +ℕ i) * r2 (w +ℕ ((h *ℕ d) +ℕ i)))) d))
+              (s.score h u)
+              (attention_scale d * dot d (λ i. r1 ((h *ℕ d) +ℕ i)) (λ i. r2 (w +ℕ ((h *ℕ d) +ℕ i)))))
+          here (same u ut) (sc h u hh ut),
+      sm,
+      λ h i hh ii.
+        let size = sum_ext (λ u. abs (s.weight h u * rows u ((2 *ℕ w) +ℕ ((h *ℕ d) +ℕ i))))
+          (λ u. abs (s.weight h u * rows' u ((2 *ℕ w) +ℕ ((h *ℕ d) +ℕ i)))) (suc t)
+          (λ u l. ap (λ (r : Vector). abs (s.weight h u * r ((2 *ℕ w) +ℕ ((h *ℕ d) +ℕ i)))) (same u omega)) in
+        let total = sum_ext (λ u. s.weight h u * rows u ((2 *ℕ w) +ℕ ((h *ℕ d) +ℕ i)))
+          (λ u. s.weight h u * rows' u ((2 *ℕ w) +ℕ ((h *ℕ d) +ℕ i))) (suc t)
+          (λ u l. ap (λ (r : Vector). s.weight h u * r ((2 *ℕ w) +ℕ ((h *ℕ d) +ℕ i))) (same u omega)) in
+        subst₂ (λ A V. Near (sum_tol (suc t) A) (s.mixed ((h *ℕ d) +ℕ i)) V) size total (mx h i hh ii),
+      pr, a1, n2, fc, ge, ou, a2)
