@@ -1,0 +1,28 @@
+{
+ "commit": "a13c4256ddafc518ef329bb440c6287284a9c10f",
+ "parent": "d7ed0d6b94fc78707cf9e0fa3ba9468d8f9f808f",
+ "subject": "blocks: the MLP in six shares of rows, one fork per block instead of two",
+ "time_utc": "2026-12-18T23:51:14Z",
+ "tokens_per_second": 103.64,
+ "first_token_seconds": 0.5814,
+ "threads": 7,
+ "tokens": 128,
+ "bench_raw": {
+  "threads": 7,
+  "runs": 5,
+  "tokens": 128,
+  "first_token_seconds": 0.5814,
+  "tokens_per_second": 103.64,
+  "output_bytes": 550
+ },
+ "build_seconds": 5.050429422,
+ "open_goals": 0,
+ "axioms": [],
+ "proof_lines": 20089,
+ "proof_files": 134,
+ "code_lines": 3361,
+ "spec_hash": "ef84d10291f26df4cbf7cdea6d9c3dd6fb1d9d26",
+ "contract_hash": "ad93145925a3a1cc8ff28a103198d9cf3a076ee565c4d7cebc5d0a2726ff3ac8",
+ "notes": [],
+ "gate_version": 1
+}
