@@ -22,6 +22,7 @@ ghost { from vespr.Unicode use letters as spec_letters, numbers as spec_numbers,
 
 /// The vocabulary and the merges, as vocab.json and merges.txt give them: each token's bytes with
 /// its id, and the merges in order. `specs.tables` is what they stand for in the Spec.
+#[derive(Drop)]
 pub struct Tables {
     pub vocab: Vec<(Vec<u8>, u32)>,
     pub merges: Vec<(Vec<u8>, Vec<u8>)>,
@@ -687,3 +688,48 @@ const SPACES: [(u32, u32); 10] = [
     (9, 13), (32, 32), (133, 133), (160, 160), (5760, 5760), (8192, 8202), (8232, 8233),
     (8239, 8239), (8287, 8287), (12288, 12288),
 ];
+
+// ---- Tests
+
+#[cfg(test)]
+fn owned(b: &[u8]) -> Vec<u8> {
+    let mut v = Vec::new();
+    append_bytes(&mut v, b);
+    v
+}
+
+/// Tables where "ab" and " ab" are tokens: a 0, b 1, space 2, ab 3, " ab" 4.
+#[cfg(test)]
+fn small_tables() -> Tables {
+    let mut vocab = Vec::new();
+    vocab.push((owned(&[97]), 0));
+    vocab.push((owned(&[98]), 1));
+    vocab.push((owned(&[32]), 2));
+    vocab.push((owned(&[97, 98]), 3));
+    vocab.push((owned(&[32, 97, 98]), 4));
+    let mut merges = Vec::new();
+    merges.push((owned(&[97]), owned(&[98])));
+    merges.push((owned(&[32]), owned(&[97, 98])));
+    Tables::new(vocab, merges)
+}
+
+#[test]
+fn encodes_and_decodes() {
+    let t = small_tables();
+    match encode(&t, &[97, 98, 32, 97, 98]) {
+        Some(ids) => assert!(same_symbol(ids.as_slice(), &[3, 4])),
+        None => panic!(),
+    }
+    match encode(&t, &[97, 99]) {
+        Some(_) => panic!(),
+        None => {}
+    }
+    match decode(&t, &[3, 4, 0]) {
+        Some(bytes) => assert!(same(bytes.as_slice(), &[97, 98, 32, 97, 98, 97])),
+        None => panic!(),
+    }
+    match decode(&t, &[5]) {
+        Some(_) => panic!(),
+        None => {}
+    }
+}

@@ -1,5 +1,5 @@
 load("@rattle//bazel:proofs.bzl", "rattle_logic")
-load("@rattle//bazel:rules.bzl", "rattle_library")
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
 
 rattle_logic(
     name = "logic",
@@ -11,4 +11,11 @@ rattle_library(
     logic = ":logic",
     visibility = ["//visibility:public"],
     deps = ["@rattle//library/std"],
+)
+
+rattle_test(
+    name = "tokenizer_test",
+    size = "small",
+    crate = ":tokenizer",
+    logic = ":logic",
 )
