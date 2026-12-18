@@ -8,7 +8,7 @@ from Rattle.lemmas.specs.Prelude use
     Float, abs, atom, binary32, follows, inl, inr, linear, ap, refl, subst, sym, whole, whole-add,
     whole-mul, whole_mono, whole_nonneg, ℕ, ℝ, ℝ_field, ℝ_archimedean, ℝ_complete, ≤±-abs, 𝟘, 𝟙,
     ◌&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌∙◌, ◌≡◌, ◌≤±◌, ◌≤◌, ◌⊎◌, ◌✕◌, of_≡, multiple, suc, min, le-min,
-    mul-inv, ≤_antisymm, ≤_refl, ≤_stable
+    mul-inv, neg, ≤_antisymm, ≤_refl, ≤_stable
 from Rattle.lemmas.specs.Floats use div_rounds, rounding_error, tiny
 from RattleIeee.Arithmetic use div
 from reals.Analysis.Exp use exp, exp-add, exp-zero, exp_nonneg
@@ -19,7 +19,7 @@ from reals.Rational.Rat use ◌//◌
 from vespr.Faithful use unit
 from vespr.Ops use exp-sums-pos, softmax
 from vespr.Real use divide
-from native.List use get_or, length
+from native.List use get_or, get_or-set-ne, get_or-set_same, length, set
 from std.List use List
 from Rattle.softmax.crate.proofs.Sums use sum_close, sum_ext, sum_le_affine, sum_nonneg', term_le_sum
 from Rattle.softmax.crate.proofs.Weights use abs_nonneg, exp_small
@@ -129,3 +129,88 @@ mod _ where
         base & err.0 & err.1 & aq & of_≡ Ceq & pp ✕ pN & pp ✕ ΛS & pp ✕ Λ202
           & multiple p (of_≡ eσ) & multiple p (of_≡ eφ) & multiple p (of_≡ Ceq) in
       (linear facts (reify atom), linear facts (reify atom))
+
+  -- Entry j of the third loop: the computed weight over the computed total.
+  pub final_one : (ss es : List Float) (top T v : Float) (j : ℕ)
+      → SoftmaxFits ss → TopUpto ss (length ss) top → ExpsUpto ss top (length ss) es
+      → TotalNear (length ss) es T → j <ℕ length ss → get_or es j zero ≡ v
+      → IsFinite (div binary32 v T) × NearOne ss j (div binary32 v T)
+  final_one ss es top T v j fits topf exps (fT, closeT0, grow) lt eq =
+      let n : ℕ = length ss in
+      let (fs, npos, nsmall, bound) = fits in
+      let N : ℝ = whole n in
+      let pN : 𝟘 ≤ N = whole_nonneg ℝ n in
+      let Nb : N ≤ whole 1048576 = whole_mono ℝ n 1048576 omega in
+      let S : ℝ = size ss in
+      let pS : 𝟘 ≤ S = sum_nonneg' (λ k. abs (vec ss k)) (λ i. abs_nonneg (vec ss i)) n in
+      let Λ : ℝ = min S (whole 202) in
+      let Λb = (le-min S (whole 202) Λ).0 (≤_refl Λ) in
+      let pΛ : 𝟘 ≤ Λ = (le-min S (whole 202) 𝟘).1 (pS, linear tt (reify atom)) in
+      let σ : ℝ = spread ss in
+      let pσ : 𝟘 ≤ σ = linear pΛ (reify atom) in
+      let E : ℕ → ℝ = weight ss top in
+      let Z : ℝ = sum E n in
+      let Z1 : 𝟙 ≤ Z = weights_total ss top topf in
+      let A : ℝ = sum (λ i. abs (vec es i)) n in
+      let sums = sum_close (vec es) E σ stray n (λ i h. (exps i h).1) in
+      let sizes =
+        sum_le_affine (λ i. abs (vec es i)) E (𝟙 + σ) stray n
+          (λ i h.
+            let c = (exps i h).1 in
+            let pE : 𝟘 ≤ E i = exp_nonneg _ in
+            abs-≤ (vec es i) _
+              (linear (c.0 & c.1 & pE) (reify atom), linear (c.0 & c.1 & pE) (reify atom))) in
+      let φ : ℝ = unit * (rat (5 // 4) * N + Λ + whole 3) in
+      let pφ : 𝟘 ≤ φ = linear (pN & pΛ) (reify atom) in
+      let φsmall : φ ≤ rat (1 // 12) = linear (Nb & Λb.1) (reify atom) in
+      let closeT : real T - Z ≤± φ * Z =
+        total_close Z (sum (vec es) n) A (real T) N Λ Z1 pN Nb pΛ Λb.1 sums sizes closeT0 in
+      let pZ : 𝟘 ≤ Z = linear Z1 (reify atom) in
+      let Tpos : rat (1 // 2) ≤ real T =
+        linear (closeT.0 & Z1 & φsmall ✕ pZ) (reify atom) in
+      let nz : ¬ (real T ≡ 𝟘) = λ e. linear (Tpos & of_≡ e) (reify atom) in
+      let (fv, closeE) =
+        subst (λ x. ExpNear ss top j x) eq (exps j lt) in
+      let (w, Tw, rounds) = div_rounds binary32 v T fv fT nz in
+      let pw : 𝟘 ≤ w =
+        ≤_cases 𝟘 w (≤_stable _ _) (λ h. h) (λ h. linear (h ✕ Tpos & of_≡ Tw) (reify atom)) in
+      let small = exp_small ss top v j topf lt (fv, closeE) in
+      let ev = ≤±-abs (real v) in
+      let w2 : w ≤ whole 2 = linear (pw ✕ Tpos & of_≡ Tw) (reify atom) in
+      let vb : real v ≤ whole 2 = linear (ev.1 & small) (reify atom) in
+      let vb' : neg (whole 2) ≤ real v = linear (ev.0 & small) (reify atom) in
+      let qfacts = pw ✕ vb & pw ✕ vb' & w2 & pw in
+      let q4 : abs (real v * w) ≤ whole 4 =
+        abs-≤ _ _ (linear qfacts (reify atom), linear qfacts (reify atom)) in
+      let (fr, errR) =
+        rounding_error rounds (abs (real v * w)) (≤±-abs (real v * w), linear q4 (reify atom)) in
+      let ωb = omega_bound Z (real T) w φ Z1 closeT pφ φsmall Tw pw in
+      let p : ℝ = softmax n (vec ss) j in
+      let pZE : p * Z ≡ E j = shift_at (vec ss) (real top) n j npos in
+      let pE : 𝟘 ≤ E j = exp_nonneg _ in
+      let pp : 𝟘 ≤ p =
+        ≤_cases 𝟘 p (≤_stable _ _) (λ h. h)
+          (λ h. linear (h ✕ Z1 & of_≡ pZE & pE & h) (reify atom)) in
+      let qc =
+        quotient_close p Z (E j) (real v) (real T) w σ φ Z1 pp pZE pσ pφ φsmall closeE closeT Tw pw ωb in
+      let Ceq : whole (2 *ℕ (n +ℕ 34)) ≡ whole 2 * N + whole 68 =
+        let m1 = of_≡ (whole-mul {R = ℝ} 2 (n +ℕ 34)) in
+        let a1 = of_≡ (whole-add {R = ℝ} n 34) in
+        ≤_antisymm _ _ (linear (m1 & a1) (reify atom)) (linear (m1 & a1) (reify atom)) in
+      let done =
+        final_real p (real (div binary32 v T)) (real v * w) N Λ S (whole (2 *ℕ (n +ℕ 34))) σ φ
+          pp pN Nb pΛ Λb.0 Λb.1 refl refl qc errR Ceq in
+      (fr, (fr, done))
+
+-- One more finished entry.
+pub ones_next : (ss ps : List Float) (r : Float) (k k' : ℕ) → k' ≡ k +ℕ 1 → k <ℕ length ps
+    → ((j : ℕ) → j <ℕ k → NearOne ss j (get_or ps j zero)) → NearOne ss k r
+    → (j : ℕ) → j <ℕ k' → NearOne ss j (get_or (set ps k r) j zero)
+ones_next ss ps r k k' kk lt before now j h =
+    let cases : (j ≡ k) ⊎ (j <ℕ k) = omega in
+    elim cases
+      [ inl same ↦ subst (λ q. NearOne ss q (get_or (set ps k r) q zero)) (sym same)
+          (subst (λ x. NearOne ss k x) (sym (get_or-set_same ps k r zero lt)) now)
+      | inr less ↦ subst (λ x. NearOne ss j x)
+          (sym (get_or-set-ne ps k j r zero (λ q. absurd omega)))
+          (before j less) ]
