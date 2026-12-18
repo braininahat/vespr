@@ -121,7 +121,9 @@ def iteration(k, branch, model, timeout):
         shutil.copy(ROOT / "bench" / "history" / f"{cand}.json", dest / f"{cand}.json")
         if (ROOT / "bench" / "rejections.jsonl").exists():
             shutil.copy(ROOT / "bench" / "rejections.jsonl", wt / "bench" / "rejections.jsonl")
-        git("add", "bench/history", "bench/rejections.jsonl", cwd=wt)
+        git("add", "bench/history", cwd=wt)
+        if (wt / "bench" / "rejections.jsonl").exists():
+            git("add", "bench/rejections.jsonl", cwd=wt)
         git("commit", "-q", "-m", f"bench: record {cand[:9]}", cwd=wt)
         git("branch", "-f", branch, git("rev-parse", "HEAD", cwd=wt))
         print(f"[{k}] {cand[:9]} accepted", flush=True)
