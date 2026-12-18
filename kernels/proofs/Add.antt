@@ -1,0 +1,166 @@
+-- Sums of two vectors, and the first best entry of one.
+
+from Prim.Native.Nat use ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
+from Rattle.kernels.specs use
+    AddFits, AllFinite, BestUpto, DenseFits, DotFits, FirstBest, IsFinite, NearAddAll, NearAddUpto, from, NearDenseOne, NearDenseUpto, NearDot, at, dot_size, dot_upto, limit, mat, real, size_upto, tol, value_upto, vec,
+    zero as float_zero
+from Rattle.lemmas.specs.Floats use Rounds, huge, mul_add_rounds, rounding_error
+from Rattle.lemmas.specs.Prelude use
+    Float, abs, atom, binary32, follows, inl, inr, linear, ap, refl, subst, sym, whole, whole-add,
+    whole-mul, whole-suc, whole_mono, whole_nonneg, ℕ, ℝ, ℝ_field, ≤±-abs, 𝟘, 𝟙, ◌&◌, ◌*◌, ◌+◌,
+    ◌-◌, ◌/◌, ◌∙◌, ◌≡◌, ◌≤±◌, ◌≤◌, ◌⊎◌, ◌✕◌, ≤_refl, ≤_trans, of_≡, suc, zero as nat_zero, false, ≤_antisymm
+from Rattle.lemmas.specs.Reals use bit
+from RattleIeee.Arithmetic use mul_add
+from reals.Field.Sum use sum
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, get_or-set-ne, get_or-set_same, length, set
+from RattleIeee.Float use fin, inf, is_nan, nan
+from std.List use List
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from std.Option use some, some-injective
+from vespr.Faithful use Near, sum_tol, tiny, unit
+from vespr.Linear use dense
+
+from Rattle.kernels.crate.proofs.Dense use abs_nonneg, finite_not_nan
+from Rattle.lemmas.specs.Floats use add_rounds, lt_false, lt_true, strictly
+from Rattle.lemmas.specs.Prelude use lt, true, <_of_<_of_≤, ≤_of_<, ap₂, subst₂
+from reals.Field.FieldLaws use <_of_≤_of_<
+use RattleIeee.Arithmetic as Ieee
+from Rattle.lemmas.specs.Prelude use ◌<◌
+
+mod _ where
+  unfolding follows
+
+  -- One addition rounds once: within 2u of the sizes, and finite.
+  pub add_one : (a b : Float) → IsFinite a → IsFinite b → abs (real a) ≤ limit → abs (real b) ≤ limit
+      → IsFinite (Ieee.add binary32 a b)
+        × (real (Ieee.add binary32 a b) - (real a + real b)
+            ≤± whole 2 * unit * (abs (real a) + abs (real b)) + tiny)
+  add_one a b fa fb la lb =
+      let rounds = add_rounds binary32 a b fa fb in
+      let sa = ≤±-abs (real a) in
+      let sb = ≤±-abs (real b) in
+      let pa = abs_nonneg (real a) in
+      let pb = abs_nonneg (real b) in
+      let pt : 𝟘 ≤ tiny = linear tt (reify atom) in
+      let size : ℝ = abs (real a) + abs (real b) in
+      let facts = sa.0 & sa.1 & sb.0 & sb.1 & pa & pb & la & lb & pt in
+      let fits : (real a + real b ≤± size) × (size ≤ whole 2 * huge) =
+        ((linear facts (reify atom), linear facts (reify atom)), linear facts (reify atom)) in
+      let (finite, err) = rounding_error rounds size fits in
+      let more = facts & err.0 & err.1 in
+      (finite, (linear more (reify atom), linear more (reify atom)))
+
+  -- Writing sum j after the first j.
+  pub add_step : (x : List Float) (xo : ℕ) (y : List Float) (yo m j j' : ℕ) (zs : List Float) (vx vy : Float)
+      → j' ≡ j +ℕ 1 → j <ℕ m → m ≡ length zs → AddFits x xo y yo m
+      → get_elem? x (xo +ℕ j) ≡ some vx → get_elem? y (yo +ℕ j) ≡ some vy
+      → NearAddUpto x xo y yo j zs
+      → NearAddUpto x xo y yo j' (set zs j (Ieee.add binary32 vx vy))
+  add_step x xo y yo m j j' zs vx vy jj lt len (fx, fy, inside) gx gy before q h =
+      let (ix, iy, lx, ly) = inside j lt in
+      let ex : get_or x (xo +ℕ j) float_zero ≡ vx =
+        some-injective _ _ (sym (get_elem?-eq-get_or x float_zero ix) ∙ gx) in
+      let ey : get_or y (yo +ℕ j) float_zero ≡ vy =
+        some-injective _ _ (sym (get_elem?-eq-get_or y float_zero iy) ∙ gy) in
+      let a : Float = get_or x (xo +ℕ j) float_zero in
+      let b : Float = get_or y (yo +ℕ j) float_zero in
+      let one = add_one a b (fx _ ix) (fy _ iy) lx ly in
+      let r : Float = Ieee.add binary32 vx vy in
+      let same : Ieee.add binary32 a b ≡ r = ap₂ (Ieee.add binary32) ex ey in
+      let lz : j <ℕ length zs = subst (λ L. j <ℕ L) len lt in
+      let cases : (q ≡ j) ⊎ (q <ℕ j) = omega in
+      elim cases
+        [ inl here ↦
+            subst (λ p. IsFinite (get_or (set zs j r) p float_zero)
+                × (vec (set zs j r) p - (from x xo p + from y yo p)
+                    ≤± whole 2 * unit * (abs (from x xo p) + abs (from y yo p)) + tiny)) (sym here)
+              (subst (λ v. IsFinite v
+                  × (real v - (from x xo j + from y yo j)
+                      ≤± whole 2 * unit * (abs (from x xo j) + abs (from y yo j)) + tiny))
+                (sym (get_or-set_same zs j r float_zero lz))
+                (subst (λ v. IsFinite v
+                    × (real v - (from x xo j + from y yo j)
+                        ≤± whole 2 * unit * (abs (from x xo j) + abs (from y yo j)) + tiny)) same
+                  one))
+        | inr less ↦
+            subst (λ v. IsFinite v
+                × (real v - (from x xo q + from y yo q)
+                    ≤± whole 2 * unit * (abs (from x xo q) + abs (from y yo q)) + tiny))
+              (sym (get_or-set-ne zs j q r float_zero (λ e. absurd omega)))
+              (before q less) ]
+
+  pub add_not_nan : (x : List Float) (xo : ℕ) (y : List Float) (yo m j : ℕ) (vx vy : Float)
+      → j <ℕ m → AddFits x xo y yo m
+      → get_elem? x (xo +ℕ j) ≡ some vx → get_elem? y (yo +ℕ j) ≡ some vy
+      → is_nan (Ieee.add binary32 vx vy) ≡ false
+  add_not_nan x xo y yo m j vx vy lt (fx, fy, inside) gx gy =
+      let (ix, iy, lx, ly) = inside j lt in
+      let ex : get_or x (xo +ℕ j) float_zero ≡ vx =
+        some-injective _ _ (sym (get_elem?-eq-get_or x float_zero ix) ∙ gx) in
+      let ey : get_or y (yo +ℕ j) float_zero ≡ vy =
+        some-injective _ _ (sym (get_elem?-eq-get_or y float_zero iy) ∙ gy) in
+      let one = add_one (get_or x (xo +ℕ j) float_zero) (get_or y (yo +ℕ j) float_zero)
+        (fx _ ix) (fy _ iy) lx ly in
+      subst (λ v. is_nan v ≡ false) (ap₂ (Ieee.add binary32) ex ey) (finite_not_nan _ one.0)
+
+  pub add_end : (x : List Float) (xo : ℕ) (y : List Float) (yo m j : ℕ) (zs : List Float)
+      → j ≤ℕ m → m ≤ℕ j → m ≡ length zs
+      → NearAddUpto x xo y yo j zs → NearAddAll x xo y yo zs
+  add_end x xo y yo m j zs le ge len upto =
+      let all : j ≡ length zs = omega in
+      let done = subst (λ q. NearAddUpto x xo y yo q zs) all upto in
+      (λ q h. (done q h).0, λ q h. (done q h).1)
+
+  -- ---- The first best entry
+
+  pub best_start : (ls : List Float) → 0 <ℕ length ls → BestUpto ls 1 0
+  best_start ls pos =
+      (omega,
+        λ u h. let zero : u ≡ 0 = omega in subst (λ p. vec ls p ≤ vec ls 0) (sym zero) (≤_refl _),
+        λ u h. absurd omega)
+
+  pub best_step : (ls : List Float) (k k' best best' : ℕ) (vk vb : Float)
+      → AllFinite ls → k <ℕ length ls → k' ≡ k +ℕ 1
+      → get_elem? ls k ≡ some vk → get_elem? ls best ≡ some vb
+      → BestUpto ls k best
+      → ((lt vb vk ≡ true) × (best' ≡ k)) ⊎ ((lt vb vk ≡ false) × (best' ≡ best))
+      → BestUpto ls k' best'
+  best_step ls k k' best best' vk vb fins lk kk gk gb (bk, all_le, all_lt) branch =
+      let lb : best <ℕ length ls = at_bound ls best gb in
+      let ek : get_or ls k float_zero ≡ vk = some-injective _ _ (sym (get_elem?-eq-get_or ls float_zero lk) ∙ gk) in
+      let eb : get_or ls best float_zero ≡ vb = some-injective _ _ (sym (get_elem?-eq-get_or ls float_zero lb) ∙ gb) in
+      let fk : IsFinite vk = subst IsFinite ek (fins k lk) in
+      let fb : IsFinite vb = subst IsFinite eb (fins best lb) in
+      let rk : vec ls k ≡ real vk = ap real ek in
+      let rb : vec ls best ≡ real vb = ap real eb in
+      let one : k +ℕ 1 ≡ suc k = omega in
+      let next : k' ≡ suc k = kk ∙ one in
+      subst (λ q. BestUpto ls q best') (sym next)
+        (elim branch
+          [ inl up_case ↦
+              let up : vec ls best < vec ls k =
+                subst₂ (λ p q. p < q) (sym rb) (sym rk) (strictly (lt_true vb vk fb fk up_case.0)) in
+              subst (λ c. BestUpto ls (suc k) c) (sym up_case.1)
+                (omega,
+                  λ u h. let cases : (u ≡ k) ⊎ (u <ℕ k) = omega in
+                    elim cases
+                      [ inl here ↦ subst (λ p. vec ls p ≤ vec ls k) (sym here) (≤_refl _)
+                      | inr less ↦ ≤_trans _ _ _ (all_le u less) (≤_of_< _ _ up) ],
+                  λ u h. <_of_≤_of_< _ _ _ (all_le u h) up)
+          | inr down_case ↦
+              let down : vec ls k ≤ vec ls best =
+                subst₂ (λ p q. p ≤ q) (sym rk) (sym rb) (lt_false vb vk fb fk down_case.0) in
+              subst (λ c. BestUpto ls (suc k) c) (sym down_case.1)
+                (omega,
+                  λ u h. let cases : (u ≡ k) ⊎ (u <ℕ k) = omega in
+                    elim cases
+                      [ inl here ↦ subst (λ p. vec ls p ≤ vec ls best) (sym here) down
+                      | inr less ↦ all_le u less ],
+                  all_lt) ])
+
+  pub best_end : (ls : List Float) (n k best : ℕ) → n ≡ length ls → k ≤ℕ n → n ≤ℕ k
+      → BestUpto ls k best → FirstBest ls best
+  best_end ls n k best len le ge (bk, all_le, all_lt) =
+      let all : k ≡ length ls = omega in
+      let greedy = subst (λ q. (best <ℕ q) × ((u : ℕ) → u <ℕ q → vec ls u ≤ vec ls best)) all (bk, all_le) in
+      ((greedy.0, greedy.1), all_lt)

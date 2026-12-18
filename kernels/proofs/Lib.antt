@@ -1,7 +1,9 @@
-from RattleGenerated.Prelude use ThisTarget
+from RattleGenerated.Prelude use ThisTarget, inl, inr, not
+from RattleTriples.Tests use T
 mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Dense
 pub mod Dot
+pub mod Add
 
 from Rattle.kernels.crate.needs use
     dense_one-loop-i-init-goal, dense_one-loop-i-preserved-goal, dense_one-returns-goal,
@@ -13,8 +15,13 @@ from Rattle.kernels.crate.proofs.Dot use dot_end, dot_start, dot_step, zero_bits
 from Rattle.kernels.crate.needs use
     dot-loop-i-init-goal, dot-in_bounds-a-goal, dot-in_bounds-b-goal, dot-overflow_mul-i-goal,
     dot-overflow_add-ao-goal, dot-overflow_mul-i-2-goal, dot-overflow_add-bo-goal,
-    dot-loop-i-preserved-goal, dot-returns-goal
-from Rattle.kernels.specs use DenseFits, IsFinite, NearDenseUpto
+    dot-loop-i-preserved-goal, dot-returns-goal,
+    add-loop-j-init-goal, add-overflow_add-xo-goal, add-in_bounds-x-goal, add-overflow_add-yo-goal,
+    add-in_bounds-y-goal, add-not_nan_add-z-goal, add-loop-j-preserved-goal, add-returns-clause-near-goal,
+    first_best-loop-k-init-goal, first_best-in_bounds-v-2-goal, first_best-loop-k-preserved-goal,
+    first_best-returns-goal
+from Rattle.kernels.crate.proofs.Add use add_end, add_not_nan, add_step, best_end, best_start, best_step
+from Rattle.kernels.specs use DenseFits, IsFinite, NearAddAll, NearDenseUpto
 from native.List use length
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 from std.Path use subst, sym, ◌∙◌, ◌≡◌
@@ -136,3 +143,105 @@ dot-returns known =
     let inv = known.loop-i.invariant in
     dot_end known.args.a.now known.args.ao known.args.sa known.args.b.now known.args.bo known.args.sb
       known.args.n known.loop-i.i known.loop-i.acc inv.0 known.loop-i-test.is inv.1 inv.2
+
+
+pub add-loop-j-init {𝓁} : add-loop-j-init-goal {𝓁}
+add-loop-j-init known = (omega, known.len-m.ensures.value, λ q h. absurd omega)
+
+pub add-in_bounds-x {𝓁} : add-in_bounds-x-goal {𝓁}
+add-in_bounds-x known =
+    let inv = known.loop-j.invariant in
+    let lt = subst (λ L. known.loop-j.j < L) inv.1 known.loop-j-test.is in
+    (known.requires.fits.2 known.loop-j.j lt).0
+
+pub add-overflow_add-xo {𝓁} : add-overflow_add-xo-goal {𝓁}
+add-overflow_add-xo known =
+    let inv = known.loop-j.invariant in
+    let lt = subst (λ L. known.loop-j.j < L) inv.1 known.loop-j-test.is in
+    let inside = (known.requires.fits.2 known.loop-j.j lt).0 in
+    let room = known.ranges.x-length in
+    omega
+
+pub add-in_bounds-y {𝓁} : add-in_bounds-y-goal {𝓁}
+add-in_bounds-y known =
+    let inv = known.loop-j.invariant in
+    let lt = subst (λ L. known.loop-j.j < L) inv.1 known.loop-j-test.is in
+    (known.requires.fits.2 known.loop-j.j lt).1
+
+pub add-overflow_add-yo {𝓁} : add-overflow_add-yo-goal {𝓁}
+add-overflow_add-yo known =
+    let inv = known.loop-j.invariant in
+    let lt = subst (λ L. known.loop-j.j < L) inv.1 known.loop-j-test.is in
+    let inside = (known.requires.fits.2 known.loop-j.j lt).1 in
+    let room = known.ranges.y-length in
+    omega
+
+pub add-not_nan_add-z {𝓁} : add-not_nan_add-z-goal {𝓁}
+add-not_nan_add-z known =
+    let inv = known.loop-j.invariant in
+    let lt = subst (λ L. known.loop-j.j < L) inv.1 known.loop-j-test.is in
+    let fine = add_not_nan known.args.x.now known.args.xo known.args.y.now known.args.yo
+      (length known.args.z.old) known.loop-j.j known.element-x.value known.element-y.value lt
+      known.requires.fits known.element-x.is known.element-y.is in
+    subst (λ b. T (not b)) (sym fine) tt
+
+pub add-loop-j-preserved {𝓁} : add-loop-j-preserved-goal {𝓁}
+add-loop-j-preserved known =
+    let inv = known.loop-j.invariant in
+    let jj = known.j.is in
+    let test = known.loop-j-test.is in
+    let step : known.j.result ≤ known.len-m.result = omega in
+    let lt = subst (λ L. known.loop-j.j < L) inv.1 test in
+    let len = inv.1 ∙ sym known.loop-j.z-keeps_length in
+    (step, inv.1,
+      add_step known.args.x.now known.args.xo known.args.y.now known.args.yo (length known.args.z.old)
+        known.loop-j.j known.j.result known.loop-j.z known.element-x.value known.element-y.value
+        jj lt (sym inv.1 ∙ len) known.requires.fits known.element-x.is known.element-y.is inv.2)
+
+pub add-returns-clause-near {𝓁} : add-returns-clause-near-goal {𝓁}
+add-returns-clause-near known =
+    let inv = known.loop-j.invariant in
+    let low = inv.0 in
+    let high = known.loop-j-test.is in
+    subst (λ q. NearAddAll known.args.x.now known.args.xo known.args.y.now known.args.yo q) (sym known.end-z)
+      (add_end known.args.x.now known.args.xo known.args.y.now known.args.yo known.len-m.result
+        known.loop-j.j known.loop-j.z low high (inv.1 ∙ sym known.loop-j.z-keeps_length) inv.2)
+
+pub first_best-loop-k-init {𝓁} : first_best-loop-k-init-goal {𝓁}
+first_best-loop-k-init known =
+    let len = known.len-n.ensures.value in
+    let pos = known.requires.unnamed-1 in
+    let one : 1 ≤ known.len-n.result = omega in
+    (omega, one, len, best_start known.args.v.now pos)
+
+pub first_best-in_bounds-v-2 {𝓁} : first_best-in_bounds-v-2-goal {𝓁}
+first_best-in_bounds-v-2 known =
+    let inv = known.loop-k.invariant in
+    let b = inv.3.0 in
+    let k = inv.1 in
+    let len = inv.2 in
+    omega
+
+pub first_best-loop-k-preserved {𝓁} : first_best-loop-k-preserved-goal {𝓁}
+first_best-loop-k-preserved known =
+    let inv = known.loop-k.invariant in
+    let test = known.loop-k-test.is in
+    let kk = known.k.is in
+    let len = inv.2 in
+    let lk : known.loop-k.k < length known.args.v.now = omega in
+    let step : known.k.result ≤ known.len-n.result = omega in
+    let one : 1 ≤ known.k.result = omega in
+    (one, step, len,
+      best_step known.args.v.now known.loop-k.k known.k.result known.loop-k.best known.if-v-v.best
+        known.element-v.value known.element-v-2.value known.requires.fits lk kk known.element-v.is
+        known.element-v-2.is inv.3
+        (elim known.if-v-v.branch [
+          | inl up_case ↦ inl (up_case.if-v-v.is, up_case.best-is)
+          | inr down_case ↦ inr (down_case.if-v-v.is, down_case.best-is)
+        ]))
+
+pub first_best-returns {𝓁} : first_best-returns-goal {𝓁}
+first_best-returns known =
+    let inv = known.loop-k.invariant in
+    best_end known.args.v.now known.len-n.result known.loop-k.k known.loop-k.best inv.2 inv.1
+      known.loop-k-test.is inv.3

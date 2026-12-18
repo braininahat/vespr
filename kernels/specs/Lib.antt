@@ -3,9 +3,10 @@ from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌^◌
 from native.List use get_or, length
 from reals.Field.CompleteField use abs
 from reals.Field.Sum use sum
-from vespr.Faithful use Near, sum_tol, tiny, unit
+from vespr.Faithful use Near, NearAdd, sum_tol, tiny, unit
 from vespr.Linear use dense
-from vespr.Real use whole, ℝ, ℝ_field, ◌*◌ as ◌*ℝ◌, ◌+◌ as ◌+ℝ◌, ◌≤◌
+from vespr.Faithful use IsFirstBest
+from vespr.Real use whole, ℝ, ℝ_field, ◌*◌ as ◌*ℝ◌, ◌+◌ as ◌+ℝ◌, ◌≤◌, ◌<◌ as ◌<ℝ◌
 from std.List use List
 from Rattle.lemmas.specs.Prelude use Float, fin, false, pos
 pub from Rattle.lemmas.specs.Floats use IsFinite, real
@@ -87,3 +88,36 @@ DotFits a ao sa b bo sb n =
 abbrev pub NearDot : (a : List Float) (ao sa : ℕ) (b : List Float) (bo sb n : ℕ) (r : Float) → Type 0
 NearDot a ao sa b bo sb n r =
     IsFinite r × Near (sum_tol n (dot_size a ao sa b bo sb n)) (real r) (dot_upto a ao sa b bo sb n)
+
+-- ---- Sums of two vectors, and the first best entry
+
+-- The entries of a list from offset o on: xs[o + j].
+abbrev pub from : List Float → ℕ → Vector
+from xs o = λ j. real (get_or xs (o + j) zero)
+
+-- z = x[xo..] + y[yo..], m entries, all finite and at most 2¹⁰⁰ in size.
+abbrev pub AddFits : (x : List Float) (xo : ℕ) (y : List Float) (yo m : ℕ) → Type 0
+AddFits x xo y yo m =
+    AllFinite x × AllFinite y
+      × ((j : ℕ) → j < m → (xo + j < length x) × (yo + j < length y)
+          × (abs (from x xo j) ≤ limit) × (abs (from y yo j) ≤ limit))
+
+abbrev pub NearAddAll : (x : List Float) (xo : ℕ) (y : List Float) (yo : ℕ) (z : List Float) → Type 0
+NearAddAll x xo y yo z = AllFinite z × NearAdd (length z) (from x xo) (from y yo) (vec z)
+
+-- best is the first entry of ℓ̂ that no other entry beats.
+abbrev pub FirstBest : (ls : List Float) (best : ℕ) → Type 0
+FirstBest ls best = IsFirstBest (length ls) (vec ls) best
+
+-- The first k entries of z are the sums, each within its Stage tolerance.
+abbrev pub NearAddUpto : (x : List Float) (xo : ℕ) (y : List Float) (yo k : ℕ) (z : List Float) → Type 0
+NearAddUpto x xo y yo k z =
+    (j : ℕ) → j < k
+    → IsFinite (get_or z j zero)
+      × Near (whole 2 *ℝ unit *ℝ (abs (from x xo j) +ℝ abs (from y yo j)) +ℝ tiny) (vec z j)
+          (from x xo j +ℝ from y yo j)
+
+-- The first k entries: best is the first of the largest.
+abbrev pub BestUpto : (ls : List Float) (k best : ℕ) → Type 0
+BestUpto ls k best =
+    (best < k) × ((u : ℕ) → u < k → vec ls u ≤ vec ls best) × ((u : ℕ) → u < best → vec ls u <ℝ vec ls best)

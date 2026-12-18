@@ -58,3 +58,43 @@ where
     }
     acc
 }
+
+/// z[j] = x[xo + j] + y[yo + j] for every j < z.len().
+#[total]
+pub fn add<level l>(x: &[f32], xo: usize, y: &[f32], yo: usize, z: &mut [f32])
+where
+    l >= 1,
+    logic l
+    requires fits { specs.AddFits x.now xo y.now yo (length z.old) }
+    ensures { length z.new ≡ length z.old }
+    ensures near { specs.NearAddAll x.now xo y.now yo z.new }
+{
+    let m = z.len();
+    let mut j = 0;
+    while j < m {
+        z[j] = x[xo + j] + y[yo + j];
+        j += 1;
+    }
+}
+
+/// The index of the first largest entry.
+#[total]
+pub fn first_best<level l>(v: &[f32]) -> usize
+where
+    l >= 1,
+    logic l
+    requires { 0 < length v.now }
+    requires fits { specs.AllFinite v.now }
+    ensures { specs.FirstBest v.now result }
+{
+    let n = v.len();
+    let mut best = 0;
+    let mut k = 1;
+    while k < n {
+        if v[k] > v[best] {
+            best = k;
+        }
+        k += 1;
+    }
+    best
+}

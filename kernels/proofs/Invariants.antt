@@ -3,8 +3,8 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
 from native.List use length
-from Rattle.kernels.crate.given use dense-given, dense_one-given, dot-given
-from Rattle.kernels.specs use IsFinite, NearDenseUpto, dot_size, dot_upto, real, size_upto, tol, value_upto
+from Rattle.kernels.crate.given use dense-given, dense_one-given, dot-given, add-given, first_best-given
+from Rattle.kernels.specs use BestUpto, IsFinite, NearAddUpto, NearDenseUpto, dot_size, dot_upto, real, size_upto, tol, value_upto
 from std.Path use ◌≡◌
 from Rattle.lemmas.specs.Prelude use ℝ_field, ◌-◌ as ◌-ℝ◌, ◌≤±◌
 
@@ -35,4 +35,20 @@ dot = record {
       × (real now.acc -ℝ dot_upto now.a.now now.ao now.sa now.b.now now.bo now.sb now.i
           ≤± tol now.i (dot_size now.a.now now.ao now.sa now.b.now now.bo now.sb now.i));
   loop-i-measure = λ now. now.n - now.i;
+}
+
+-- After j trips, the first j sums are done.
+abbrev pub add {𝓁} : add-given {𝓁, _}
+add = record {
+  loop-j = λ now.
+    (now.j ≤ now.m) × (now.m ≡ length now.args.z.old)
+      × NearAddUpto now.x.now now.xo now.y.now now.yo now.j now.z.old;
+  loop-j-measure = λ now. now.m - now.j;
+}
+
+-- After looking at the first k entries, best is the first of their largest.
+abbrev pub first_best {𝓁} : first_best-given {𝓁, _}
+first_best = record {
+  loop-k = λ now. (1 ≤ now.k) × (now.k ≤ now.n) × (now.n ≡ length now.v.now) × BestUpto now.v.now now.k now.best;
+  loop-k-measure = λ now. now.n - now.k;
 }
