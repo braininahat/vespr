@@ -1,0 +1,155 @@
+-- The f32 that four bytes stand for, and its value.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, ◌^◌
+from RattleIeee.Bits use of_bits, of_fields
+from RattleIeee.Float use Float, binary32, down, fin, inf, nan, up
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from RattleSep.Proofs.Ieee.Exact use HasValue, odd_sign
+from RattleSep.Proofs.Ieee.Numbers use pow_pos
+from RattleFloats.Value use IsFinite, signed, val
+from native.Rat use sound, ◌//◌
+from std.Bool use Bool, cond, false, true
+from std.Path use ◌≡◌, refl, ap, sym, ◌∙◌
+from native.Bool use eqb, leb, eqb-eq-false_iff, eqb-eq-true_iff, leb-eq-false_iff, leb-eq-true_iff
+from native.Rat use ≤_of_Below
+from native.Rat.Frac use frac
+use native.Rat.Frac
+from RattleFloats.Proofs.Real use rat_mono
+from reals.Field.Size use abs-≤
+from reals.Field.CompleteField use abs, ◌≤◌ as ◌≤ℝ◌
+from vespr.Safetensors use f32_moderate, f32_value
+from std.Bool use So
+from std.Path use subst
+from native.Nat use le-mul_of_pos_right, mul_assoc, pow-add
+from RattleIeee.Round use odd
+from RattleFloats.Rounds use real
+from reals.Field.CompleteField use operations, neg, rat, whole
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+use reals.Field.RatField
+from reals.Field.RatField use ℚ_field
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use ℚ
+
+-- a / b and c / d are the same number.
+pub div_same : (a b c d : ℕ) → 0 < b → 0 < d → a * d ≡ c * b → a // b ≡ c // d
+unfolding ◌//◌
+div_same a zero c d hb hd e = absurd omega
+div_same a (suc b) c zero hb hd e = absurd omega
+div_same a (suc b) c (suc d) hb hd e = sound omega
+
+down_pos : (e : ℤ) → 0 < down e
+down_pos (pos k) = omega
+down_pos (negsuc k) = pow_pos (suc k)
+
+pub val_of : (x : Float) (s : Bool) (a c : ℕ) → 0 < c → HasValue x s a c → IsFinite x × (val x ≡ signed s (a // c))
+unfolding val
+val_of (nan _ _ _) s a c hc h = absurd h
+val_of (inf _) s a c hc h = absurd h
+val_of (fin sign m e) s a c hc h =
+    (tt, ap (λ b. signed b ((m * up e) // down e)) h.0 ∙ ap (signed s) (div_same (m * up e) (down e) a c (down_pos e) hc h.1))
+
+-- The size of a moderate f32 with exponent field e and fraction m, as the Spec writes it.
+abbrev pub size : ℕ → ℕ → ℝ
+size e m =
+    cond (eqb e 0) (rat (m // 2 ^ 149))
+      (cond (leb 150 e) (whole ((m + 8388608) * 2 ^ (e - 150)))
+        (rat ((m + 8388608) // 2 ^ (150 - e))))
+
+pub rat-neg : (q : ℚ) → rat {R = ℝ} (Q.neg q) ≡ neg (rat q)
+rat-neg = unfold operations ℚ_field in RatField.rat-neg ℝ
+
+pub rat_signed : (s : Bool) (q : ℚ) → rat {R = ℝ} (signed s q) ≡ cond s (neg (rat q)) (rat q)
+rat_signed false q = refl
+rat_signed true q = rat-neg q
+
+shift : (m x : ℕ) → x ≤ 130 → (8388608 + m) * 2 ^ x * 2 ^ (150 - suc x) ≡ (m + 8388608) * 2 ^ 149
+shift m x h =
+    let total : x + (150 - suc x) ≡ 149 = omega in
+    let comm : 8388608 + m ≡ m + 8388608 = omega in
+    let split : 2 ^ x * 2 ^ (150 - suc x) ≡ 2 ^ 149 =
+      sym (pow-add 2 x (150 - suc x)) ∙ ap (λ k. 2 ^ k) total in
+    mul_assoc (8388608 + m) (2 ^ x) (2 ^ (150 - suc x)) ∙ ap (λ k. (8388608 + m) * k) split
+      ∙ ap (λ k. k * 2 ^ 149) comm
+
+-- Its value as a fraction a / b, at most 32 in size.
+pub record Fraction (s : Bool) (e m : ℕ) : Type 1 where
+  pub a : ℕ
+  pub b : ℕ
+  pub positive : 0 < b
+  pub small : a ≤ 32 * b
+  pub finite : IsFinite (of_fields binary32 s e m)
+  pub value : real (of_fields binary32 s e m) ≡ rat (signed s (a // b))
+  pub spec : rat (signed s (a // b)) ≡ cond s (neg (size e m)) (size e m)
+
+pow_19 : (k : ℕ) → 19 ≤ k → 524288 ≤ 2 ^ k
+pow_19 k h =
+    let total : 19 + (k - 19) ≡ k = omega in
+    let split : 2 ^ k ≡ 524288 * 2 ^ (k - 19) = ap (λ j. 2 ^ j) (sym total) ∙ pow-add 2 19 (k - 19) in
+    let pos = pow_pos (k - 19) in
+    rw split (le-mul_of_pos_right 524288 pos)
+
+pub fields_value : (s : Bool) (e m : ℕ) → e ≤ 131 → m < 8388608 → Fraction s e m
+fields_value s zero m h hm =
+    let v = val_of (odd 24 s m 0 149) s (m * 2 ^ 0) (2 ^ 149) (pow_pos 149) (odd_sign 24 s m 0 149) in
+    let one : m * 2 ^ 0 ≡ m = omega in
+    record {
+      a = m; b = 2 ^ 149; positive = pow_pos 149; small = omega; finite = v.0;
+      value = ap rat (v.1 ∙ ap (λ q. signed s q) (ap (λ k. k // 2 ^ 149) one));
+      spec = rat_signed s (m // 2 ^ 149) }
+fields_value s (suc x) m h hm =
+    let not_top : eqb (suc x) 255 ≡ false = (eqb-eq-false_iff (suc x) 255).1 (λ e. absurd omega) in
+    let not_zero : eqb (suc x) 0 ≡ false = (eqb-eq-false_iff (suc x) 0).1 (λ e. absurd omega) in
+    let small : leb 150 (suc x) ≡ false = (leb-eq-false_iff 150 (suc x)).1 omega in
+    let v = val_of (odd 24 s (8388608 + m) x 149) s ((8388608 + m) * 2 ^ x) (2 ^ 149) (pow_pos 149)
+      (odd_sign 24 s (8388608 + m) x 149) in
+    let same : ((8388608 + m) * 2 ^ x) // 2 ^ 149 ≡ (m + 8388608) // 2 ^ (150 - suc x) =
+      div_same _ _ _ _ (pow_pos 149) (pow_pos (150 - suc x)) (shift m x omega) in
+    let big = pow_19 (150 - suc x) omega in
+    record {
+      a = m + 8388608; b = 2 ^ (150 - suc x); positive = pow_pos (150 - suc x); small = omega;
+      finite = rw not_top v.0;
+      value = rw not_top (ap rat (v.1 ∙ ap (λ q. signed s q) same));
+      spec = rw (not_zero, small) (rat_signed s ((m + 8388608) // 2 ^ (150 - suc x))) }
+
+bound_q : (s : Bool) (a b : ℕ) → 0 < b → a ≤ 32 * b
+    → Q.◌≤◌ (Q.neg (Q.nat 32)) (signed s (a // b)) × Q.◌≤◌ (signed s (a // b)) (Q.nat 32)
+unfolding ◌//◌ Q.neg ℚ
+bound_q s a zero hb h = absurd omega
+bound_q false a (suc b) hb h =
+    (≤_of_Below (Frac.neg (frac 32 0 0)) (frac a 0 b) omega, ≤_of_Below (frac a 0 b) (frac 32 0 0) omega)
+bound_q true a (suc b) hb h =
+    (≤_of_Below (Frac.neg (frac 32 0 0)) (Frac.neg (frac a 0 b)) omega,
+      ≤_of_Below (Frac.neg (frac a 0 b)) (frac 32 0 0) omega)
+
+sign_cases : (u : ℕ) → u < 4294967296 → (b : Bool) → leb 2147483648 u ≡ b → b ≡ eqb (u / 2147483648) 1
+sign_cases u h true e =
+    let big : 2147483648 ≤ u = (leb-eq-true_iff 2147483648 u).0 e in
+    let one : u / 2147483648 ≡ 1 = omega in
+    sym ((eqb-eq-true_iff (u / 2147483648) 1).1 one)
+sign_cases u h false e =
+    let small : u < 2147483648 = (leb-eq-false_iff 2147483648 u).0 e in
+    let zero : u / 2147483648 ≡ 0 = omega in
+    rw zero refl
+
+pub bits_value : (u : ℕ) → u < 4294967296 → So (f32_moderate u)
+    → IsFinite (of_bits binary32 u) × (real (of_bits binary32 u) ≡ f32_value u) × (abs (f32_value u) ≤ℝ whole 32)
+bits_value u h moderate =
+    let e = u / 8388608 % 256 in
+    let mm = u % 8388608 in
+    let s = eqb (u / 2147483648) 1 in
+    let he : e ≤ 131 = (leb-eq-true_iff e 131).0 moderate in
+    let hm : mm < 8388608 = omega in
+    let field : u % 2147483648 / 8388608 ≡ e = omega in
+    let sign : leb 2147483648 u ≡ s = sign_cases u h (leb 2147483648 u) refl in
+    let shape : of_bits binary32 u ≡ of_fields binary32 s e mm =
+      ap (λ b. of_fields binary32 b (u % 2147483648 / 8388608) mm) sign ∙ ap (λ x. of_fields binary32 s x mm) field in
+    let F = fields_value s e mm he hm in
+    let spec : f32_value u ≡ cond s (neg (size e mm)) (size e mm) = refl in
+    let r = signed s (F.a // F.b) in
+    let is_r : f32_value u ≡ rat r = spec ∙ sym F.spec in
+    let q = bound_q s F.a F.b F.positive F.small in
+    let lo : neg (whole 32) ≤ℝ rat r = subst (λ y. y ≤ℝ rat r) (rat-neg (Q.nat 32)) (rat_mono _ _ q.0) in
+    let hi : rat r ≤ℝ whole 32 = rat_mono _ _ q.1 in
+    (subst IsFinite (sym shape) F.finite,
+      ap real shape ∙ F.value ∙ sym is_r,
+      subst (λ y. abs y ≤ℝ whole 32) (sym is_r) (abs-≤ (rat r) (whole 32) (lo, hi)))
