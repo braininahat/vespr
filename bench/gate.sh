@@ -73,8 +73,8 @@ done
 git -C "$ROOT" worktree prune
 [ ! -e "$WT" ] || git -C "$ROOT" worktree remove --force "$WT" 2>/dev/null || rm -rf "$WT"
 git -C "$ROOT" worktree add --detach "$WT" "$CAND" >/dev/null 2>&1 || reject build "cannot create worktree" "$WT"
-# weights are untracked: share them with the worktree
-if [ -d "$ROOT/weights" ] && [ ! -e "$WT/weights" ]; then ln -s "$ROOT/weights" "$WT/weights"; fi
+# the model files are untracked (weights/ itself is the loader crate): share them with the worktree
+if [ -d "$ROOT/weights/gpt2" ] && [ ! -e "$WT/weights/gpt2" ]; then mkdir -p "$WT/weights"; ln -s "$ROOT/weights/gpt2" "$WT/weights/gpt2"; fi
 BIN=$WT/$BINARY_REL
 export GATE_BINARY=$BIN
 subst() { local c=$1; printf '%s' "${c//<binary>/$BIN}"; }
