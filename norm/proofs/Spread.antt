@@ -24,6 +24,17 @@ from reals.Solver.Order use abs-square
 from std.List use List
 from std.Option use some, some-injective
 from vespr.Faithful use tiny, unit
+from Rattle.lemmas.specs.Prelude use canonicalize, sqrt, sqrt_nonneg, sqrt-mul-sqrt_of_nonneg
+from Rattle.lemmas.specs.Floats use sqrt_rounds
+from Rattle.lemmas.specs.Reals use by_margin
+from RattleIeee.Arithmetic use add, div, sqrt as fsqrt
+from Rattle.norm.specs use Spread, sigma
+from Rattle.norm.crate.proofs.Basics use count_float, eps_f, eps_value
+from Rattle.norm.crate.proofs.Sums use sq_shift, sum_between
+from Rattle.norm.crate.proofs.Wide use canon_finite
+from Rattle.norm.crate.proofs.Variance use stage_final, stage_mean, stage_root_size, stage_sum, stage_v, stage_w
+from vespr.Ops use mean, variance
+from vespr.Real use reciprocal
 
 mod _ where
   unfolding follows
@@ -140,3 +151,114 @@ mod _ where
       let ex : get_or xs i float_zero ≡ v =
         some-injective _ _ (sym (get_elem?-eq-get_or xs float_zero lt) ∙ gx) in
       subst (λ q. IsFinite (sub binary32 q m)) ex (dev_facts xs m i fits near lt).0
+
+mod _ where
+  unfolding follows
+
+  -- After the loop: divide by n, add 10⁻⁵, take the root.
+  spread_end' : (xs : List Float) (m acc res : Float) (i : ℕ)
+      → InputFits xs → MeanNear xs m → i ≡ length xs
+      → IsFinite acc
+      → real acc - squares_upto xs m i ≤± acc_tol (whole i) (squares_upto xs m i)
+      → IsFinite (div binary32 acc (of_int binary32 (pos (length xs))))
+        × IsFinite (add binary32 (div binary32 acc (of_int binary32 (pos (length xs)))) eps_f)
+        × (canonicalize res ≡ fsqrt binary32 (add binary32 (div binary32 acc (of_int binary32 (pos (length xs)))) eps_f)
+            → Spread xs m res)
+  unfolding mean variance
+  spread_end' xs m acc res i fits near all facc close0 =
+      let n : ℕ = length xs in
+      let close = subst (λ c. real acc - squares_upto xs m c ≤± acc_tol (whole c) (squares_upto xs m c)) all close0 in
+      let nf : Float = of_int binary32 (pos n) in
+      let (fnf, vnf) = count_float n omega in
+      let (nr, pr, one, bN, within, pA, bA) = avg_facts xs fits in
+      let N : ℝ = whole n in
+      let r : ℝ = reciprocal n in
+      let (pQ, bQ) = squares_below xs m n fits near omega in
+      let Q : ℝ = squares_upto xs m n in
+      let μ : ℝ = mean n (vec xs) in
+      let e : ℝ = real m - μ in
+      let S : ℝ = sum (vec xs) n in
+      let QD : ℝ = sum (λ k. (vec xs k - real m) * (vec xs k - real m)) n in
+      let VarS : ℝ = sum (λ k. (vec xs k - μ) * (vec xs k - μ)) n in
+      let id0 = sq_shift (vec xs) (real m) μ n in
+      let hS : S ≡ N * μ = to_≡ (linear (multiple S (of_≡ nr)) (reify atom)) in
+      let id : QD ≡ VarS + N * (e * e) =
+        to_≡ (linear (of_≡ id0 & multiple (μ - real m) (of_≡ hS)) (reify atom)) in
+      let terms : (k : ℕ) → k <ℕ n
+          → ((𝟙 - whole 2 * unit) * ((vec xs k - real m) * (vec xs k - real m)) - bit 90
+              ≤ real (dev xs m k) * real (dev xs m k))
+            × (real (dev xs m k) * real (dev xs m k)
+              ≤ (𝟙 + whole 3 * unit) * ((vec xs k - real m) * (vec xs k - real m)) + bit 90) =
+        λ k h. let f = dev_facts xs m k fits near h in
+          let sq = dev_square _ _ f.1 f.2 in (sq.1, sq.2) in
+      let between =
+        sum_between (λ k. real (dev xs m k) * real (dev xs m k)) (λ k. (vec xs k - real m) * (vec xs k - real m))
+          (𝟙 - whole 2 * unit) (𝟙 + whole 3 * unit) (bit 90) n terms in
+      let pV : 𝟘 ≤ VarS = sum_nonneg _ n (λ k h. square _) in
+      let pee : 𝟘 ≤ e * e = square e in
+      let S2 : ℝ = real acc in
+      let sv = stage_v N r Q QD VarS (e * e) S2 (nr, one, bN, pr, pQ, bQ, pV, pee) id between close in
+      let q : ℝ = Q * r in
+      let v : ℝ = S2 * r in
+      let var : ℝ = VarS * r in
+      let sm = stage_mean N q v var (e * e) (one, bN, sv.0, sv.1, sv.3, pee) (sv.4, sv.5) sv.6 in
+      let (vv, vtop, vlo, vhi, vB) = sm in
+      let nonzero : ¬ (real nf ≡ 𝟘) = λ z. linear (of_≡ (sym vnf ∙ z) & one) (reify atom) in
+      let (k, nk, roundsV0) = div_rounds binary32 acc nf facc fnf nonzero in
+      let nk' : N * k ≡ 𝟙 = subst (λ c. c * k ≡ 𝟙) vnf nk in
+      let kr : k ≡ r = to_≡ (linear (multiple k (of_≡ nr) & multiple r (of_≡ nk')) (reify atom)) in
+      let Vf : Float = div binary32 acc nf in
+      let roundsV : Rounds binary32 Vf v = subst (λ c. Rounds binary32 Vf (S2 * c)) kr roundsV0 in
+      let (fV, errV) = rounding_error roundsV (v + whole 2 * tiny) (vv, linear vtop (reify atom)) in
+      let V : ℝ = real Vf in
+      let εf : ℝ = real eps_f in
+      let ev = of_≡ eps_value in
+      let elo : rat (1 // 100000) * (𝟙 - unit) ≤ εf = linear ev (reify atom) in
+      let ehi : εf ≤ rat (1 // 100000) = linear ev (reify atom) in
+      let (vpos, top) = stage_sum N q v V εf var (e * e) (one, bN, sv.0, sv.1, sv.3, pee) (vv, vtop, vB) errV (elo, ehi) in
+      let feps : IsFinite eps_f = tt in
+      let Wf : Float = add binary32 Vf eps_f in
+      let (fW, errW) = rounding_error (add_rounds binary32 Vf eps_f fV feps) (V + εf) (vpos, top) in
+      let W : ℝ = real Wf in
+      let (wlo, whi, wB, wtop) = stage_w N q v V εf W var (e * e) (one, bN, sv.0, sv.1, sv.3, pee) (vv, vtop, vlo, vhi, vB) errV (elo, ehi) vpos errW in
+      let bN' : 𝟘 ≤ whole 1048576 - N = linear bN (reify atom) in
+      let pW : 𝟘 ≤ W = linear (wB & sv.0 & bN & bN' ✕ sv.0) (reify atom) in
+      let (x, xclose, roundsS) = sqrt_rounds binary32 Wf fW pW in
+      let R : ℝ = sqrt W in
+      let pR : 𝟘 ≤ R = sqrt_nonneg W in
+      let rr : R * R ≡ W = sqrt-mul-sqrt_of_nonneg W pW in
+      let (xx, xtop) = stage_root_size W R x (pW, wtop, pR, rr) xclose in
+      let (fS, errS) = rounding_error roundsS (x + whole 2 * tiny) (xx, xtop) in
+      let pvar : 𝟘 ≤ var = sv.3 in
+      let σ : ℝ = sigma xs in
+      let pσ : 𝟘 ≤ σ = sqrt_nonneg _ in
+      let σσ : σ * σ ≡ var + rat (1 // 100000) =
+        sqrt-mul-sqrt_of_nonneg _ (linear pvar (reify atom)) in
+      let E : ℝ = mean_tol xs in
+      let eb = near.1 in
+      let eb0 : 𝟘 ≤ E - e = linear eb.1 (reify atom) in
+      let eb1 : 𝟘 ≤ E + e = linear eb.0 (reify atom) in
+      let eE : e * e ≤ E * E = linear (eb0 ✕ eb1) (reify atom) in
+      let (L, U, B, spos) =
+        stage_final N q W R x (real (fsqrt binary32 Wf)) σ var (e * e) E
+          (one, bN, sv.0, pvar, pee, eE, pσ, σσ, pR, rr) (wlo, whi, wB) xclose errS in
+      let B' : Q ≤ (N + rat (1 // 2)) * (N + rat (1 // 2)) * (real (fsqrt binary32 Wf) * real (fsqrt binary32 Wf)) =
+        linear (B & of_≡ sv.2) (reify atom) in
+      (fV, fW, λ hres.
+        subst (λ c. Spread xs m c) (sym (canon_finite res _ hres fS))
+          (fS, by_margin 30 (linear spos (reify atom)), (λ k h. (dev_facts xs m k fits near h).0), L, U, B'))
+
+  pub spread_end : (xs : List Float) (m acc res : Float) (i n' : ℕ)
+      → InputFits xs → MeanNear xs m → i ≡ length xs → n' ≡ length xs
+      → IsFinite acc
+      → real acc - squares_upto xs m i ≤± acc_tol (whole i) (squares_upto xs m i)
+      → IsFinite (div binary32 acc (of_int binary32 (pos n')))
+        × IsFinite (add binary32 (div binary32 acc (of_int binary32 (pos n'))) eps_f)
+        × (canonicalize res ≡ fsqrt binary32 (add binary32 (div binary32 acc (of_int binary32 (pos n'))) eps_f)
+            → Spread xs m res)
+  spread_end xs m acc res i n' fits near all hn facc close =
+      subst (λ c. IsFinite (div binary32 acc (of_int binary32 (pos c)))
+                    × IsFinite (add binary32 (div binary32 acc (of_int binary32 (pos c))) eps_f)
+                    × (canonicalize res ≡ fsqrt binary32 (add binary32 (div binary32 acc (of_int binary32 (pos c))) eps_f)
+                        → Spread xs m res))
+        (sym hn) (spread_end' xs m acc res i fits near all facc close)
