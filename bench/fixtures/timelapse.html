@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Vespr time-lapse</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1f2430;margin:0;padding:32px 24px;background:#fff}
+main{max-width:1200px;margin:0 auto}
+h1{font-size:22px;margin:0 0 6px}
+p.head{font-size:17px;margin:0 0 4px}
+p.head b{color:#d9480f}
+p.sub{font-size:13px;color:#5b6377;margin:0 0 18px}
+svg{display:block;max-width:100%;height:auto}
+</style></head><body><main>
+<h1>Vespr: how it got fast</h1>
+<p class="head">Tokens per second, first commit 3.1 → last 448: <b>144.4×</b> over 6 accepted commits, 4 rejected attempts.</p>
+<p class="sub">One step per accepted commit. Every accepted commit passed the gate: zero open goals, Spec and contract unchanged, no axiom added, correct output, faster. Hover a mark for details. Rendered only from bench/history and bench/rejections.jsonl.</p>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 764" width="1200" height="764" role="img" aria-label="Speed and proof effort per accepted commit">
+<line x1="80" x2="1030" y1="320.0" y2="320.0" stroke="#e6e8ee"/>
+<text x="72" y="324.0" text-anchor="end" font-size="12" fill="#d9480f">0</text>
+<line x1="80" x2="1030" y1="257.5" y2="257.5" stroke="#e6e8ee"/>
+<text x="72" y="261.5" text-anchor="end" font-size="12" fill="#d9480f">125</text>
+<line x1="80" x2="1030" y1="195.0" y2="195.0" stroke="#e6e8ee"/>
+<text x="72" y="199.0" text-anchor="end" font-size="12" fill="#d9480f">250</text>
+<line x1="80" x2="1030" y1="132.5" y2="132.5" stroke="#e6e8ee"/>
+<text x="72" y="136.5" text-anchor="end" font-size="12" fill="#d9480f">375</text>
+<line x1="80" x2="1030" y1="70.0" y2="70.0" stroke="#e6e8ee"/>
+<text x="72" y="74.0" text-anchor="end" font-size="12" fill="#d9480f">500</text>
+<text x="80" y="56" font-size="13" font-weight="600" fill="#d9480f">tokens per second</text>
+<path d="M80.0,318.4 L238.3,318.4 L238.3,310.2 L396.7,310.2 L396.7,295.9 L555.0,295.9 L555.0,249.0 L713.3,249.0 L713.3,115.0 L871.7,115.0 L871.7,96.2 L1030.0,96.2 " fill="none" stroke="#d9480f" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M80,318.4 80.0,318.4 L238.3,318.4 L238.3,310.2 L396.7,310.2 L396.7,295.9 L555.0,295.9 L555.0,249.0 L713.3,249.0 L713.3,115.0 L871.7,115.0 L871.7,96.2 L1030.0,96.2 L1030.0,320 L80,320 Z" fill="#d9480f" fill-opacity="0.07" stroke="none"/>
+<g><title>a74a9fe0 naive scalar loops: 3.1 tokens/s</title><circle cx="159.2" cy="318.4" r="5" fill="#fff" stroke="#d9480f" stroke-width="2.5"/></g>
+<text x="159.2" y="306.4" text-anchor="middle" font-size="12" font-weight="600" fill="#d9480f">3.1</text>
+<g><title>0da474d6 KV cache: 19.5 tokens/s</title><circle cx="317.5" cy="310.2" r="5" fill="#fff" stroke="#d9480f" stroke-width="2.5"/></g>
+<text x="317.5" y="298.2" text-anchor="middle" font-size="12" font-weight="600" fill="#d9480f">19.5</text>
+<g><title>4e02f0e2 Blocked matmul: 48.2 tokens/s</title><circle cx="475.8" cy="295.9" r="5" fill="#fff" stroke="#d9480f" stroke-width="2.5"/></g>
+<text x="475.8" y="283.9" text-anchor="middle" font-size="12" font-weight="600" fill="#d9480f">48.2</text>
+<g><title>15c15012 AVX2 SIMD dot and axpy: 142 tokens/s</title><circle cx="634.2" cy="249.0" r="5" fill="#fff" stroke="#d9480f" stroke-width="2.5"/></g>
+<text x="634.2" y="237.0" text-anchor="middle" font-size="12" font-weight="600" fill="#d9480f">142</text>
+<g><title>f104c7d2 Threads across heads and rows: 410 tokens/s</title><circle cx="792.5" cy="115.0" r="5" fill="#fff" stroke="#d9480f" stroke-width="2.5"/></g>
+<text x="792.5" y="103.0" text-anchor="middle" font-size="12" font-weight="600" fill="#d9480f">410</text>
+<g><title>7f7d5b98 Fuse GELU into matmul epilogue: 448 tokens/s</title><circle cx="950.8" cy="96.2" r="5" fill="#fff" stroke="#d9480f" stroke-width="2.5"/></g>
+<text x="950.8" y="84.2" text-anchor="middle" font-size="12" font-weight="600" fill="#d9480f">448</text>
+<text x="72" y="350" text-anchor="end" font-size="12" fill="#b42318">rejected</text>
+<line x1="80" x2="1030" y1="346" y2="346" stroke="#e6e8ee"/>
+<g><title>speed: not faster: 3.0 tok/s vs base 3.1 (margin 0.02)  (c5231bb9, 2026-12-12T20:00:00Z)</title><path d="M170.2,341 L180.2,351 M180.2,341 L170.2,351" stroke="#b42318" stroke-width="2" stroke-linecap="round"/><rect x="167.2" y="337" width="16" height="18" fill="#fff" fill-opacity="0.001"/></g>
+<g><title>contract: main&#x27;s contract or app/specs changed  (4852a12e, 2026-12-13T20:00:00Z)</title><path d="M328.5,341 L338.5,351 M338.5,341 L328.5,351" stroke="#b42318" stroke-width="2" stroke-linecap="round"/><rect x="325.5" y="337" width="16" height="18" fill="#fff" fill-opacity="0.001"/></g>
+<g><title>trust: trust added: &#x27;axiom&#x27; count grew  (db97799d, 2026-12-13T20:00:00Z)</title><path d="M342.5,341 L352.5,351 M352.5,341 L342.5,351" stroke="#b42318" stroke-width="2" stroke-linecap="round"/><rect x="339.5" y="337" width="16" height="18" fill="#fff" fill-opacity="0.001"/></g>
+<g><title>test: correctness test failed (exit 1)  (11991d88, 2026-12-15T20:00:00Z)</title><path d="M645.2,341 L655.2,351 M655.2,341 L645.2,351" stroke="#b42318" stroke-width="2" stroke-linecap="round"/><rect x="642.2" y="337" width="16" height="18" fill="#fff" fill-opacity="0.001"/></g>
+<line x1="80" x2="1030" y1="596.0" y2="596.0" stroke="#e6e8ee"/>
+<text x="72" y="600.0" text-anchor="end" font-size="12" fill="#1f2430">0</text>
+<line x1="80" x2="1030" y1="548.5" y2="548.5" stroke="#e6e8ee"/>
+<text x="72" y="552.5" text-anchor="end" font-size="12" fill="#1f2430">375</text>
+<line x1="80" x2="1030" y1="501.0" y2="501.0" stroke="#e6e8ee"/>
+<text x="72" y="505.0" text-anchor="end" font-size="12" fill="#1f2430">750</text>
+<line x1="80" x2="1030" y1="453.5" y2="453.5" stroke="#e6e8ee"/>
+<text x="72" y="457.5" text-anchor="end" font-size="12" fill="#1f2430">1,125</text>
+<line x1="80" x2="1030" y1="406.0" y2="406.0" stroke="#e6e8ee"/>
+<text x="72" y="410.0" text-anchor="end" font-size="12" fill="#1f2430">1,500</text>
+<text x="80" y="392" font-size="13" font-weight="600" fill="#1f2430">lines per commit</text>
+<polyline points="159.2,542.8 317.5,530.1 475.8,508.6 634.2,471.9 792.5,446.5 950.8,427.5" fill="none" stroke="#8a94a6" stroke-width="2.5"/>
+<g><title>proof lines: 420</title><circle cx="159.2" cy="542.8" r="3.5" fill="#8a94a6"/></g>
+<g><title>proof lines: 520</title><circle cx="317.5" cy="530.1" r="3.5" fill="#8a94a6"/></g>
+<g><title>proof lines: 690</title><circle cx="475.8" cy="508.6" r="3.5" fill="#8a94a6"/></g>
+<g><title>proof lines: 980</title><circle cx="634.2" cy="471.9" r="3.5" fill="#8a94a6"/></g>
+<g><title>proof lines: 1,180</title><circle cx="792.5" cy="446.5" r="3.5" fill="#8a94a6"/></g>
+<g><title>proof lines: 1,330</title><circle cx="950.8" cy="427.5" r="3.5" fill="#8a94a6"/></g>
+<polyline points="159.2,558.0 317.5,547.9 475.8,537.7 634.2,527.6 792.5,518.7 950.8,514.9" fill="none" stroke="#3b5b92" stroke-width="2.5" stroke-dasharray="6 4"/>
+<g><title>code lines: 300</title><circle cx="159.2" cy="558.0" r="3.5" fill="#3b5b92"/></g>
+<g><title>code lines: 380</title><circle cx="317.5" cy="547.9" r="3.5" fill="#3b5b92"/></g>
+<g><title>code lines: 460</title><circle cx="475.8" cy="537.7" r="3.5" fill="#3b5b92"/></g>
+<g><title>code lines: 540</title><circle cx="634.2" cy="527.6" r="3.5" fill="#3b5b92"/></g>
+<g><title>code lines: 610</title><circle cx="792.5" cy="518.7" r="3.5" fill="#3b5b92"/></g>
+<g><title>code lines: 640</title><circle cx="950.8" cy="514.9" r="3.5" fill="#3b5b92"/></g>
+<line x1="780" x2="806" y1="388" y2="388" stroke="#8a94a6" stroke-width="2.5"/><text x="812" y="392" font-size="12" fill="#1f2430">proof lines</text><line x1="900" x2="926" y1="388" y2="388" stroke="#3b5b92" stroke-width="2.5" stroke-dasharray="6 4"/><text x="932" y="392" font-size="12" fill="#1f2430">code lines</text>
+<line x1="159.2" x2="159.2" y1="70" y2="596" stroke="#e6e8ee" stroke-dasharray="2 4"/>
+<g transform="translate(159.2,614) rotate(35)"><title>a74a9fe051a5531d93fb5e9c44f0592466ea88cc naive scalar loops</title><text font-size="12" fill="#1f2430"><tspan font-family="ui-monospace,Menlo,monospace" font-weight="600">a74a9fe</tspan><tspan dx="6" fill="#4a5163">naive scalar loops</tspan></text></g>
+<line x1="317.5" x2="317.5" y1="70" y2="596" stroke="#e6e8ee" stroke-dasharray="2 4"/>
+<g transform="translate(317.5,614) rotate(35)"><title>0da474d6ab1adda2fffa629db0b933475a41d8e3 KV cache</title><text font-size="12" fill="#1f2430"><tspan font-family="ui-monospace,Menlo,monospace" font-weight="600">0da474d</tspan><tspan dx="6" fill="#4a5163">KV cache</tspan></text></g>
+<line x1="475.8" x2="475.8" y1="70" y2="596" stroke="#e6e8ee" stroke-dasharray="2 4"/>
+<g transform="translate(475.8,614) rotate(35)"><title>4e02f0e25b7a0636f89fda3077feb90fdfa191a4 Blocked matmul</title><text font-size="12" fill="#1f2430"><tspan font-family="ui-monospace,Menlo,monospace" font-weight="600">4e02f0e</tspan><tspan dx="6" fill="#4a5163">Blocked matmul</tspan></text></g>
+<line x1="634.2" x2="634.2" y1="70" y2="596" stroke="#e6e8ee" stroke-dasharray="2 4"/>
+<g transform="translate(634.2,614) rotate(35)"><title>15c1501264347fbc446c07d6fdc70ba5e528e558 AVX2 SIMD dot and axpy</title><text font-size="12" fill="#1f2430"><tspan font-family="ui-monospace,Menlo,monospace" font-weight="600">15c1501</tspan><tspan dx="6" fill="#4a5163">AVX2 SIMD dot and axpy</tspan></text></g>
+<line x1="792.5" x2="792.5" y1="70" y2="596" stroke="#e6e8ee" stroke-dasharray="2 4"/>
+<g transform="translate(792.5,614) rotate(35)"><title>f104c7d2f6344f17c5df40c3511de5b332a5baee Threads across heads and rows</title><text font-size="12" fill="#1f2430"><tspan font-family="ui-monospace,Menlo,monospace" font-weight="600">f104c7d</tspan><tspan dx="6" fill="#4a5163">Threads across heads and rows</tspan></text></g>
+<line x1="950.8" x2="950.8" y1="70" y2="596" stroke="#e6e8ee" stroke-dasharray="2 4"/>
+<g transform="translate(950.8,614) rotate(35)"><title>7f7d5b9825360b13377b7f7be183e1d3f9b141f3 Fuse GELU into matmul epilogue</title><text font-size="12" fill="#1f2430"><tspan font-family="ui-monospace,Menlo,monospace" font-weight="600">7f7d5b9</tspan><tspan dx="6" fill="#4a5163">Fuse GELU into matmul epilogue</tspan></text></g>
+</svg>
+</main></body></html>

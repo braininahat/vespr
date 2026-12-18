@@ -1,0 +1,27 @@
+{
+ "commit": "a74a9fe051a5531d93fb5e9c44f0592466ea88cc",
+ "parent": null,
+ "subject": "naive scalar loops",
+ "time_utc": "2026-12-12T10:00:00Z",
+ "tokens_per_second": 3.1,
+ "first_token_seconds": 0.9,
+ "threads": 1,
+ "tokens": 128,
+ "bench_raw": {
+  "threads": 1,
+  "tokens": 128,
+  "first_token_seconds": 0.9,
+  "tokens_per_second": 3.1,
+  "output_bytes": 512
+ },
+ "build_seconds": 60,
+ "open_goals": 0,
+ "axioms": [],
+ "proof_lines": 420,
+ "proof_files": 3,
+ "code_lines": 300,
+ "spec_hash": "0000000000000000000000000000000000000000",
+ "contract_hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+ "notes": [],
+ "gate_version": 1
+}

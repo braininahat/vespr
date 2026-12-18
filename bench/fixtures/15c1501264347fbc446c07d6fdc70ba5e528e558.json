@@ -1,0 +1,27 @@
+{
+ "commit": "15c1501264347fbc446c07d6fdc70ba5e528e558",
+ "parent": "4e02f0e25b7a0636f89fda3077feb90fdfa191a4",
+ "subject": "AVX2 SIMD dot and axpy",
+ "time_utc": "2026-12-15T13:00:00Z",
+ "tokens_per_second": 142.0,
+ "first_token_seconds": 0.7,
+ "threads": 1,
+ "tokens": 128,
+ "bench_raw": {
+  "threads": 1,
+  "tokens": 128,
+  "first_token_seconds": 0.7,
+  "tokens_per_second": 142.0,
+  "output_bytes": 512
+ },
+ "build_seconds": 87,
+ "open_goals": 0,
+ "axioms": [],
+ "proof_lines": 980,
+ "proof_files": 6,
+ "code_lines": 540,
+ "spec_hash": "0000000000000000000000000000000000000000",
+ "contract_hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+ "notes": [],
+ "gate_version": 1
+}

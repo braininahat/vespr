@@ -1,0 +1,27 @@
+{
+ "commit": "7f7d5b9825360b13377b7f7be183e1d3f9b141f3",
+ "parent": "f104c7d2f6344f17c5df40c3511de5b332a5baee",
+ "subject": "Fuse GELU into matmul epilogue",
+ "time_utc": "2026-12-17T15:00:00Z",
+ "tokens_per_second": 447.5,
+ "first_token_seconds": 0.6,
+ "threads": 7,
+ "tokens": 128,
+ "bench_raw": {
+  "threads": 7,
+  "tokens": 128,
+  "first_token_seconds": 0.6,
+  "tokens_per_second": 447.5,
+  "output_bytes": 512
+ },
+ "build_seconds": 105,
+ "open_goals": 0,
+ "axioms": [],
+ "proof_lines": 1330,
+ "proof_files": 8,
+ "code_lines": 640,
+ "spec_hash": "0000000000000000000000000000000000000000",
+ "contract_hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+ "notes": [],
+ "gate_version": 1
+}

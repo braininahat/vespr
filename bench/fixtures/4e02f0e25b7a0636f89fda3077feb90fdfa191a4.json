@@ -1,0 +1,27 @@
+{
+ "commit": "4e02f0e25b7a0636f89fda3077feb90fdfa191a4",
+ "parent": "0da474d6ab1adda2fffa629db0b933475a41d8e3",
+ "subject": "Blocked matmul",
+ "time_utc": "2026-12-14T12:00:00Z",
+ "tokens_per_second": 48.2,
+ "first_token_seconds": 0.8,
+ "threads": 1,
+ "tokens": 128,
+ "bench_raw": {
+  "threads": 1,
+  "tokens": 128,
+  "first_token_seconds": 0.8,
+  "tokens_per_second": 48.2,
+  "output_bytes": 512
+ },
+ "build_seconds": 78,
+ "open_goals": 0,
+ "axioms": [],
+ "proof_lines": 690,
+ "proof_files": 5,
+ "code_lines": 460,
+ "spec_hash": "0000000000000000000000000000000000000000",
+ "contract_hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+ "notes": [],
+ "gate_version": 1
+}

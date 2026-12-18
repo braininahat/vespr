@@ -1,0 +1,27 @@
+{
+ "commit": "f104c7d2f6344f17c5df40c3511de5b332a5baee",
+ "parent": "15c1501264347fbc446c07d6fdc70ba5e528e558",
+ "subject": "Threads across heads and rows",
+ "time_utc": "2026-12-16T14:00:00Z",
+ "tokens_per_second": 410.0,
+ "first_token_seconds": 0.6,
+ "threads": 7,
+ "tokens": 128,
+ "bench_raw": {
+  "threads": 7,
+  "tokens": 128,
+  "first_token_seconds": 0.6,
+  "tokens_per_second": 410.0,
+  "output_bytes": 512
+ },
+ "build_seconds": 96,
+ "open_goals": 0,
+ "axioms": [],
+ "proof_lines": 1180,
+ "proof_files": 7,
+ "code_lines": 610,
+ "spec_hash": "0000000000000000000000000000000000000000",
+ "contract_hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+ "notes": [],
+ "gate_version": 1
+}
