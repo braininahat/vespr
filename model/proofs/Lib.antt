@@ -10,10 +10,10 @@ from std.Option use some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 from Rattle.model.crate.needs use
     token_at-returns-goal, position-add-requires-clause-fits-goal, position-loop-l-init-goal,
-    position-block-requires-clause-shaped-goal
-from Rattle.model.crate.proofs.Glue use add_fits, elem_is, joined_out, joined_prompt, pos_init
+    position-block-requires-clause-shaped-goal, position-loop-l-preserved-goal, position-returns-clause-facts-goal
+from Rattle.model.crate.proofs.Glue use add_fits, elem_is, joined_out, joined_prompt, pos_done, pos_init, pos_preserve
 from Rattle.kernels.specs use AddFits, NearAddAll
-from Rattle.model.specs use PosLoop
+from Rattle.model.specs use PosLoop, PositionDone
 from Rattle.layout.specs use BlockShaped, empty
 
 -- ---- token_at
@@ -87,3 +87,37 @@ position-block-requires-clause-shaped known =
     let is : get_or known.args.w.now.blocks l empty ≡ known.element-value.value =
       elem_is known.args.w.now.blocks l known.element-value.value empty omega found in
     subst (λ b. BlockShaped b) is (shaped.3 l lt)
+
+pub position-loop-l-preserved {𝓁} : position-loop-l-preserved-goal {𝓁}
+position-loop-l-preserved known =
+    let shaped = known.requires.shaped in
+    let l = known.loop-l.l in
+    let lt = known.loop-l-test.is in
+    let h : known.deref.result.now ≡ known.args.w.now.blocks = known.deref.ensures.value in
+    let found = subst (λ q. get_elem? q l ≡ some known.element-value.value) h known.element-value.is in
+    let len = shaped.2 in
+    let is : known.element-value.value ≡ get_or known.args.w.now.blocks l empty =
+      sym (elem_is known.args.w.now.blocks l known.element-value.value empty omega found) in
+    let old : known.as_mut_slice-2.result.old ≡ known.loop-l.cache = known.as_mut_slice-2.ensures.before in
+    let new : known.borrow-2.new ≡ known.borrow-as_mut_slice-2.new =
+      sym (known.as_mut_slice-2.ensures.after ∙ known.end-value-2) in
+    let inv : PosLoop known.args.w.now known.args.token known.args.pos known.args.cache.old l known.as_mut_slice-2.result.old known.loop-l.x =
+      subst (λ q. PosLoop known.args.w.now known.args.token known.args.pos known.args.cache.old l q known.loop-l.x)
+        (sym old) known.loop-l.invariant in
+    let pr = known.requires.unnamed-1 in
+    let done = pos_preserve known.args.w.now known.args.token known.args.pos l known.l.result known.args.cache.old
+      known.as_mut_slice-2.result.old known.borrow-2.new known.loop-l.x known.borrow-block.new known.element-value.value
+      lt known.l.is pr.1 inv is known.block.ensures.cache known.block.ensures.output known.block.ensures.facts in
+    subst (λ q. PosLoop known.args.w.now known.args.token known.args.pos known.args.cache.old known.l.result q known.borrow-block.new)
+      new done
+
+pub position-returns-clause-facts {𝓁} : position-returns-clause-facts-goal {𝓁}
+position-returns-clause-facts known =
+    let test = known.loop-l-test.is in
+    let inv = known.loop-l.invariant in
+    let twelve : known.loop-l.l ≡ 12 = let le = inv.0 in omega in
+    let at12 = subst (λ m. PosLoop known.args.w.now known.args.token known.args.pos known.args.cache.old m known.loop-l.cache known.loop-l.x)
+      twelve inv in
+    subst (λ q. PositionDone known.args.w.now known.args.cache.old q known.args.token known.args.pos known.loop-l.x)
+      (sym known.end-cache)
+      (pos_done known.args.w.now known.args.token known.args.pos known.args.cache.old known.loop-l.cache known.loop-l.x at12)

@@ -106,3 +106,43 @@ pos_init w token pos cache x ht hp shaped fits len (finite, near) =
       λ k u j hk hu hj. refl,
       λ k j hk hj. absurd omega,
       pos_start (meaning w) token pos (λ k u. row cache k u) (vec x) emb)
+
+-- Block l at pos keeps the loop's facts.
+pub pos_preserve : (w : Weights) (token pos l l' : ℕ) (cache0 cache cache' x x' : List Float) (b : Block)
+    → l < 12 → l' ≡ l + 1 → pos < 1024
+    → PosLoop w token pos cache0 l cache x
+    → b ≡ get_or w.blocks l empty
+    → RowsFit cache' l (pos + 1) × OnlyRow cache cache' l pos
+    → StreamFits (l + 1) x'
+    → BlockDone b cache' l pos x x'
+    → PosLoop w token pos cache0 l' cache' x'
+pos_preserve w token pos l l' cache0 cache cache' x x' b hl next hp (le, sf, cf, kept, fit, facts) is (rows, only) out (s, bf) =
+    let size : length cache ≡ 28311552 = cf.0 in
+    let moved : (k u j : ℕ) → k < 12 → u < 1024 → j < 2304
+        → ((k * 1024 + u) * 2304 + j < (l * 1024 + pos) * 2304) ⊎ ((l * 1024 + pos) * 2304 + 2304 ≤ (k * 1024 + u) * 2304 + j)
+        → row cache' k u j ≡ row cache k u j =
+      λ k u j hk hu hj away. only_row cache cache' l pos k u j only size hk hu hj away in
+    let here : BlockFacts gpt2_small ((meaning w).blocks l) (λ u. row cache' l u) pos (vec x) (vec x') s =
+      subst (λ c. BlockFacts gpt2_small (block_meaning c) (λ u. row cache' l u) pos (vec x) (vec x') s) is bf in
+    let step : PosFacts (meaning w) token pos (λ k u. row cache' k u) (suc l) (vec x') =
+      pos_step (meaning w) token pos (λ k u. row cache k u) (λ k u. row cache' k u) l (vec x) (vec x') s facts here
+        (λ k u j hk hu hj. sym (moved k u j omega omega hj omega)) in
+    let lsuc : suc l ≡ l' = omega in
+    (omega,
+      subst (λ m. StreamFits m x') (let h : l + 1 ≡ l' = omega in h) out,
+      rows.0,
+      λ k u j hk hu hj. moved k u j hk omega hj omega ∙ kept k u j hk hu hj,
+      λ k j hk hj.
+        let cases : (k < l) ⊎ (k ≡ l) = omega in
+        elim cases
+          [ inl less ↦ subst (λ r. abs r ≤ℝ qkv_bound) (sym (moved k pos j omega hp hj omega)) (fit k j less hj)
+          | inr same ↦ subst (λ m. abs (row cache' m pos j) ≤ℝ qkv_bound) (sym same) (rows.1 pos j omega hj) ],
+      subst (λ m. PosFacts (meaning w) token pos (λ k u. row cache' k u) m (vec x')) lsuc step)
+
+-- After the twelve blocks, the position is done.
+pub pos_done : (w : Weights) (token pos : ℕ) (cache0 cache x : List Float)
+    → PosLoop w token pos cache0 12 cache x → PositionDone w cache0 cache token pos x
+pos_done w token pos cache0 cache x (le, sf, cf, kept, fit, (S, St, emb, here, blocks)) tokens htok (e, prefix, are) =
+    let r = position_done (meaning w) tokens pos e (λ k u. row cache k u) (λ k u. row cache0 k u) S St prefix are kept
+      (subst (λ q. NearAdd 768 ((meaning w).wte q) ((meaning w).wpe pos) (S 0)) (sym htok) emb) blocks in
+    (r.0, r.1, r.2, λ j hj. r.3 j hj ∙ ap (λ f. f j) here)
