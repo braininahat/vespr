@@ -1,0 +1,163 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub mod Assemble
+pub mod Sums
+pub mod Basics
+pub mod MeanOf
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+from Rattle.norm.crate.proofs.Assemble use assemble, upto_next
+from Rattle.norm.specs use NearNormAll, NormBounded
+from std.Path use subst, sym, ◌∙◌, ◌≡◌
+from Prim.Native.Nat use ◌<◌, ◌≤◌, suc
+from Rattle.lemmas.specs.Prelude use binary32
+from native.Rat.Dec use le→leb
+from Rattle.norm.specs use acc_tol
+from Rattle.kernels.specs use IsFinite, real, vec
+from reals.Field.Sum use sum
+from Rattle.lemmas.specs.Prelude use abs, whole, ℝ_field, ◌-◌, ◌≤±◌
+from RattleIeee.Arithmetic use add as float_add
+from native.List use length
+
+from Rattle.norm.crate.needs use
+    layer_norm-mean_of-mean-requires-clause-fits-goal,
+    layer_norm-spread-sigma-requires-clause-fits-goal,
+    layer_norm-spread-sigma-requires-clause-near-goal,
+    layer_norm-loop-j-init-goal,
+    layer_norm-normed-y-requires-clause-unnamed-1-goal,
+    layer_norm-normed-y-requires-clause-fits-goal,
+    layer_norm-normed-y-requires-clause-near-goal,
+    layer_norm-loop-j-preserved-goal,
+    layer_norm-returns-clause-near-goal,
+    layer_norm-returns-clause-bounded-goal,
+    mean_of-loop-i-init-goal, mean_of-not_nan_add-sum-goal, mean_of-loop-i-preserved-goal,
+    mean_of-cast-result-goal, mean_of-not_nan_div-result-goal, mean_of-returns-goal
+from Rattle.norm.crate.proofs.MeanOf use mean_end, mean_step, sum_start
+from Rattle.norm.crate.proofs.Basics use finite_notnan
+
+pub layer_norm-mean_of-mean-requires-clause-fits {𝓁} : layer_norm-mean_of-mean-requires-clause-fits-goal {𝓁}
+layer_norm-mean_of-mean-requires-clause-fits known =
+    let f = known.requires.fits in (f.0, f.3, f.4, f.5)
+
+pub layer_norm-spread-sigma-requires-clause-fits {𝓁} : layer_norm-spread-sigma-requires-clause-fits-goal {𝓁}
+layer_norm-spread-sigma-requires-clause-fits known =
+    let f = known.requires.fits in (f.0, f.3, f.4, f.5)
+
+pub layer_norm-spread-sigma-requires-clause-near {𝓁} : layer_norm-spread-sigma-requires-clause-near-goal {𝓁}
+layer_norm-spread-sigma-requires-clause-near known = known.mean_of-mean.ensures.value
+
+pub layer_norm-loop-j-init {𝓁} : layer_norm-loop-j-init-goal {𝓁}
+layer_norm-loop-j-init known =
+    let lv = known.len-n.ensures.value in
+    (omega, lv ∙ sym known.requires.unnamed-1.2, λ k h. absurd omega)
+
+pub layer_norm-normed-y-requires-clause-unnamed-1 {𝓁} : layer_norm-normed-y-requires-clause-unnamed-1-goal {𝓁}
+layer_norm-normed-y-requires-clause-unnamed-1 known =
+    let lv = known.len-n.ensures.value in
+    let t = known.loop-j-test.is in
+    (omega, known.requires.unnamed-1.0, known.requires.unnamed-1.1)
+
+pub layer_norm-normed-y-requires-clause-fits {𝓁} : layer_norm-normed-y-requires-clause-fits-goal {𝓁}
+layer_norm-normed-y-requires-clause-fits known = known.requires.fits
+
+pub layer_norm-normed-y-requires-clause-near {𝓁} : layer_norm-normed-y-requires-clause-near-goal {𝓁}
+layer_norm-normed-y-requires-clause-near known =
+    (known.mean_of-mean.ensures.value, known.spread-sigma.ensures.value)
+
+pub layer_norm-loop-j-preserved {𝓁} : layer_norm-loop-j-preserved-goal {𝓁}
+layer_norm-loop-j-preserved known =
+    let inv = known.loop-j.invariant in
+    let t = known.loop-j-test.is in
+    let jj = known.j.is in
+    let ly = known.loop-j.y-keeps_length in
+    let l1 = inv.1 in
+    let lt : known.loop-j.j < length known.loop-j.y = omega in
+    let step : known.j.result ≤ known.len-n.result = omega in
+    (step, inv.1,
+      upto_next _ _ _ known.loop-j.j known.loop-j.y known.normed-y.result known.j.result jj lt inv.2
+        known.normed-y.ensures.value)
+
+pub layer_norm-returns-clause-near {𝓁} : layer_norm-returns-clause-near-goal {𝓁}
+layer_norm-returns-clause-near known =
+    let inv = known.loop-j.invariant in
+    let t = known.loop-j-test.is in
+    let lo = inv.0 in
+    let lv = known.len-n.ensures.value in
+    let ly = known.loop-j.y-keeps_length in
+    let l1 = inv.1 in
+    let hj : known.loop-j.j ≡ length known.args.x.now = omega in
+    let hy : length known.loop-j.y ≡ length known.args.x.now = omega in
+    subst (λ ys. NearNormAll known.args.x.now known.args.g.now known.args.b.now ys) (sym known.end-y)
+      (assemble _ _ _ known.loop-j.y known.loop-j.j hj hy inv.2).0
+
+pub layer_norm-returns-clause-bounded {𝓁} : layer_norm-returns-clause-bounded-goal {𝓁}
+layer_norm-returns-clause-bounded known =
+    let inv = known.loop-j.invariant in
+    let t = known.loop-j-test.is in
+    let lo = inv.0 in
+    let lv = known.len-n.ensures.value in
+    let ly = known.loop-j.y-keeps_length in
+    let l1 = inv.1 in
+    let hj : known.loop-j.j ≡ length known.args.x.now = omega in
+    let hy : length known.loop-j.y ≡ length known.args.x.now = omega in
+    subst (λ ys. NormBounded known.args.g.now known.args.b.now ys) (sym known.end-y)
+      (assemble _ _ _ known.loop-j.y known.loop-j.j hj hy inv.2).1
+
+-- ---- mean_of
+
+pub mean_of-loop-i-init {𝓁} : mean_of-loop-i-init-goal {𝓁}
+mean_of-loop-i-init known = (omega, tt, sum_start _ _)
+
+pub mean_of-not_nan_add-sum {𝓁} : mean_of-not_nan_add-sum-goal {𝓁}
+mean_of-not_nan_add-sum known =
+    let inv = known.loop-i.invariant in
+    let lv = known.len-n.ensures.value in
+    let t = known.loop-i-test.is in
+    let lt : known.loop-i.i < length known.args.x.now = omega in
+    finite_notnan _
+      (mean_step known.args.x.now known.loop-i.i known.loop-i.sum known.element-x.value
+        known.requires.fits lt known.element-x.is inv.1 inv.2).0
+
+pub mean_of-loop-i-preserved {𝓁} : mean_of-loop-i-preserved-goal {𝓁}
+mean_of-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let lv = known.len-n.ensures.value in
+    let t = known.loop-i-test.is in
+    let ii = known.i.is in
+    let lt : known.loop-i.i < length known.args.x.now = omega in
+    let next : known.i.result ≡ suc known.loop-i.i = omega in
+    let step = mean_step known.args.x.now known.loop-i.i known.loop-i.sum known.element-x.value
+        known.requires.fits lt known.element-x.is inv.1 inv.2 in
+    let same : known.sum.result ≡ float_add binary32 known.loop-i.sum known.element-x.value = known.sum.is in
+    let xs = known.args.x.now in
+    subst (λ q. (q ≤ length xs) × IsFinite known.sum.result
+                  × (real known.sum.result - sum (vec xs) q ≤± acc_tol (whole q) (sum (λ k. abs (vec xs k)) q)))
+      (sym next)
+      (omega, subst IsFinite (sym same) step.0,
+        subst (λ f. real f - sum (vec xs) (suc known.loop-i.i)
+                      ≤± acc_tol (whole (suc known.loop-i.i)) (sum (λ k. abs (vec xs k)) (suc known.loop-i.i)))
+          (sym same) step.1)
+
+pub mean_of-cast-result {𝓁} : mean_of-cast-result-goal {𝓁}
+mean_of-cast-result known =
+    let lv = known.len-n.ensures.value in
+    let few = known.requires.fits.2 in
+    le→leb _ _ omega
+
+pub mean_of-not_nan_div-result {𝓁} : mean_of-not_nan_div-result-goal {𝓁}
+mean_of-not_nan_div-result known =
+    let inv = known.loop-i.invariant in
+    let lv = known.len-n.ensures.value in
+    let t = known.loop-i-test.is in
+    let lo = inv.0 in
+    let all : known.loop-i.i ≡ length known.args.x.now = omega in
+    finite_notnan _ (mean_end known.args.x.now known.loop-i.i known.len-n.result known.loop-i.sum known.requires.fits all lv inv.1 inv.2).0
+
+pub mean_of-returns {𝓁} : mean_of-returns-goal {𝓁}
+mean_of-returns known =
+    let inv = known.loop-i.invariant in
+    let lv = known.len-n.ensures.value in
+    let t = known.loop-i-test.is in
+    let lo = inv.0 in
+    let all : known.loop-i.i ≡ length known.args.x.now = omega in
+    mean_end known.args.x.now known.loop-i.i known.len-n.result known.loop-i.sum known.requires.fits all lv inv.1 inv.2

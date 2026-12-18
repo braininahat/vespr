@@ -1,12 +1,22 @@
 -- What the layer norm kernel promises, in the Spec's terms.
-from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌
-from native.List use length
+from Prim.Native.Nat use ℕ, ◌*◌ as ◌*ℕ◌, ◌+◌, ◌<◌, ◌^◌
+from native.List use get_or, length
+from reals.Analysis.Sqrt use sqrt-pos
+from reals.Field.Size use ◌≤±◌
+from reals.Field.Sum use sum
+from RattleIeee.Arithmetic use sub
+from RattleIeee.Float use binary32
+from native.Rat use ◌//◌
+from vespr.Faithful use Near, tiny, unit
+from vespr.Gpt2 use ln_ε, ln_ε-pos
+from vespr.Linear use Vector
+from vespr.Ops use layer_norm, mean, variance, variance_nonneg
 from reals.Field.CompleteField use abs
 from std.List use List
-from Rattle.kernels.specs use AllFinite, vec
+from Rattle.kernels.specs use AllFinite, IsFinite, real, vec, zero
 from Rattle.lemmas.specs.Prelude use Float
 from vespr.Faithful use NearNorm
-from vespr.Real use whole, ℝ, ℝ_field, 𝟙, ◌*◌, ◌+◌ as ◌+ℝ◌, ◌≤◌
+from vespr.Real use divide, nonneg-add-pos, rat, sqrt, whole, ℝ, ℝ_field, 𝟘, 𝟙, ◌*◌, ◌+◌ as ◌+ℝ◌, ◌-◌, ◌<◌ as ◌<ℝ◌, ◌≤◌
 
 -- The inputs: finite, at most 2⁵² in size (the residual stream of GPT-2 small stays far below),
 -- with gains and biases at most 2¹⁰, over 1 to 2²⁰ features.
@@ -25,3 +35,73 @@ abbrev pub NormBounded : (gs bs ys : List Float) → Type 0
 NormBounded gs bs ys =
     (j : ℕ) → j < length ys
     → abs (vec ys j) ≤ abs (vec gs j) * whole (length ys + 1) +ℝ abs (vec bs j) +ℝ 𝟙
+
+-- ---- The pieces: the mean, the spread, and one entry.
+
+-- The inputs of the mean and the spread.
+abbrev pub InputFits : List Float → Type 0
+InputFits xs =
+    AllFinite xs × (0 < length xs) × (length xs < 1048576)
+      × ((k : ℕ) → k < length xs → abs (vec xs k) ≤ whole (2 ^ 52))
+
+-- What k terms summed in f32 may be off by, when their sizes add up to s: 9/8 k units of s.
+abbrev pub acc_tol : ℝ → ℝ → ℝ
+acc_tol k s = rat (9 // 8) * k * unit * s +ℝ k * tiny
+
+-- The exact mean of the entries, and of their sizes.
+abbrev pub avg : List Float → ℝ
+avg xs = mean (length xs) (vec xs)
+
+abbrev pub size_avg : List Float → ℝ
+size_avg xs = mean (length xs) (λ i. abs (vec xs i))
+
+-- How far the computed mean may be from the exact one.
+abbrev pub mean_tol : List Float → ℝ
+mean_tol xs = whole (2 *ℕ length xs + 2) * unit * size_avg xs +ℝ whole 2 * tiny
+
+abbrev pub MeanNear : List Float → Float → Type 0
+MeanNear xs m = IsFinite m × (real m - avg xs ≤± mean_tol xs)
+
+-- Entry i less the computed mean, in f32.
+abbrev pub dev : List Float → Float → ℕ → Float
+dev xs m i = sub binary32 (get_or xs i zero) m
+
+abbrev pub squares_upto : List Float → Float → ℕ → ℝ
+squares_upto xs m k = sum (λ i. real (dev xs m i) * real (dev xs m i)) k
+
+-- The exact spread, and the relative error that the computed one may have.
+abbrev pub sigma : List Float → ℝ
+sigma xs = sqrt (variance (length xs) (vec xs) +ℝ ln_ε)
+
+abbrev pub slack : ℕ → ℝ
+slack n = rat (3 // 4) * whole n * unit +ℝ whole 4 * unit
+
+-- s is near the exact spread (above it by at most what the mean's error adds), and every
+-- entry less the mean is within √n s.
+abbrev pub Spread : List Float → Float → Float → Type 0
+Spread xs m s =
+    IsFinite s × (𝟘 <ℝ real s) × ((i : ℕ) → i < length xs → IsFinite (dev xs m i))
+      × ((𝟙 - slack (length xs)) * sigma xs ≤ real s)
+      × (real s * sigma xs
+          ≤ (𝟙 +ℝ slack (length xs)) * (sigma xs * sigma xs +ℝ mean_tol xs * mean_tol xs * rat (1 // 2)))
+      × (squares_upto xs m (length xs)
+          ≤ (whole (length xs) +ℝ rat (1 // 2)) * (whole (length xs) +ℝ rat (1 // 2)) * (real s * real s))
+
+-- Entry j: finite, within the Stage tolerance, and small.
+abbrev pub NormOne : (xs gs bs : List Float) (j : ℕ) (r : Float) → Type 0
+NormOne xs gs bs j r =
+    let n : ℕ = length xs in
+    let g : Vector = vec gs in
+    let b : Vector = vec bs in
+    let x : Vector = vec xs in
+    let σ : ℝ = sqrt (variance n x +ℝ ln_ε) in
+    let σ-pos : 𝟘 <ℝ σ = sqrt-pos _ (nonneg-add-pos _ _ (variance_nonneg n x) ln_ε-pos) in
+    let over_σ : ℝ → ℝ = λ y. divide y σ σ-pos in
+    IsFinite r
+      × Near
+          (whole (4 *ℕ (n + 2)) * unit
+              * (abs (g j) * (𝟙 +ℝ over_σ (abs (x j - mean n x))) * (𝟙 +ℝ over_σ (mean n (λ i. abs (x i))))
+                +ℝ abs (b j))
+            +ℝ whole (n + 2) * tiny)
+          (real r) (layer_norm n ln_ε ln_ε-pos g b x j)
+      × (abs (real r) ≤ abs (g j) * whole (n + 1) +ℝ abs (b j) +ℝ 𝟙)

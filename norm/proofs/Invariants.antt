@@ -1,0 +1,36 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌, ◌<◌
+from native.List use get_or, length
+from Rattle.norm.crate.given use layer_norm-given, mean_of-given, spread-given
+from Rattle.norm.specs use NormOne, acc_tol
+from Rattle.kernels.specs use IsFinite, real, vec
+from reals.Field.Sum use sum
+from Rattle.lemmas.specs.Prelude use abs, whole, ℝ_field, ◌-◌ as ◌-ℝ◌, ◌≤±◌
+from Rattle.kernels.specs use zero
+from std.Path use ◌≡◌
+
+-- After j trips, the first j entries are done.
+abbrev pub layer_norm {𝓁} : layer_norm-given {𝓁, _}
+layer_norm = record {
+  loop-j = λ now.
+    (now.j ≤ now.n) × (now.n ≡ length now.args.y.old)
+      × ((k : ℕ) → k < now.j → NormOne now.x.now now.g.now now.b.now k (get_or now.y.old k zero));
+  loop-j-measure = λ now. now.n - now.j;
+}
+
+abbrev pub mean_of {𝓁} : mean_of-given {𝓁, _}
+mean_of = record {
+  loop-i = λ now.
+    (now.i ≤ length now.x.now) × IsFinite now.sum
+      × (real now.sum -ℝ sum (vec now.x.now) now.i
+          ≤± acc_tol (whole now.i) (sum (λ k. abs (vec now.x.now k)) now.i));
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub spread {𝓁} : spread-given {𝓁, _}
+spread = record {
+  loop-i = λ now. ?;
+  loop-i-measure = λ now. now.n - now.i;
+}

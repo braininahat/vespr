@@ -1,0 +1,49 @@
+-- Facts about the numbers the layer norm starts from: n as a float, 1/n, and 10⁻⁵ as a float.
+
+from Prim.Native.Nat use ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
+from Rattle.lemmas.specs.Prelude use
+    Float, abs, atom, binary32, follows, inl, inr, linear, ap, refl, subst, sym, whole, ℕ, ℝ,
+    ℝ_field, 𝟘, 𝟙, ◌&◌, ◌*◌, ◌+◌, ◌-◌, ◌∙◌, ◌≡◌, ◌≤±◌, ◌≤◌, ◌✕◌, of_≡, to_≡, suc, zero, false,
+    rat, fin, nan, is_nan, of_int, pos
+from Rattle.kernels.specs use IsFinite, real
+from RattleIeee.Bits use of_bits
+from RattleSep.Proofs.Ieee.Class use NotNan
+from RattleFloats.Proofs.FloatOps use HasVal-of_HasValue
+from RattleSep.Proofs.Ieee.Exact use round_whole
+from RattleIeee.Float use inf
+from reals.Field.FieldLaws use mul-inv
+from native.Rat use ◌//◌
+from vespr.Real use divide, reciprocal
+from vespr.Faithful use unit
+from reals.Field.Strict use whole-suc-pos
+from RattleFloats.Value use val
+
+pub finite_not_nan : (a : Float) → IsFinite a → is_nan a ≡ false
+finite_not_nan (fin _ _ _) h = refl
+finite_not_nan (inf _) h = grind_qf
+finite_not_nan (nan _ _ _) h = grind_qf
+
+pub finite_notnan : (a : Float) → IsFinite a → NotNan a
+finite_notnan (fin _ _ _) h = tt
+finite_notnan (inf _) h = absurd h
+finite_notnan (nan _ _ _) h = absurd h
+
+pub recip_mul : (n : ℕ) → 0 <ℕ n → whole n * reciprocal n ≡ 𝟙
+unfolding reciprocal divide follows
+recip_mul zero h = absurd omega
+recip_mul (suc m) h =
+    to_≡ (linear (of_≡ (mul-inv (whole (suc m)) (inr (whole-suc-pos ℝ m)))) (reify atom))
+
+-- A count below 2²⁴ is a float exactly.
+pub count_float : (n : ℕ) → n ≤ℕ 16777216
+    → IsFinite (of_int binary32 (pos n)) × (real (of_int binary32 (pos n)) ≡ whole n)
+count_float n small =
+    let (finite, value) = HasVal-of_HasValue _ false n 1 omega (round_whole binary32 false n small) in
+    (finite, ap rat value)
+
+abbrev pub eps_f : Float
+eps_f = of_bits binary32 925353388
+
+pub eps_value : real eps_f ≡ rat (2748779 // 274877906944)
+unfolding val
+eps_value = refl
