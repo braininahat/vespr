@@ -1,0 +1,320 @@
+-- Lemmas about the code's lists and floats, for the model's proofs.
+from Prim.Native.Nat use ℕ, suc, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from native.Bool use ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, length
+from std.Bool use cond, false, true
+from std.List use List
+from std.Option use some, some-injective
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+from Rattle.model.specs use
+    AllRowsFit, CacheFits, PosFacts, PosLoop, PositionDone, StreamFits, joined_at, qkv_bound, row, stream_bound
+from Rattle.blocks.specs use BlockDone, OnlyRow, RowsFit
+from Rattle.kernels.specs use
+    AddFits, AllFinite, DotFits, FirstBest, IsFinite, NearAddAll, NearDot, at, dot_size, dot_upto, from, limit,
+    mat, real, tol1, vec, zero
+from Rattle.norm.specs use NearNormAll, NormBounded, NormFits
+from Rattle.model.specs use NextDone, Computed, Continues, InVocab, RowsAre
+from vespr.Greedy use joined
+from Rattle.model.crate.proofs.Pure use cont_step, prefix_tokens, joined_agree, pushed_at, pushed_below
+from native.List use get_or-replicate, replicate
+from std.List use [], ◌++◌, ◌∷◌
+from vespr.Faithful use Faithful, Trace
+from compose.Traces use Prefix
+from Rattle.model.crate.proofs.Pure use next_faithful
+from compose.Blocks use sum_ext
+from compose.Bounds use prod_le, sum_le_const
+from reals.Field.Sum use sum
+from native.List use get_or-set-ne, get_or-set_same, length-set, set, length-replicate, length-append
+from vespr.Faithful use IsFirstBest, NearNorm, sum_tol
+from vespr.Linear use dot
+from Rattle.lemmas.specs.Prelude use ≤±_more
+from Rattle.layout.specs use BlockShaped, Moderate, Shaped, block_meaning, empty, meaning
+from Rattle.layout.types use Block, Weights
+from Rattle.lemmas.specs.Prelude use
+    Float, abs, atom, follows, linear, whole, whole_mono, ℝ, ℝ_field, ≤±-abs, abs-≤, 𝟘, 𝟙, ◌&◌, ◌≤±◌,
+    ≤_trans, inl, inr, ◌⊎◌
+from Rattle.model.crate.proofs.Pure use pos_start, pos_step, position_done
+from compose.Blocks use BlockFacts, Stages
+from vespr.Faithful use Near, NearAdd, tiny, unit
+from vespr.Gpt2 use gpt2_small
+from vespr.Linear use Vector
+from Rattle.lemmas.specs.Prelude use ◌*◌ as ◌*ℝ◌, ◌+◌ as ◌+ℝ◌, ◌≤◌ as ◌≤ℝ◌
+
+-- An element that get_elem? finds is the one get_or reads.
+pub elem_is : {A : Type 0} (xs : List A) (i : ℕ) (v d : A) → i < length xs → get_elem? xs i ≡ some v
+    → get_or xs i d ≡ v
+elem_is xs i v d lt found = some-injective _ _ (sym (get_elem?-eq-get_or xs d lt) ∙ found)
+
+pub joined_prompt : (prompt out : List ℕ) (pos v : ℕ) → pos < length prompt
+    → get_elem? prompt pos ≡ some v → v ≡ joined_at prompt out pos
+joined_prompt prompt out pos v lt found =
+    let no : ltb (length prompt - 1) pos ≡ false = (ltb-eq-false_iff (length prompt - 1) pos).1 omega in
+    subst (λ b. v ≡ cond b (get_or out (pos - (length prompt - 1 + 1)) 0) (get_or prompt pos 0)) (sym no)
+      (sym (elem_is prompt pos v 0 lt found))
+
+pub joined_out : (prompt out : List ℕ) (pos v : ℕ) → 0 < length prompt → length prompt ≤ pos
+    → pos < length prompt + length out
+    → get_elem? out (pos - length prompt) ≡ some v → v ≡ joined_at prompt out pos
+joined_out prompt out pos v nonempty ge lt found =
+    let yes : ltb (length prompt - 1) pos ≡ true = (ltb-eq-true_iff (length prompt - 1) pos).1 omega in
+    let same : pos - length prompt ≡ pos - (length prompt - 1 + 1) = omega in
+    let here : get_or out (pos - (length prompt - 1 + 1)) 0 ≡ v =
+      subst (λ q. get_or out q 0 ≡ v) same (elem_is out (pos - length prompt) v 0 omega found) in
+    subst (λ b. v ≡ cond b (get_or out (pos - (length prompt - 1 + 1)) 0) (get_or prompt pos 0)) (sym yes)
+      (sym here)
+
+-- ---- Sizes
+
+pub small_limit : whole 32 ≤ℝ limit
+small_limit = whole_mono ℝ 32 (2 ^ 100) omega
+
+-- An embedding of entries at most 32 in size is far below 2⁴⁸.
+pub emb_bound : (a b z : ℝ) → abs a ≤ℝ whole 32 → abs b ≤ℝ whole 32
+    → Near (whole 2 *ℝ unit *ℝ (abs a +ℝ abs b) +ℝ tiny) z (a +ℝ b) → abs z ≤ℝ stream_bound 0
+unfolding follows
+emb_bound a b z ha hb near =
+    let sa = ≤±-abs a in
+    let sb = ≤±-abs b in
+    let facts = ha & hb & sa.0 & sa.1 & sb.0 & sb.1 & near.0 & near.1 in
+    abs-≤ z (stream_bound 0) (linear facts (reify atom), linear facts (reify atom))
+
+-- ---- The cache
+
+-- Rows away from the one a block wrote are as they were.
+pub only_row : (old new : List Float) (l pos k u j : ℕ) → OnlyRow old new l pos → length old ≡ 28311552
+    → k < 12 → u < 1024 → j < 2304
+    → ((k * 1024 + u) * 2304 + j < (l * 1024 + pos) * 2304) ⊎ ((l * 1024 + pos) * 2304 + 2304 ≤ (k * 1024 + u) * 2304 + j)
+    → row new k u j ≡ row old k u j
+only_row old new l pos k u j (len, same) size hk hu hj away =
+    let inside : (k * 1024 + u) * 2304 + j < length old = omega in
+    ap real (same ((k * 1024 + u) * 2304 + j) inside away)
+
+-- ---- position
+
+pub add_fits : (w : Weights) (token pos : ℕ) → token < 50257 → pos < 1024 → Shaped w
+    → AddFits w.wte (token * 768) w.wpe (pos * 768) 768
+add_fits w token pos ht hp shaped =
+    let te = shaped.0 in
+    let pe = shaped.1 in
+    (te.1, pe.1,
+      λ j hj.
+        let a : token * 768 + j < 50257 * 768 = omega in
+        let b : pos * 768 + j < 1024 * 768 = omega in
+        let la = te.0 in
+        let lb = pe.0 in
+        (omega, omega, ≤_trans _ _ _ (te.2 (token * 768 + j) a) small_limit,
+          ≤_trans _ _ _ (pe.2 (pos * 768 + j) b) small_limit))
+
+pub pos_init : (w : Weights) (token pos : ℕ) (cache x : List Float) → token < 50257 → pos < 1024 → Shaped w
+    → AllRowsFit cache pos → length x ≡ 768 → NearAddAll w.wte (token * 768) w.wpe (pos * 768) x
+    → PosLoop w token pos cache 0 cache x
+pos_init w token pos cache x ht hp shaped fits len (finite, near) =
+    let te = shaped.0 in
+    let pe = shaped.1 in
+    let emb : NearAdd 768 (mat 768 w.wte token) (mat 768 w.wpe pos) (vec x) =
+      subst (λ m. NearAdd m (from w.wte (token * 768)) (from w.wpe (pos * 768)) (vec x)) len near in
+    (omega,
+      (len, finite,
+        λ j hj.
+          let a : token * 768 + j < 50257 * 768 = omega in
+          let b : pos * 768 + j < 1024 * 768 = omega in
+          emb_bound (mat 768 w.wte token j) (mat 768 w.wpe pos j) (vec x j) (te.2 (token * 768 + j) a)
+            (pe.2 (pos * 768 + j) b) (emb j hj)),
+      fits.0,
+      λ k u j hk hu hj. refl,
+      λ k j hk hj. absurd omega,
+      pos_start (meaning w) token pos (λ k u. row cache k u) (vec x) emb)
+
+-- Block l at pos keeps the loop's facts.
+pub pos_preserve : (w : Weights) (token pos l l' : ℕ) (cache0 cache cache' x x' : List Float) (b : Block)
+    → l < 12 → l' ≡ l + 1 → pos < 1024
+    → PosLoop w token pos cache0 l cache x
+    → b ≡ get_or w.blocks l empty
+    → RowsFit cache' l (pos + 1) × OnlyRow cache cache' l pos
+    → StreamFits (l + 1) x'
+    → BlockDone b cache' l pos x x'
+    → PosLoop w token pos cache0 l' cache' x'
+pos_preserve w token pos l l' cache0 cache cache' x x' b hl next hp (le, sf, cf, kept, fit, facts) is (rows, only) out (s, bf) =
+    let size : length cache ≡ 28311552 = cf.0 in
+    let moved : (k u j : ℕ) → k < 12 → u < 1024 → j < 2304
+        → ((k * 1024 + u) * 2304 + j < (l * 1024 + pos) * 2304) ⊎ ((l * 1024 + pos) * 2304 + 2304 ≤ (k * 1024 + u) * 2304 + j)
+        → row cache' k u j ≡ row cache k u j =
+      λ k u j hk hu hj away. only_row cache cache' l pos k u j only size hk hu hj away in
+    let here : BlockFacts gpt2_small ((meaning w).blocks l) (λ u. row cache' l u) pos (vec x) (vec x') s =
+      subst (λ c. BlockFacts gpt2_small (block_meaning c) (λ u. row cache' l u) pos (vec x) (vec x') s) is bf in
+    let step : PosFacts (meaning w) token pos (λ k u. row cache' k u) (suc l) (vec x') =
+      pos_step (meaning w) token pos (λ k u. row cache k u) (λ k u. row cache' k u) l (vec x) (vec x') s facts here
+        (λ k u j hk hu hj. sym (moved k u j omega omega hj omega)) in
+    let lsuc : suc l ≡ l' = omega in
+    (omega,
+      subst (λ m. StreamFits m x') (let h : l + 1 ≡ l' = omega in h) out,
+      rows.0,
+      λ k u j hk hu hj. moved k u j hk omega hj omega ∙ kept k u j hk hu hj,
+      λ k j hk hj.
+        let cases : (k < l) ⊎ (k ≡ l) = omega in
+        elim cases
+          [ inl less ↦ subst (λ r. abs r ≤ℝ qkv_bound) (sym (moved k pos j omega hp hj omega)) (fit k j less hj)
+          | inr same ↦ subst (λ m. abs (row cache' m pos j) ≤ℝ qkv_bound) (sym same) (rows.1 pos j omega hj) ],
+      subst (λ m. PosFacts (meaning w) token pos (λ k u. row cache' k u) m (vec x')) lsuc step)
+
+-- After the twelve blocks, the position is done.
+pub pos_done : (w : Weights) (token pos : ℕ) (cache0 cache x : List Float)
+    → PosLoop w token pos cache0 12 cache x → PositionDone w cache0 cache token pos x
+pos_done w token pos cache0 cache x (le, sf, cf, kept, fit, (S, St, emb, here, blocks)) tokens htok (e, prefix, are) =
+    let r = position_done (meaning w) tokens pos e (λ k u. row cache k u) (λ k u. row cache0 k u) S St prefix are kept
+      (subst (λ q. NearAdd 768 ((meaning w).wte q) ((meaning w).wpe pos) (S 0)) (sym htok) emb) blocks in
+    (r.0, r.1, r.2, λ j hj. r.3 j hj ∙ ap (λ f. f j) here)
+
+-- ---- next_token
+
+pub norm_fits : (w : Weights) (x : List Float) → Shaped w → StreamFits 12 x → NormFits x w.ln_f_g w.ln_f_b
+unfolding follows
+norm_fits w x shaped (len, finite, small) =
+    let g = shaped.4 in
+    let b = shaped.5 in
+    (finite, g.1, b.1, omega, omega,
+      λ k hk. linear (small k omega) (reify atom),
+      λ k hk. (linear (g.2 k omega) (reify atom), linear (b.2 k omega) (reify atom)))
+
+-- The final norm is at most 32 · 769 + 33 in size.
+pub last_small : (w : Weights) (last : List Float) (i : ℕ) → Shaped w → length last ≡ 768
+    → NormBounded w.ln_f_g w.ln_f_b last → i < 768 → abs (vec last i) ≤ℝ whole 24641
+unfolding follows
+last_small w last i shaped len bounded hi =
+    let g = shaped.4 in
+    let b = shaped.5 in
+    let hb = bounded i omega in
+    let hb' = subst (λ m. abs (vec last i) ≤ℝ abs (vec w.ln_f_g i) *ℝ whole (m + 1) +ℝ abs (vec w.ln_f_b i) +ℝ 𝟙) len hb in
+    let gi = g.2 i hi in
+    let bi = b.2 i hi in
+    let sg = ≤±-abs (vec w.ln_f_g i) in
+    linear (hb' & gi & bi & sg.0 & sg.1) (reify atom)
+
+pub dot_fits : (w : Weights) (last : List Float) (v : ℕ) → Shaped w → v < 50257 → length last ≡ 768
+    → AllFinite last → NormBounded w.ln_f_g w.ln_f_b last → DotFits last 0 1 w.wte (v * 768) 1 768
+unfolding follows
+dot_fits w last v shaped hv len finite bounded =
+    let te = shaped.0 in
+    let lw = te.0 in
+    let each : (i : ℕ) → i < 768 → abs (at last 0 1 i *ℝ at w.wte (v * 768) 1 i) ≤ℝ whole 24641 *ℝ whole 32 =
+      λ i hi.
+        let a : 0 + i * 1 ≡ i = omega in
+        let b : v * 768 + i * 1 < 50257 * 768 = omega in
+        prod_le (at last 0 1 i) (at w.wte (v * 768) 1 i) (whole 24641) (whole 32)
+          (subst (λ q. abs (real (get_or last q zero)) ≤ℝ whole 24641) (sym a) (last_small w last i shaped len bounded hi))
+          (te.2 (v * 768 + i * 1) b) in
+    let total = sum_le_const (λ i. abs (at last 0 1 i *ℝ at w.wte (v * 768) 1 i)) 768 (whole 24641 *ℝ whole 32) each in
+    (finite, te.1, linear total (reify atom), omega, λ i hi. (omega, omega))
+
+pub logits_step : (last wte logits logits' : List Float) (v v' : ℕ) (r : Float) → v' ≡ v + 1
+    → (v ≤ 50257) × (length logits ≡ 50257)
+        × ((u : ℕ) → u < v → NearDot last 0 1 wte (u * 768) 1 768 (get_or logits u zero))
+    → v < 50257 → logits' ≡ set logits v r → NearDot last 0 1 wte (v * 768) 1 768 r
+    → (v' ≤ 50257) × (length logits' ≡ 50257)
+        × ((u : ℕ) → u < v' → NearDot last 0 1 wte (u * 768) 1 768 (get_or logits' u zero))
+logits_step last wte logits logits' v v' r next (le, len, done) hv is near =
+    (omega,
+      ap length is ∙ length-set logits v r ∙ len,
+      λ u hu.
+        let cases : (u < v) ⊎ (u ≡ v) = omega in
+        elim cases
+          [ inl less ↦
+              subst (λ f. NearDot last 0 1 wte (u * 768) 1 768 f)
+                (sym (ap (λ q. get_or q u zero) is ∙ get_or-set-ne logits v u r zero (λ p. absurd omega)))
+                (done u less)
+          | inr same ↦
+              let at_v : get_or logits' v zero ≡ r = ap (λ q. get_or q v zero) is ∙ get_or-set_same logits v r zero omega in
+              subst (λ m. NearDot last 0 1 wte (m * 768) 1 768 (get_or logits' m zero)) (sym same)
+                (subst (λ f. NearDot last 0 1 wte (v * 768) 1 768 f) (sym at_v) near) ])
+
+pub tol1_le : (s : ℝ) → tol1 768 s ≤ℝ sum_tol 768 s
+unfolding follows
+tol1_le s = linear tt (reify atom)
+
+-- A logit by the dot kernel stands for the Spec's.
+pub logit_near : (w : Weights) (last : List Float) (u : ℕ) (r : Float) → NearDot last 0 1 w.wte (u * 768) 1 768 r
+    → Near (sum_tol 768 (sum (λ i. abs (vec last i *ℝ mat 768 w.wte u i)) 768)) (real r) (dot 768 (vec last) (mat 768 w.wte u))
+unfolding dot
+logit_near w last u r (finite, near) =
+    let a : (i : ℕ) → at last 0 1 i ≡ vec last i = λ i. ap (λ q. real (get_or last q zero)) (let h : 0 + i * 1 ≡ i = omega in h) in
+    let b : (i : ℕ) → at w.wte (u * 768) 1 i ≡ mat 768 w.wte u i =
+      λ i. ap (λ q. real (get_or w.wte q zero)) (let h : u * 768 + i * 1 ≡ u * 768 + i = omega in h) in
+    let size = sum_ext (λ i. abs (at last 0 1 i *ℝ at w.wte (u * 768) 1 i)) (λ i. abs (vec last i *ℝ mat 768 w.wte u i)) 768
+      (λ i hi. ap₂ (λ p q. abs (p *ℝ q)) (a i) (b i)) in
+    let value = sum_ext (λ i. at last 0 1 i *ℝ at w.wte (u * 768) 1 i) (λ i. vec last i *ℝ mat 768 w.wte u i) 768
+      (λ i hi. ap₂ (λ p q. p *ℝ q) (a i) (b i)) in
+    let wide = ≤±_more _ _ _ near (tol1_le (dot_size last 0 1 w.wte (u * 768) 1 768)) in
+    subst₂ (λ S V. Near (sum_tol 768 S) (real r) V) size value wide
+
+pub next_done : (w : Weights) (x last logits : List Float) (best : ℕ) → Shaped w → length x ≡ 768
+    → NearNormAll x w.ln_f_g w.ln_f_b last → length logits ≡ 50257
+    → ((u : ℕ) → u < 50257 → NearDot last 0 1 w.wte (u * 768) 1 768 (get_or logits u zero))
+    → FirstBest logits best → NextDone w x best
+next_done w x last logits best shaped len (finite, norm) llen dots first tokens t e prefix same =
+    let norm' : NearNorm 768 (vec w.ln_f_g) (vec w.ln_f_b) (vec x) (vec last) =
+      subst (λ m. NearNorm m (vec w.ln_f_g) (vec w.ln_f_b) (vec x) (vec last)) len norm in
+    let r = next_faithful (meaning w) tokens t e (vec x) (vec last) (vec logits) prefix same norm'
+      (λ u hu. logit_near w last u (get_or logits u zero) (dots u hu)) in
+    (r.0, r.1,
+      subst (λ L. IsFirstBest 50257 L best) (sym r.2)
+        (subst (λ m. IsFirstBest m (vec logits) best) llen first))
+
+-- ---- generate
+
+abbrev pub no_trace : Trace
+no_trace = record {
+  stream = λ l t j. 𝟘; normed = λ l t j. 𝟘; qkv = λ l t j. 𝟘; score = λ l h t j. 𝟘; weight = λ l h t j. 𝟘;
+  mixed = λ l t j. 𝟘; attended = λ l t j. 𝟘; middle = λ l t j. 𝟘; normed_2 = λ l t j. 𝟘;
+  widened = λ l t j. 𝟘; activated = λ l t j. 𝟘; narrowed = λ l t j. 𝟘; last = λ j. 𝟘; logits = λ j. 𝟘 }
+
+-- A fresh cache: no positions computed yet.
+pub gen_start : (w : Weights) (tokens : ℕ → ℕ) (cache x : List Float) (v : Float)
+    → cache ≡ replicate 28311552 v → IsFinite v
+    → AllRowsFit cache 0 × Computed w tokens 0 cache x
+gen_start w tokens cache x v is finite =
+    let len : length cache ≡ 28311552 = ap length is ∙ length-replicate 28311552 v in
+    (((len,
+        λ k hk. subst (λ f. IsFinite f) (sym (ap (λ q. get_or q k zero) is ∙ get_or-replicate v zero 28311552 omega)) finite),
+       λ l u j hl hu hj. absurd omega),
+     (no_trace, (λ u hu. absurd omega, λ l u hl hu. absurd omega), λ l u j hl hu hj. absurd omega, λ h. absurd omega))
+
+-- One more position computed.
+pub gen_step : (w : Weights) (tokens : ℕ → ℕ) (pos pos' token : ℕ) (cache cache' x x' : List Float)
+    → pos' ≡ pos + 1 → tokens pos ≡ token
+    → Computed w tokens pos cache x → PositionDone w cache cache' token pos x' → StreamFits 12 x'
+    → Computed w tokens pos' cache' x'
+gen_step w tokens pos pos' token cache cache' x x' next htok (e, prefix, rows, after) done fits =
+    let r = done tokens htok (e, prefix, rows) in
+    let back : pos' - 1 ≡ pos = omega in
+    subst (λ m. Computed w tokens m cache' x') (sym next)
+      (r.0, r.1, r.2,
+        λ h. (fits, λ j hj. subst (λ m. r.0.stream 12 m j ≡ vec x' j) (let b : pos ≡ pos + 1 - 1 = omega in b) (r.3 j hj)))
+
+-- The next token after positions 0 to last continues the prompt.
+pub gen_next : (w : Weights) (prompt out : List ℕ) (next last i : ℕ) (cache x : List Float)
+    → 0 < length prompt → last ≡ length prompt - 1 + i → length out ≡ i
+    → InVocab out → Continues w prompt out
+    → Computed w (joined_at prompt out) (last + 1) cache x
+    → NextDone w x next → next < 50257
+    → InVocab (out ++ (next ∷ [])) × Continues w prompt (out ++ (next ∷ []))
+gen_next w prompt out next last i cache x nonempty hlast len vocab cont (e, prefix, rows, after) done small =
+    let p : ℕ → ℕ = λ k. get_or prompt k 0 in
+    let k : ℕ = length prompt - 1 in
+    let g : ℕ → ℕ = λ j. get_or out j 0 in
+    let g' : ℕ → ℕ = λ j. get_or (out ++ (next ∷ [])) j 0 in
+    let tail = after omega in
+    let stream : (j : ℕ) → j < 768 → e.stream 12 last j ≡ vec x j =
+      λ j hj. subst (λ m. e.stream 12 m j ≡ vec x j) (let b : last + 1 - 1 ≡ last = omega in b) (tail.1 j hj) in
+    let prefix' : Prefix gpt2_small (meaning w) (joined p k g') (last + 1) e =
+      prefix_tokens (meaning w) (joined p k g) (joined p k g') (last + 1) e
+        (λ u hu. joined_agree p k g g' i (λ j hj. pushed_below out next j omega) u omega) prefix in
+    let r = done (joined p k g') last e prefix' stream in
+    let at : last ≡ k + length out = omega in
+    let faithful = subst (λ m. Faithful gpt2_small (meaning w) (joined p k g') m r.0) at r.1 in
+    let plen : length (out ++ (next ∷ [])) ≡ length out + 1 = length-append out (next ∷ []) in
+    (λ j hj.
+       let cases : (j < length out) ⊎ (j ≡ length out) = omega in
+       elim cases
+         [ inl less ↦ subst (λ q. q < 50257) (pushed_below out next j less) (vocab j less)
+         | inr same ↦ subst (λ q. q < 50257) (sym (pushed_at out next) ∙ ap (λ m. g' m) (sym same)) small ],
+     cont_step (meaning w) p k out next cont (r.0, faithful, r.2))

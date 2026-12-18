@@ -1,0 +1,115 @@
+-- The cache's new row, and the heads one after another.
+from Prim.Native.Nat use ℕ, suc, ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌-◌ as ◌-ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
+from Rattle.lemmas.specs.Prelude use
+    Float, abs, inl, inr, ap, refl, subst, subst₂, sym, ℝ, ℝ_field, ◌∙◌, ◌≡◌, ◌≤◌, ◌⊎◌, List, ◌*◌
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, length, set, get_or-set_same, get_or-set-ne, length-set
+from std.Option use some, some-injective
+from std.List use []
+from Rattle.kernels.specs use AllFinite, IsFinite, real, vec, zero
+from Rattle.blocks.specs use
+    CopiedUpto, HeadFacts, HeadsUpto, Kept, MixedUpto, OnlyRow, RowsFit, SameOutside, cache_size, mixed_bound, qkv_bound, row
+from vespr.Faithful use Near, sum_tol
+from reals.Field.Sum use sum
+from Rattle.blocks.crate.proofs.Sizes use Fits
+from Rattle.blocks.crate.proofs.Heads use HeadFactsOf, head_facts_is
+
+-- ---- The copy
+
+pub copy_step : (old c qkv : List Float) (l pos j k : ℕ) (v : Float)
+    → j <ℕ 2304 → CopiedUpto old c qkv l pos j → k ≡ (l *ℕ 1024 +ℕ pos) *ℕ 2304 +ℕ j → k <ℕ length c
+    → IsFinite v → get_or qkv j zero ≡ v
+    → CopiedUpto old (set c k v) qkv l pos (j +ℕ 1)
+copy_step old c qkv l pos j k v hj ((len, same), fin, done) ek lk fv ev =
+    let c' : List Float = set c k v in
+    let ls = length-set c k v in
+    let other : (m : ℕ) → ¬ (m ≡ k) → get_or c' m zero ≡ get_or c m zero =
+      λ m ne. get_or-set-ne c k m v zero (λ e. ne (sym e)) in
+    let here : get_or c' k zero ≡ v = get_or-set_same c k v zero lk in
+    ((ls ∙ len,
+       λ m hm side. other m (λ e. elim side [ | inl lo ↦ absurd omega | inr hi ↦ absurd omega ]) ∙ same m hm side),
+      λ m hm.
+        let cases : (m ≡ k) ⊎ ¬ (m ≡ k) = omega in
+        elim cases [
+          | inl e ↦ subst (λ x. IsFinite x) (sym (ap (λ q. get_or c' q zero) e ∙ here)) fv
+          | inr ne ↦ subst (λ x. IsFinite x) (sym (other m ne)) (fin m omega)
+        ],
+      λ i hi.
+        let cases : (i <ℕ j) ⊎ (i ≡ j) = omega in
+        elim cases [
+          | inl lo ↦ other _ (λ e. absurd omega) ∙ done i lo
+          | inr e ↦ ap (λ q. get_or c' q zero) omega ∙ here ∙ sym ev ∙ ap (λ q. get_or qkv q zero) (sym e)
+        ])
+
+-- After the copy, the row at pos is qkv.
+pub copied_row : (old c qkv : List Float) (l pos : ℕ) → CopiedUpto old c qkv l pos 2304
+    → (j : ℕ) → j <ℕ 2304 → row c l pos j ≡ vec qkv j
+copied_row old c qkv l pos copied j hj = ap real (copied.2 j hj)
+
+-- After the copy, the rows up to pos fit.
+pub copied_fit : (old c qkv : List Float) (l pos : ℕ) → l <ℕ 12 → pos <ℕ 1024
+    → CopiedUpto old c qkv l pos 2304 → RowsFit old l pos → Fits qkv_bound 2304 qkv
+    → RowsFit c l (pos +ℕ 1)
+copied_fit old c qkv l pos hl hp copied fit (lq, fq, sq) =
+    let ((len, same), fin, done) = copied in
+    let lo = fit.0.0 in
+    ((len ∙ lo, fin), λ u j hu hj.
+      let cases : (u <ℕ pos) ⊎ (u ≡ pos) = omega in
+      elim cases [
+        | inl lt ↦
+            subst (λ x. abs x ≤ qkv_bound)
+              (sym (ap real (same ((l *ℕ 1024 +ℕ u) *ℕ 2304 +ℕ j) omega (inl omega))))
+              (fit.1 u j lt hj)
+        | inr e ↦
+            subst (λ w. abs (row c l w j) ≤ qkv_bound) (sym e)
+              (subst (λ x. abs x ≤ qkv_bound) (sym (copied_row old c qkv l pos copied j hj)) (sq j hj))
+      ])
+
+-- ---- The heads
+
+-- A head's facts survive the heads after it.
+pub facts_kept : (c : List Float) (l pos g h : ℕ) (scores weights scores' weights' : List (List Float))
+    (mixed mixed' : List Float)
+    → g <ℕ h → h ≤ℕ 12 → length scores ≡ h → length weights ≡ h → length mixed ≡ 768
+    → Kept scores scores' → Kept weights weights' → SameOutside mixed mixed' (h *ℕ 64) 64
+    → HeadFacts c l pos g scores weights mixed → HeadFacts c l pos g scores' weights' mixed'
+facts_kept c l pos g h scores weights scores' weights' mixed mixed' hg h12 ls lw lm ks kw same facts =
+    let S : List Float = get_or scores g [] in
+    let P : List Float = get_or weights g [] in
+    let p : ℕ → ℝ = vec P in
+    let value : ℕ → ℕ → ℝ = λ u i. row c l u (2 *ℕ 768 +ℕ (g *ℕ 64 +ℕ i)) in
+    let old : HeadFactsOf c l pos g S P mixed = facts in
+    let new : HeadFactsOf c l pos g S P mixed' =
+      (old.0, old.1, λ i hi.
+        subst (λ x. Near (sum_tol (pos +ℕ 1) (sum (λ u. abs (p u * value u i)) (pos +ℕ 1)))
+            (real x) (sum (λ u. p u * value u i) (pos +ℕ 1)))
+          (sym (same.1 (g *ℕ 64 +ℕ i) omega (inl omega))) (old.2 i hi)) in
+    subst₂ (λ A B. HeadFactsOf c l pos g A B mixed') (sym (ks g omega)) (sym (kw g omega)) new
+
+pub heads_next : (c : List Float) (l pos h : ℕ) (scores weights scores' weights' : List (List Float))
+    (mixed mixed' : List Float)
+    → h <ℕ 12 → HeadsUpto c l pos h scores weights mixed
+    → (length mixed' ≡ 768) × (length scores' ≡ h +ℕ 1) × (length weights' ≡ h +ℕ 1)
+    → Kept scores scores' × Kept weights weights'
+    → SameOutside mixed mixed' (h *ℕ 64) 64
+    → MixedUpto mixed' (h *ℕ 64 +ℕ 64)
+    → HeadFacts c l pos h scores' weights' mixed'
+    → HeadsUpto c l pos (h +ℕ 1) scores' weights' mixed'
+heads_next c l pos h scores weights scores' weights' mixed mixed' h12 (lm, ls, lw, upto, facts) lens kept same done here =
+    (lens.0, lens.1, lens.2,
+      subst (λ k. MixedUpto mixed' k) omega done,
+      λ g hg.
+        let cases : (g <ℕ h) ⊎ (g ≡ h) = omega in
+        elim cases [
+          | inl lt ↦ facts_kept c l pos g h scores weights scores' weights' mixed mixed' lt omega ls lw lm kept.0 kept.1 same (facts g lt)
+          | inr e ↦ subst (λ k. HeadFacts c l pos k scores' weights' mixed') (sym e) here
+        ])
+
+-- An element that the code read.
+pub elem_is : (xs : List Float) (j : ℕ) (v : Float) → j <ℕ length xs → get_elem? xs j ≡ some v → get_or xs j zero ≡ v
+elem_is xs j v lt e = some-injective _ _ (sym (get_elem?-eq-get_or xs zero lt) ∙ e)
+
+-- After the twelve heads, mixed fits.
+pub mixed_fits : (c : List Float) (l pos h : ℕ) (scores weights : List (List Float)) (mixed : List Float)
+    → h ≡ 12 → HeadsUpto c l pos h scores weights mixed → Fits mixed_bound 768 mixed
+mixed_fits c l pos h scores weights mixed e (lm, ls, lw, upto, facts) =
+    (lm, λ k hk. (upto k omega).0, λ j hj. (upto j omega).1)

@@ -14,7 +14,6 @@ rattle_logic(
 rattle_library(
     name = "blocks",
     logic = ":logic",
-    proves_on_build = False,  # TEMPORARY: until work/blocks is merged
     visibility = ["//visibility:public"],
     deps = [
         "//gelu",

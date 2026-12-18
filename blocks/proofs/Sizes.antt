@@ -1,0 +1,202 @@
+-- How large each stage's results are, and so that every call can be made.
+from Prim.Native.Nat use ℕ, suc, ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌, ◌^◌ as ◌^ℕ◌
+from Rattle.lemmas.specs.Prelude use
+    Float, abs, abs-≤, atom, follows, inl, inr, linear, ap, refl, subst, subst₂, sym, whole, ℝ,
+    ℝ_field, 𝟘, 𝟙, ◌&◌, ◌*◌, ◌+◌, ◌-◌, ◌∙◌, ◌≡◌, ◌≤±◌, ◌≤◌, ◌✕◌, of_≡, rat, ≤±-abs, List,
+    whole_mono, whole_nonneg, ≤_trans, multiple, whole-suc
+from native.List use get_or, length
+from reals.Field.Size use ≤±_of_abs-≤
+from reals.Field.Sum use sum
+from Rattle.kernels.specs use
+    AddFits, AllFinite, DenseFits, DenseFitsAll, IsFinite, NearAddAll, NearDenseAll, from, limit, mat, real,
+    size_upto, vec, zero
+from Rattle.layout.specs use Moderate
+from Rattle.blocks.specs use mixed_bound, qkv_bound, stream_bound
+from Rattle.norm.specs use NormFits, NearNormAll, NormBounded
+from Rattle.gelu.specs use GeluFits, NearGeluAll
+from compose.Bounds use abs_nonneg, dense_abs_le, dense_size_le, near_abs
+from vespr.Faithful use Near, NearAdd, NearDense, NearGelu, sum_tol, tiny, unit
+from vespr.Linear use dense
+from Rattle.blocks.crate.proofs.GeluSize use gelu_abs
+
+-- n finite entries, each at most B in size.
+abbrev pub Fits : ℝ → ℕ → List Float → Type 0
+Fits B n xs = (length xs ≡ n) × AllFinite xs × ((j : ℕ) → j <ℕ n → abs (vec xs j) ≤ B)
+
+-- ---- Layer norms
+
+pub norm_in : (xs gs bs : List Float) (B : ℝ) → Fits B 768 xs → B ≤ whole (2 ^ℕ 52)
+    → Moderate 768 gs → Moderate 768 bs → NormFits xs gs bs
+unfolding follows
+norm_in xs gs bs B (len, fin, small) big g b =
+    (fin, g.1, b.1, omega, omega,
+      λ k hk. ≤_trans _ _ _ (small k omega) big,
+      λ k hk. (linear (g.2 k omega) (reify atom), linear (b.2 k omega) (reify atom)))
+
+pub norm_out : (xs gs bs ys : List Float) → length ys ≡ 768 → NearNormAll xs gs bs ys → NormBounded gs bs ys
+    → Moderate 768 gs → Moderate 768 bs → Fits (whole 24641) 768 ys
+unfolding follows
+norm_out xs gs bs ys len near bounded g b =
+    (len, near.0, λ j hj.
+      let e = bounded j omega in
+      let w : whole (length ys +ℕ 1) ≡ whole 769 = ap whole (ap (λ k. k +ℕ 1) len) in
+      let pg = abs_nonneg (vec gs j) in
+      let gb = g.2 j hj in
+      let bb = b.2 j hj in
+      let gb' : 𝟘 ≤ whole 32 - abs (vec gs j) = linear gb (reify atom) in
+      linear (e & of_≡ w & gb & bb & pg & multiple (abs (vec gs j)) (of_≡ w)) (reify atom))
+
+-- ---- Dense layers
+
+pub dense_in : (xs ws bs : List Float) (n m : ℕ) (Bx : ℝ) → Fits Bx n xs → Moderate (n *ℕ m) ws → Moderate m bs
+    → n <ℕ 4194304 → ((i j : ℕ) → i <ℕ n → j <ℕ m → i *ℕ m +ℕ j <ℕ n *ℕ m)
+    → whole n * (Bx * whole 32) + whole 32 ≤ limit
+    → DenseFitsAll xs ws bs m
+dense_in xs ws bs n m Bx (len, fin, small) w b few idx big = λ j hj.
+    let size = dense_size_le n (mat m ws) (vec bs) (vec xs) j Bx (whole 32) small
+      (λ i hi. w.2 (i *ℕ m +ℕ j) (idx i j hi hj)) (b.2 j hj) in
+    (fin, w.1, b.1,
+      subst (λ k. size_upto xs ws bs m j k ≤ limit) (sym len) (≤_trans _ _ _ size big),
+      omega)
+
+pub dense_near : (xs ws bs ys : List Float) (n m : ℕ) → NearDenseAll xs ws bs m ys → length xs ≡ n
+    → NearDense n m (mat m ws) (vec bs) (vec xs) (vec ys)
+dense_near xs ws bs ys n m near len = λ j hj.
+    subst (λ k. Near (sum_tol k (size_upto xs ws bs m j k)) (vec ys j) (dense k (mat m ws) (vec bs) (vec xs) j))
+      len (near j hj).1
+
+mod _ where
+  unfolding follows
+
+  -- A value within the tolerance of a sum of n terms of size s ≤ S is at most S + sum_tol n S.
+  pub tol_mono : (n : ℕ) (v s S : ℝ) → abs v ≤ s + sum_tol n s → 𝟘 ≤ s → s ≤ S → abs v ≤ S + sum_tol n S
+  tol_mono n v s S h ps le =
+      let w = whole_nonneg ℝ (2 *ℕ (n +ℕ 2)) in
+      let le' : 𝟘 ≤ S - s = linear le (reify atom) in
+      linear (h & ps & le & w ✕ le') (reify atom)
+
+pub dense_out : (xs ws bs ys : List Float) (n m : ℕ) (Bx Y : ℝ) → NearDenseAll xs ws bs m ys → length ys ≡ m
+    → Fits Bx n xs → Moderate (n *ℕ m) ws → Moderate m bs
+    → ((i j : ℕ) → i <ℕ n → j <ℕ m → i *ℕ m +ℕ j <ℕ n *ℕ m)
+    → (whole n * (Bx * whole 32) + whole 32) + sum_tol n (whole n * (Bx * whole 32) + whole 32) ≤ Y
+    → Fits Y m ys
+dense_out xs ws bs ys n m Bx Y near leny (len, fin, small) w b idx big =
+    (leny, λ k hk. (near k omega).0, λ j hj.
+      let S : ℝ = whole n * (Bx * whole 32) + whole 32 in
+      let s : ℝ = sum (λ i. abs (vec xs i * mat m ws i j)) n + abs (vec bs j) in
+      let size : s ≤ S = dense_size_le n (mat m ws) (vec bs) (vec xs) j Bx (whole 32) small
+        (λ i hi. w.2 (i *ℕ m +ℕ j) (idx i j hi hj)) (b.2 j hj) in
+      let close = dense_near xs ws bs ys n m near len j hj in
+      let a = near_abs (sum_tol n s) (vec ys j) (dense n (mat m ws) (vec bs) (vec xs) j) s close
+        (dense_abs_le n (mat m ws) (vec bs) (vec xs) j) in
+      let ps : 𝟘 ≤ s = ≤_trans _ _ _ (abs_nonneg _) (dense_abs_le n (mat m ws) (vec bs) (vec xs) j) in
+      ≤_trans _ _ _ (tol_mono n (vec ys j) s S a ps size) big)
+
+-- ---- Sums of two vectors
+
+pub from_zero : (xs : List Float) (j : ℕ) → from xs 0 j ≡ vec xs j
+from_zero xs j = ap (λ k. real (get_or xs k zero)) omega
+
+pub add_in : (x y : List Float) (m : ℕ) (A B : ℝ) → Fits A m x → Fits B m y → A ≤ limit → B ≤ limit
+    → AddFits x 0 y 0 m
+add_in x y m A B (lx, fx, sx) (ly, fy, sy) ha hb =
+    (fx, fy, λ j hj.
+      (omega, omega,
+        subst (λ v. abs v ≤ limit) (sym (from_zero x j)) (≤_trans _ _ _ (sx j hj) ha),
+        subst (λ v. abs v ≤ limit) (sym (from_zero y j)) (≤_trans _ _ _ (sy j hj) hb)))
+
+pub add_near : (x y z : List Float) (m : ℕ) → NearAddAll x 0 y 0 z → length z ≡ m
+    → NearAdd m (vec x) (vec y) (vec z)
+add_near x y z m near len = λ j hj.
+    subst₂ (λ a b. Near (whole 2 * unit * (abs a + abs b) + tiny) (vec z j) (a + b)) (from_zero x j) (from_zero y j)
+      (near.1 j omega)
+
+pub add_out : (x y z : List Float) (m : ℕ) (A B C : ℝ) → NearAddAll x 0 y 0 z → length z ≡ m
+    → Fits A m x → Fits B m y → (A + B) * (𝟙 + whole 2 * unit) + tiny ≤ C
+    → Fits C m z
+unfolding follows
+add_out x y z m A B C near len (lx, fx, sx) (ly, fy, sy) big =
+    (len, near.0, λ j hj.
+      let e = add_near x y z m near len j hj in
+      let a : ℝ = vec x j in
+      let b : ℝ = vec y j in
+      let ra = ≤±-abs a in
+      let rb = ≤±-abs b in
+      let pu : 𝟘 ≤ unit = linear tt (reify atom) in
+      let da : 𝟘 ≤ A - abs a = linear (sx j hj) (reify atom) in
+      let db : 𝟘 ≤ B - abs b = linear (sy j hj) (reify atom) in
+      let f = e.0 & e.1 & ra.0 & ra.1 & rb.0 & rb.1 & sx j hj & sy j hj & big & pu ✕ da & pu ✕ db in
+      abs-≤ _ _ (linear f (reify atom), linear f (reify atom)))
+
+-- ---- GELU
+
+pub gelu_in : (x : List Float) (m : ℕ) (B : ℝ) → Fits B m x → m <ℕ 16777216 → B ≤ whole (2 ^ℕ 52) → GeluFits x
+gelu_in x m B (len, fin, small) few big = (fin, omega, λ k hk. ≤_trans _ _ _ (small k omega) big)
+
+pub gelu_out : (x y : List Float) (m : ℕ) (B C : ℝ) → NearGeluAll x y → length y ≡ m
+    → Fits B m x → B * (𝟙 + whole 32 * unit) + tiny ≤ C → Fits C m y
+unfolding follows
+gelu_out x y m B C near leny (len, fin, small) big =
+    (leny, near.0, λ j hj.
+      let e = near.1 j omega in
+      let g = gelu_abs (vec x j) in
+      let sj = small j hj in
+      let pu : 𝟘 ≤ unit = linear tt (reify atom) in
+      let a = near_abs _ (vec y j) _ _ e g in
+      let dx : 𝟘 ≤ B - abs (vec x j) = linear sj (reify atom) in
+      let f = a & sj & big & pu ✕ dx in
+      linear f (reify atom))
+
+-- ---- The sizes along a block
+
+abbrev pub normed_bound : ℝ
+normed_bound = whole 24641
+
+abbrev pub attended_bound : ℝ
+attended_bound = whole (3 *ℕ 2 ^ℕ 44 +ℕ 2 ^ℕ 40)
+
+abbrev pub middle_bound : ℕ → ℝ
+middle_bound l = stream_bound l + whole (3 *ℕ 2 ^ℕ 44 +ℕ 2 ^ℕ 41)
+
+abbrev pub narrowed_bound : ℝ
+narrowed_bound = whole (3 *ℕ 2 ^ℕ 46 +ℕ 2 ^ℕ 40)
+
+mod _ where
+  unfolding follows
+
+  pub stream_small : (l : ℕ) → l <ℕ 12 → (stream_bound l ≤ whole (2 ^ℕ 52)) × (stream_bound l ≤ limit)
+  stream_small l hl =
+      let w = whole_mono ℝ (l +ℕ 1) 12 omega in
+      (linear w (reify atom), linear w (reify atom))
+
+  pub qkv_sizes : (whole 768 * (normed_bound * whole 32) + whole 32 ≤ limit)
+      × ((whole 768 * (normed_bound * whole 32) + whole 32) + sum_tol 768 (whole 768 * (normed_bound * whole 32) + whole 32) ≤ qkv_bound)
+  qkv_sizes = (linear tt (reify atom), linear tt (reify atom))
+
+  pub attended_sizes : (whole 768 * (mixed_bound * whole 32) + whole 32 ≤ limit)
+      × ((whole 768 * (mixed_bound * whole 32) + whole 32) + sum_tol 768 (whole 768 * (mixed_bound * whole 32) + whole 32) ≤ attended_bound)
+  attended_sizes = (linear tt (reify atom), linear tt (reify atom))
+
+  pub middle_sizes : (l : ℕ) → l <ℕ 12
+      → (attended_bound ≤ limit) × ((stream_bound l + attended_bound) * (𝟙 + whole 2 * unit) + tiny ≤ middle_bound l)
+        × (middle_bound l ≤ whole (2 ^ℕ 52)) × (middle_bound l ≤ limit)
+  middle_sizes l hl =
+      let w = whole_mono ℝ (l +ℕ 1) 12 omega in
+      let p = whole_nonneg ℝ (l +ℕ 1) in
+      (linear tt (reify atom), linear (w & p) (reify atom), linear w (reify atom), linear w (reify atom))
+
+  pub activated_sizes : (qkv_bound ≤ whole (2 ^ℕ 52)) × (qkv_bound * (𝟙 + whole 32 * unit) + tiny ≤ mixed_bound)
+  activated_sizes = (linear tt (reify atom), linear tt (reify atom))
+
+  pub narrowed_sizes : (whole 3072 * (mixed_bound * whole 32) + whole 32 ≤ limit)
+      × ((whole 3072 * (mixed_bound * whole 32) + whole 32) + sum_tol 3072 (whole 3072 * (mixed_bound * whole 32) + whole 32) ≤ narrowed_bound)
+  narrowed_sizes = (linear tt (reify atom), linear tt (reify atom))
+
+  pub output_sizes : (l : ℕ) → l <ℕ 12
+      → (narrowed_bound ≤ limit) × ((middle_bound l + narrowed_bound) * (𝟙 + whole 2 * unit) + tiny ≤ stream_bound (l +ℕ 1))
+  output_sizes l hl =
+      let w = whole_mono ℝ (l +ℕ 1) 12 omega in
+      let p = whole_nonneg ℝ (l +ℕ 1) in
+      let e : l +ℕ 1 +ℕ 1 ≡ suc (l +ℕ 1) = omega in
+      let s : whole (l +ℕ 1 +ℕ 1) ≡ whole (l +ℕ 1) + 𝟙 = ap whole e ∙ whole-suc (l +ℕ 1) in
+      (linear tt (reify atom), linear (w & p & of_≡ s) (reify atom))

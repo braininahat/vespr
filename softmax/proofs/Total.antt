@@ -1,11 +1,11 @@
--- The second loop's running total: each addition rounds once, and the error stays within 9/8 k
--- units of the size of the first k weights.
+-- The second loop's running total, in f64: each addition rounds once, and the error stays within
+-- 3 k units of f64 of the size of the first k weights.
 
 from Prim.Native.Nat use ◌+◌ as ◌+ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌, ◌^◌ as ◌^ℕ◌
-from Rattle.softmax.specs use ExpNear, ExpsUpto, TotalNear
+from Rattle.softmax.specs use ExpNear, ExpsUpto, TotalNear, unit64
 from Rattle.kernels.specs use IsFinite, real, vec, zero
 from Rattle.lemmas.specs.Prelude use
-    Float, abs, atom, binary32, follows, inl, inr, linear, ap, refl, subst, sym, whole, whole-suc,
+    Float, abs, atom, binary32, binary64, follows, inl, inr, linear, ap, refl, subst, sym, whole, whole-suc,
     whole_mono, whole_nonneg, ℕ, ℝ, ℝ_field, ≤±-abs, 𝟘, 𝟙, ◌&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌∙◌, ◌≡◌,
     ◌≤±◌, ◌≤◌, ◌⊎◌, ◌✕◌, of_≡, multiple, suc
 from Rattle.lemmas.specs.Floats use add_rounds, rounding_error, tiny
@@ -27,7 +27,7 @@ mod _ where
   total_next : (es : List Float) (k : ℕ) (T e : Float)
       → k <ℕ length es → k <ℕ 1048576
       → TotalNear k es T → IsFinite e → abs (real e) ≤ whole 2
-      → TotalNear (suc k) (set es k e) (add binary32 T e)
+      → TotalNear (suc k) (set es k e) (add binary64 T e)
   total_next es k T e lt few (fT, close, grow) fe small =
       let P : ℝ = sum (vec es) k in
       let A : ℝ = sum (λ j. abs (vec es j)) k in
@@ -44,8 +44,8 @@ mod _ where
       let facts =
         close.0 & close.1 & grow & within.0 & within.1 & ae.0 & ae.1 & pA & pe & small & kb & pk
           & kb ✕ pA & pk ✕ pe in
-      let size : ℝ = A + abs (real e) + rat (9 // 8) * unit * whole k * A + whole k * unit * tiny in
-      let (fR, err) = rounding_error (add_rounds binary32 T e fT fe) size
+      let size : ℝ = A + abs (real e) + whole 3 * unit64 * whole k * A + whole k * unit64 * tiny in
+      let (fR, err) = rounding_error (add_rounds binary64 T e fT fe) size
         ((linear facts (reify atom), linear facts (reify atom)), linear facts (reify atom)) in
       let A' : ℝ = sum (λ j. abs (vec es' j)) (suc k) in
       let more =
@@ -58,17 +58,17 @@ mod _ where
   pub total_step : (es : List Float) (k k' : ℕ) (T e : Float) → k' ≡ k +ℕ 1
       → k <ℕ length es → k <ℕ 1048576
       → TotalNear k es T → IsFinite e → abs (real e) ≤ whole 2
-      → TotalNear k' (set es k e) (add binary32 T e)
+      → TotalNear k' (set es k e) (add binary64 T e)
   total_step es k k' T e kk lt few before fe small =
       let one : k' ≡ suc k = kk ∙ omega in
-      subst (λ q. TotalNear q (set es k e) (add binary32 T e)) (sym one)
+      subst (λ q. TotalNear q (set es k e) (add binary64 T e)) (sym one)
         (total_next es k T e lt few before fe small)
 
   -- Before the second loop, the total is 0.
-  pub total_start : (es : List Float) → TotalNear 0 es (float_of_bits binary32 0)
+  pub total_start : (es : List Float) → TotalNear 0 es (float_of_bits binary64 0)
   unfolding sum RattleFloats.Value.val
   total_start es =
-      let z : real (float_of_bits binary32 0) ≡ 𝟘 = refl in
+      let z : real (float_of_bits binary64 0) ≡ 𝟘 = refl in
       (tt, (linear (of_≡ z) (reify atom), linear (of_≡ z) (reify atom)), linear tt (reify atom))
 
   -- One more weight in the list.

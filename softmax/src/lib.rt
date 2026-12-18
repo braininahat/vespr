@@ -2,6 +2,8 @@
 
 #![targets("x86_64-linux")]
 
+use core::num::casts::FloatCast;
+
 /// p[k] = exp(s[k]) / Σⱼ exp(s[j]) over all of s.
 #[total]
 pub fn softmax<level l>(s: &[f32], p: &mut [f32])
@@ -12,6 +14,7 @@ where
     requires fits { specs.SoftmaxFits s.now }
     ensures { length p.new ≡ length p.old }
     ensures near { specs.NearSoftmaxAll s.now p.new }
+    ensures bounded { specs.SoftmaxBounded p.new }
 {
     let n = s.len();
     let mut top = s[0];
@@ -22,17 +25,19 @@ where
         }
         k += 1;
     }
-    let mut total = 0.0f32;
+    // The total is kept in f64: in f32 it could lose a sixteenth of itself over 2^20 terms.
+    let mut total = 0.0f64;
     let mut k = 0;
     while k < n {
         let e = (s[k] - top).exp();
         p[k] = e;
-        total = total + e;
+        total = total + e as f64;
         k += 1;
     }
+    let t: f32 = total.cast();
     let mut k = 0;
     while k < n {
-        p[k] = p[k] / total;
+        p[k] = p[k] / t;
         k += 1;
     }
 }

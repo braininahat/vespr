@@ -1,0 +1,40 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
+from native.List use get_or, length
+from std.Path use ◌≡◌
+from Rattle.model.crate.given use position-given, next_token-given, generate-given
+from Rattle.model.specs use
+    Computed, Continues, InVocab, PosLoop, AllRowsFit, joined_at
+from Rattle.kernels.specs use NearDot, zero
+
+-- After l blocks: the rows of the positions before pos as they were, block k's row at pos for
+-- k < l within the bound, and the facts of blocks 0 to l − 1.
+abbrev pub position {𝓁} : position-given {𝓁, _}
+position = record {
+  loop-l = λ now. PosLoop now.w.now now.token now.pos now.args.cache.old now.l now.cache.old now.x;
+  loop-l-measure = λ now. 12 - now.l;
+}
+
+-- The first v logits are done.
+abbrev pub next_token {𝓁} : next_token-given {𝓁, _}
+next_token = record {
+  loop-v = λ now.
+    (now.v ≤ 50257) × (length now.logits ≡ 50257)
+      × ((u : ℕ) → u < now.v → NearDot now.last 0 1 now.w.now.wte (u * 768) 1 768 (get_or now.logits u zero));
+  loop-v-measure = λ now. 50257 - now.v;
+}
+
+-- i tokens generated, each the first best by a Faithful evaluation; then positions 0 to pos − 1
+-- computed again for the next.
+abbrev pub generate {𝓁} : generate-given {𝓁, _}
+generate = record {
+  loop-i = λ now.
+    (now.i ≤ now.n) × (length now.out ≡ now.i) × InVocab now.out × Continues now.w.now now.prompt.now now.out;
+  loop-i-measure = λ now. now.n - now.i;
+  loop-pos = λ now.
+    (now.pos ≤ now.last + 1) × AllRowsFit now.cache now.pos
+      × Computed now.w.now (joined_at now.prompt.now now.out) now.pos now.cache now.x;
+  loop-pos-measure = λ now. now.last + 1 - now.pos;
+}

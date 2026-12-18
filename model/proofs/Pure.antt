@@ -1,0 +1,308 @@
+-- Lemmas over the reals and the Spec's traces, for the model's proofs.
+from Prim.Native.Nat use ℕ, suc, zero, ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
+from reals.Field.CompleteField use abs
+from reals.Field.Sum use sum
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+from compose.Blocks use BlockFacts, Stages, sum_ext
+from compose.Traces use Position, PositionFacts, Prefix, extend, extend_prefix, faithful_of
+from compose.Blocks use stages_of
+from vespr.Faithful use Faithful, NearNorm, FaithfulContinuation, IsFirstBest
+from vespr.Greedy use joined
+from native.Bool use ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use get_or, get_or-append, get_or-append_right, length, length-append
+from std.List use List, [], ◌++◌, ◌∷◌
+from Prim.Native.Nat use ◌-◌ as ◌-ℕ◌
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
+from std.Bool use Bool, cond, false, true
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from native.Decide use ℕ_discrete
+from vespr.Faithful use Trace
+from vespr.Gpt2 use Weights
+from vespr.Real use 𝟘
+from Rattle.model.specs use PosFacts
+from vespr.Faithful use Near, NearAdd, NearDense, sum_tol, tiny, unit
+from vespr.Gpt2 use Block, Config, attention_scale, gpt2_small, width
+from vespr.Linear use Matrix, Vector, dense, dot
+from vespr.Real use whole, ℝ, ℝ_field, ◌*◌, ◌+◌
+
+pub dot_ext : (n : ℕ) (u u' v v' : Vector) → ((k : ℕ) → k <ℕ n → u k ≡ u' k) → ((k : ℕ) → k <ℕ n → v k ≡ v' k)
+    → dot n u v ≡ dot n u' v'
+unfolding dot
+dot_ext n u u' v v' hu hv = sum_ext (λ k. u k * v k) (λ k. u' k * v' k) n (λ k hk. ap₂ (λ a b. a * b) (hu k hk) (hv k hk))
+
+pub dense_out : (n m : ℕ) (W : Matrix) (b x y y' : Vector) → ((j : ℕ) → j <ℕ m → y j ≡ y' j)
+    → NearDense n m W b x y → NearDense n m W b x y'
+dense_out n m W b x y y' same h =
+    λ j hj. subst (λ r. Near (sum_tol n (sum (λ i. abs (x i * W i j)) n + abs (b j))) r (dense n W b x j)) (same j hj) (h j hj)
+
+pub add_out : (m : ℕ) (x y z z' : Vector) → ((j : ℕ) → j <ℕ m → z j ≡ z' j)
+    → NearAdd m x y z → NearAdd m x y z'
+add_out m x y z z' same h =
+    λ j hj. subst (λ r. Near (whole 2 * unit * (abs (x j) + abs (y j)) + tiny) r (x j + y j)) (same j hj) (h j hj)
+
+-- A block's facts read rows u ≤ t only at entries below 2304.
+pub rows_congr_pt : (B : Block) (rows rows' : ℕ → Vector) (t : ℕ) (x y : Vector) (s : Stages)
+    → ((u : ℕ) → u ≤ℕ t → (j : ℕ) → j <ℕ 2304 → rows u j ≡ rows' u j)
+    → BlockFacts gpt2_small B rows t x y s → BlockFacts gpt2_small B rows' t x y s
+rows_congr_pt B rows rows' t x y s same (n1, qkv, sc, sm, mx, pr, a1, n2, fc, ge, ou, a2) =
+    (n1,
+      dense_out 768 2304 B.attn_w B.attn_b s.normed (rows t) (rows' t) (λ j hj. same t omega j hj) qkv,
+      λ h u hh ut.
+        let size = sum_ext (λ i. abs (rows t ((h *ℕ 64) +ℕ i) * rows u (768 +ℕ ((h *ℕ 64) +ℕ i))))
+          (λ i. abs (rows' t ((h *ℕ 64) +ℕ i) * rows' u (768 +ℕ ((h *ℕ 64) +ℕ i)))) 64
+          (λ i hi. ap₂ (λ a b. abs (a * b)) (same t omega ((h *ℕ 64) +ℕ i) omega)
+             (same u ut (768 +ℕ ((h *ℕ 64) +ℕ i)) omega)) in
+        let total = dot_ext 64 (λ i. rows t ((h *ℕ 64) +ℕ i)) (λ i. rows' t ((h *ℕ 64) +ℕ i))
+          (λ i. rows u (768 +ℕ ((h *ℕ 64) +ℕ i))) (λ i. rows' u (768 +ℕ ((h *ℕ 64) +ℕ i)))
+          (λ i hi. same t omega ((h *ℕ 64) +ℕ i) omega)
+          (λ i hi. same u ut (768 +ℕ ((h *ℕ 64) +ℕ i)) omega) in
+        subst₂ (λ A D. Near (attention_scale 64 * sum_tol 64 A) (s.score h u) (attention_scale 64 * D))
+          size total (sc h u hh ut),
+      sm,
+      λ h i hh ii.
+        let size = sum_ext (λ u. abs (s.weight h u * rows u (1536 +ℕ ((h *ℕ 64) +ℕ i))))
+          (λ u. abs (s.weight h u * rows' u (1536 +ℕ ((h *ℕ 64) +ℕ i)))) (suc t)
+          (λ u l. ap (λ r. abs (s.weight h u * r)) (same u omega (1536 +ℕ ((h *ℕ 64) +ℕ i)) omega)) in
+        let total = sum_ext (λ u. s.weight h u * rows u (1536 +ℕ ((h *ℕ 64) +ℕ i)))
+          (λ u. s.weight h u * rows' u (1536 +ℕ ((h *ℕ 64) +ℕ i))) (suc t)
+          (λ u l. ap (λ r. s.weight h u * r) (same u omega (1536 +ℕ ((h *ℕ 64) +ℕ i)) omega)) in
+        subst₂ (λ A V. Near (sum_tol (suc t) A) (s.mixed ((h *ℕ 64) +ℕ i)) V) size total (mx h i hh ii),
+      pr, a1, n2, fc, ge, ou, a2)
+
+-- ---- One position, block by block
+
+abbrev pub upd : {A : Type 1} → (ℕ → A) → ℕ → A → ℕ → A
+upd f n a = λ k. cond (eqb k n) a (f k)
+
+pub upd_same : {A : Type 1} (f : ℕ → A) (n : ℕ) (a : A) → upd f n a n ≡ a
+upd_same f n a = ap (λ b. cond b a (f n)) ((eqb-eq-true_iff n n).1 refl)
+
+pub upd_other : {A : Type 1} (f : ℕ → A) (n : ℕ) (a : A) (k : ℕ) → k ≢ n → upd f n a k ≡ f k
+upd_other f n a k ne = ap (λ b. cond b a (f k)) ((eqb-eq-false_iff k n).1 ne)
+
+pub facts_congr : (B : Block) (R : ℕ → Vector) (pos : ℕ) (a a' b b' : Vector) (c c' : Stages)
+    → a ≡ a' → b ≡ b' → c ≡ c'
+    → BlockFacts gpt2_small B R pos a b c → BlockFacts gpt2_small B R pos a' b' c'
+facts_congr B R pos a a' b b' c c' ha hb hc f =
+    subst (λ q. BlockFacts gpt2_small B R pos a' b' q) hc
+      (subst₂ (λ p q. BlockFacts gpt2_small B R pos p q c) ha hb f)
+
+abbrev pub no_stages : Stages
+no_stages = record {
+  normed = λ j. 𝟘; score = λ h j. 𝟘; weight = λ h j. 𝟘; mixed = λ j. 𝟘; attended = λ j. 𝟘;
+  middle = λ j. 𝟘; normed_2 = λ j. 𝟘; widened = λ j. 𝟘; activated = λ j. 𝟘; narrowed = λ j. 𝟘 }
+
+pub pos_start : (W : Weights) (token pos : ℕ) (R : ℕ → ℕ → Vector) (x : Vector)
+    → NearAdd 768 (W.wte token) (W.wpe pos) x → PosFacts W token pos R 0 x
+pos_start W token pos R x emb = (λ k. x, λ k. no_stages, emb, refl, λ k hk. absurd omega)
+
+pub pos_step : (W : Weights) (token pos : ℕ) (R R' : ℕ → ℕ → Vector) (l : ℕ) (x x' : Vector) (s : Stages)
+    → PosFacts W token pos R l x
+    → BlockFacts gpt2_small (W.blocks l) (R' l) pos x x' s
+    → ((k u j : ℕ) → k <ℕ l → u ≤ℕ pos → j <ℕ 2304 → R k u j ≡ R' k u j)
+    → PosFacts W token pos R' (suc l) x'
+pos_step W token pos R R' l x x' s (S, St, emb, here, blocks) now kept =
+    let S' : ℕ → Vector = upd S (suc l) x' in
+    let St' : ℕ → Stages = upd St l s in
+    (S', St',
+      subst (λ v. NearAdd 768 (W.wte token) (W.wpe pos) v) (sym (upd_other S (suc l) x' 0 (λ p. absurd omega))) emb,
+      upd_same S (suc l) x',
+      λ k hk.
+        let cases : (k <ℕ l) ⊎ (k ≡ l) = omega in
+        elim cases
+          [ inl less ↦
+              let before = rows_congr_pt (W.blocks k) (R k) (R' k) pos (S k) (S (suc k)) (St k)
+                (λ u hu j hj. kept k u j less hu hj) (blocks k less) in
+              facts_congr (W.blocks k) (R' k) pos (S k) (S' k) (S (suc k)) (S' (suc k)) (St k) (St' k)
+                (sym (upd_other S (suc l) x' k (λ p. absurd omega)))
+                (sym (upd_other S (suc l) x' (suc k) (λ p. absurd omega)))
+                (sym (upd_other St l s k (λ p. absurd omega)))
+                before
+          | inr same ↦
+              let at_l : BlockFacts gpt2_small (W.blocks l) (R' l) pos (S' l) (S' (suc l)) (St' l) =
+                facts_congr (W.blocks l) (R' l) pos x (S' l) x' (S' (suc l)) s (St' l)
+                  (sym here ∙ sym (upd_other S (suc l) x' l (λ p. absurd omega)))
+                  (sym (upd_same S (suc l) x'))
+                  (sym (upd_same St l s))
+                  now in
+              subst (λ q. BlockFacts gpt2_small (W.blocks q) (R' q) pos (S' q) (S' (suc q)) (St' q)) (sym same) at_l ])
+
+-- Rows R at positions up to pos, read through extend: R at pos, the trace's rows before it.
+pub rows_ext : (e : Trace) (R Rold : ℕ → ℕ → Vector) (pos l u j : ℕ)
+    → ((u : ℕ) → u <ℕ pos → (j : ℕ) → j <ℕ 2304 → Rold l u j ≡ e.qkv l u j)
+    → ((u : ℕ) → u <ℕ pos → (j : ℕ) → j <ℕ 2304 → R l u j ≡ Rold l u j)
+    → u ≤ℕ pos → j <ℕ 2304 → R l u j ≡ cond (eqb u pos) (R l pos) (e.qkv l u) j
+rows_ext e R Rold pos l u j are kept hu hj =
+    let cases : (u ≡ pos) ⊎ (u <ℕ pos) = omega in
+    elim cases
+      [ inl same ↦
+          let yes : eqb u pos ≡ true = (eqb-eq-true_iff u pos).1 same in
+          subst (λ b. R l u j ≡ cond b (R l pos) (e.qkv l u) j) (sym yes) (ap (λ v. R l v j) same)
+      | inr less ↦
+          let no : eqb u pos ≡ false = (eqb-eq-false_iff u pos).1 (λ p. absurd omega) in
+          subst (λ b. R l u j ≡ cond b (R l pos) (e.qkv l u) j) (sym no) (kept u less j hj ∙ are u less j hj) ]
+
+-- The position's facts and a Faithful prefix before it make a prefix one longer, whose rows are R.
+pub position_done : (W : Weights) (tokens : ℕ → ℕ) (pos : ℕ) (e : Trace) (R Rold : ℕ → ℕ → Vector)
+    (S : ℕ → Vector) (St : ℕ → Stages)
+    → Prefix gpt2_small W tokens pos e
+    → ((l u j : ℕ) → l <ℕ 12 → u <ℕ pos → j <ℕ 2304 → Rold l u j ≡ e.qkv l u j)
+    → ((l u j : ℕ) → l <ℕ 12 → u <ℕ pos → j <ℕ 2304 → R l u j ≡ Rold l u j)
+    → NearAdd 768 (W.wte (tokens pos)) (W.wpe pos) (S 0)
+    → ((l : ℕ) → l <ℕ 12 → BlockFacts gpt2_small (W.blocks l) (R l) pos (S l) (S (suc l)) (St l))
+    → (e' : Trace) × Prefix gpt2_small W tokens (pos +ℕ 1) e'
+        × ((l u j : ℕ) → l <ℕ 12 → u <ℕ pos +ℕ 1 → j <ℕ 2304 → R l u j ≡ e'.qkv l u j)
+        × ((j : ℕ) → j <ℕ 768 → e'.stream 12 pos j ≡ S 12 j)
+position_done W tokens pos e R Rold S St prefix are kept emb blocks =
+    let P : Position = record { streams = S; rows = λ l. R l pos; stages = St; last = e.last; logits = e.logits } in
+    let facts : PositionFacts gpt2_small W tokens pos e P =
+      (emb, λ l hl.
+         rows_congr_pt (W.blocks l) (R l) (λ u. cond (eqb u pos) (R l pos) (e.qkv l u)) pos (S l) (S (suc l)) (St l)
+           (λ u hu j hj. rows_ext e R Rold pos l u j (λ v hv k hk. are l v k hl hv hk) (λ v hv k hk. kept l v k hl hv hk) hu hj)
+           (blocks l hl)) in
+    (extend e pos P,
+      subst (λ m. Prefix gpt2_small W tokens m (extend e pos P)) (let h : suc pos ≡ pos +ℕ 1 = omega in h)
+        (extend_prefix gpt2_small W tokens pos e P prefix facts),
+      λ l u j hl hu hj. rows_ext e R Rold pos l u j (λ v hv k hk. are l v k hl hv hk) (λ v hv k hk. kept l v k hl hv hk) omega hj,
+      λ j hj. ap (λ b. cond b (S 12) (e.stream 12 pos) j) ((eqb-eq-true_iff pos pos).1 refl))
+
+-- ---- The next token
+
+-- e, with the stream after the last block at t replaced by v, and the final norm and logits given.
+abbrev pub finish : Trace → ℕ → (v last logits : Vector) → Trace
+finish e t v last logits = record {
+  stream = λ l u. cond (eqb l 12) (cond (eqb u t) v (e.stream l u)) (e.stream l u);
+  normed = e.normed; qkv = e.qkv; score = e.score; weight = e.weight; mixed = e.mixed;
+  attended = e.attended; middle = e.middle; normed_2 = e.normed_2; widened = e.widened;
+  activated = e.activated; narrowed = e.narrowed; last = last; logits = logits }
+
+pub facts_out : (B : Block) (R : ℕ → Vector) (t : ℕ) (x y y' : Vector) (s : Stages)
+    → ((j : ℕ) → j <ℕ 768 → y j ≡ y' j)
+    → BlockFacts gpt2_small B R t x y s → BlockFacts gpt2_small B R t x y' s
+facts_out B R t x y y' s same (n1, qkv, sc, sm, mx, pr, a1, n2, fc, ge, ou, a2) =
+    (n1, qkv, sc, sm, mx, pr, a1, n2, fc, ge, ou, add_out 768 s.middle s.narrowed y y' same a2)
+
+pub finish_below : (e : Trace) (t : ℕ) (v last logits : Vector) (l u : ℕ) → l <ℕ 12
+    → (finish e t v last logits).stream l u ≡ e.stream l u
+finish_below e t v last logits l u hl =
+    ap (λ b. cond b (cond (eqb u t) v (e.stream l u)) (e.stream l u)) ((eqb-eq-false_iff l 12).1 (λ p. absurd omega))
+
+pub finish_at : (e : Trace) (t : ℕ) (v last logits : Vector)
+    → (finish e t v last logits).stream 12 t ≡ v
+finish_at e t v last logits = ap (λ b. cond b v (e.stream 12 t)) ((eqb-eq-true_iff t t).1 refl)
+
+pub finish_pt : (e : Trace) (t : ℕ) (v last logits : Vector) (u : ℕ)
+    → ((j : ℕ) → j <ℕ 768 → e.stream 12 t j ≡ v j)
+    → (j : ℕ) → j <ℕ 768 → e.stream 12 u j ≡ (finish e t v last logits).stream 12 u j
+finish_pt e t v last logits u same j hj =
+    let cases : (u ≡ t) ⊎ (u ≢ t) = elim (ℕ_discrete u t) [ yes p ↦ inl p | no p ↦ inr p ] in
+    elim cases
+      [ inl at ↦
+          let yes : eqb u t ≡ true = (eqb-eq-true_iff u t).1 at in
+          subst (λ b. e.stream 12 u j ≡ cond b v (e.stream 12 u) j) (sym yes)
+            (subst (λ q. e.stream 12 q j ≡ v j) (sym at) (same j hj))
+      | inr other ↦
+          let no : eqb u t ≡ false = (eqb-eq-false_iff u t).1 other in
+          subst (λ b. e.stream 12 u j ≡ cond b v (e.stream 12 u) j) (sym no) refl ]
+
+pub finish_prefix : (W : Weights) (tokens : ℕ → ℕ) (n t : ℕ) (e : Trace) (v last logits : Vector)
+    → ((j : ℕ) → j <ℕ 768 → e.stream 12 t j ≡ v j)
+    → Prefix gpt2_small W tokens n e → Prefix gpt2_small W tokens n (finish e t v last logits)
+finish_prefix W tokens n t e v last logits same (embeds, blocks) =
+    let e' : Trace = finish e t v last logits in
+    (λ u hu. embeds u hu,
+     λ l u hl hu.
+       let before : BlockFacts gpt2_small (W.blocks l) (λ w. e.qkv l w) u (e.stream l u) (e.stream (suc l) u) (stages_of e l u) =
+         blocks l u hl hu in
+       let into : BlockFacts gpt2_small (W.blocks l) (λ w. e.qkv l w) u (e'.stream l u) (e.stream (suc l) u) (stages_of e l u) =
+         subst (λ q. BlockFacts gpt2_small (W.blocks l) (λ w. e.qkv l w) u q (e.stream (suc l) u) (stages_of e l u))
+           (sym (finish_below e t v last logits l u hl)) before in
+       let cases : (suc l <ℕ 12) ⊎ (suc l ≡ 12) = omega in
+       elim cases
+         [ inl less ↦
+             subst (λ q. BlockFacts gpt2_small (W.blocks l) (λ w. e.qkv l w) u (e'.stream l u) q (stages_of e l u))
+               (sym (finish_below e t v last logits (suc l) u less)) into
+         | inr top ↦
+             facts_out (W.blocks l) (λ w. e.qkv l w) u (e'.stream l u) (e.stream (suc l) u) (e'.stream (suc l) u) (stages_of e l u)
+               (λ j hj. subst (λ m. e.stream m u j ≡ e'.stream m u j) (sym top) (finish_pt e t v last logits u same j hj))
+               into ])
+
+-- A prefix through t, the final norm of v (the stream after the last block at t) and the logits
+-- make a Faithful evaluation.
+pub next_faithful : (W : Weights) (tokens : ℕ → ℕ) (t : ℕ) (e : Trace) (v last logits : Vector)
+    → Prefix gpt2_small W tokens (t +ℕ 1) e
+    → ((j : ℕ) → j <ℕ 768 → e.stream 12 t j ≡ v j)
+    → NearNorm 768 W.ln_f_g W.ln_f_b v last
+    → ((u : ℕ) → u <ℕ 50257
+        → Near (sum_tol 768 (sum (λ i. abs (last i * W.wte u i)) 768)) (logits u) (dot 768 last (W.wte u)))
+    → (e' : Trace) × Faithful gpt2_small W tokens t e' × (e'.logits ≡ logits)
+next_faithful W tokens t e v last logits prefix same norm out =
+    let e' : Trace = finish e t v last logits in
+    let p : Prefix gpt2_small W tokens (suc t) e =
+      subst (λ m. Prefix gpt2_small W tokens m e) (let h : t +ℕ 1 ≡ suc t = omega in h) prefix in
+    (e',
+      faithful_of gpt2_small W tokens t e' (finish_prefix W tokens (suc t) t e v last logits same p)
+        (subst (λ q. NearNorm 768 W.ln_f_g W.ln_f_b q last) (sym (finish_at e t v last logits)) norm)
+        out,
+      refl)
+
+-- ---- Generation
+
+pub prefix_tokens : (W : Weights) (tokens tokens' : ℕ → ℕ) (n : ℕ) (e : Trace)
+    → ((u : ℕ) → u <ℕ n → tokens u ≡ tokens' u)
+    → Prefix gpt2_small W tokens n e → Prefix gpt2_small W tokens' n e
+prefix_tokens W tokens tokens' n e same (embeds, blocks) =
+    (λ u hu. subst (λ k. NearAdd 768 (W.wte k) (W.wpe u) (e.stream 0 u)) (same u hu) (embeds u hu), blocks)
+
+pub faithful_tokens : (W : Weights) (tokens tokens' : ℕ → ℕ) (t : ℕ) (e : Trace)
+    → ((u : ℕ) → u ≤ℕ t → tokens u ≡ tokens' u)
+    → Faithful gpt2_small W tokens t e → Faithful gpt2_small W tokens' t e
+faithful_tokens W tokens tokens' t e same (embeds, blocks, final, logits) =
+    (λ u hu. subst (λ k. NearAdd 768 (W.wte k) (W.wpe u) (e.stream 0 u)) (same u hu) (embeds u hu),
+     blocks, final, logits)
+
+-- Generated tokens that agree below m give the same tokens up to position k + m.
+pub joined_agree : (p : ℕ → ℕ) (k : ℕ) (g g' : ℕ → ℕ) (m : ℕ)
+    → ((j : ℕ) → j <ℕ m → g j ≡ g' j)
+    → (u : ℕ) → u ≤ℕ k +ℕ m → joined p k g u ≡ joined p k g' u
+joined_agree p k g g' m same u hu =
+    let cases : (k <ℕ u) ⊎ (u ≤ℕ k) = omega in
+    elim cases
+      [ inl after ↦
+          let yes : ltb k u ≡ true = (ltb-eq-true_iff k u).1 after in
+          subst (λ b. cond b (g (u -ℕ (k +ℕ 1))) (p u) ≡ cond b (g' (u -ℕ (k +ℕ 1))) (p u)) (sym yes)
+            (same (u -ℕ (k +ℕ 1)) omega)
+      | inr before ↦
+          let no : ltb k u ≡ false = (ltb-eq-false_iff k u).1 before in
+          subst (λ b. cond b (g (u -ℕ (k +ℕ 1))) (p u) ≡ cond b (g' (u -ℕ (k +ℕ 1))) (p u)) (sym no) refl ]
+
+pub pushed_below : (out : List ℕ) (a j : ℕ) → j <ℕ length out → get_or out j 0 ≡ get_or (out ++ (a ∷ [])) j 0
+pushed_below out a j hj = sym (get_or-append out (a ∷ []) 0 j hj)
+
+pub pushed_at : (out : List ℕ) (a : ℕ) → get_or (out ++ (a ∷ [])) (length out) 0 ≡ a
+pushed_at out a =
+    get_or-append_right out (a ∷ []) 0 (length out) omega
+      ∙ ap (λ q. get_or (a ∷ []) q 0) (let h : length out -ℕ length out ≡ 0 = omega in h)
+
+-- One more token after a continuation, first best by a Faithful evaluation of everything before it.
+pub cont_step : (W : Weights) (p : ℕ → ℕ) (k : ℕ) (out : List ℕ) (a : ℕ)
+    → FaithfulContinuation gpt2_small W p k (λ j. get_or out j 0) (length out)
+    → (e : Trace) × Faithful gpt2_small W (joined p k (λ j. get_or (out ++ (a ∷ [])) j 0)) (k +ℕ length out) e
+        × IsFirstBest 50257 e.logits a
+    → FaithfulContinuation gpt2_small W p k (λ j. get_or (out ++ (a ∷ [])) j 0) (length (out ++ (a ∷ [])))
+cont_step W p k out a cont (e, faithful, best) =
+    let g : ℕ → ℕ = λ j. get_or out j 0 in
+    let g' : ℕ → ℕ = λ j. get_or (out ++ (a ∷ [])) j 0 in
+    let len : length (out ++ (a ∷ [])) ≡ length out +ℕ 1 = length-append out (a ∷ []) in
+    λ i hi.
+      let cases : (i <ℕ length out) ⊎ (i ≡ length out) = omega in
+      elim cases
+        [ inl less ↦
+            let r = cont i less in
+            (r.0,
+              faithful_tokens W (joined p k g) (joined p k g') (k +ℕ i) r.0
+                (joined_agree p k g g' i (λ j hj. pushed_below out a j omega)) r.1,
+              subst (λ q. IsFirstBest 50257 r.0.logits q) (pushed_below out a i less) r.2)
+        | inr last ↦
+            subst (λ q. (e : Trace) × Faithful gpt2_small W (joined p k g') (k +ℕ q) e × IsFirstBest 50257 e.logits (g' q))
+              (sym last) (e, faithful, subst (λ q. IsFirstBest 50257 e.logits q) (sym (pushed_at out a)) best) ]

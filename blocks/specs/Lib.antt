@@ -100,3 +100,41 @@ HeadFacts cache l pos h scores weights mixed =
 abbrev pub BlockDone : Block → List Float → ℕ → ℕ → (x y : List Float) → Type 1
 BlockDone b cache l pos x y =
     (s : Stages) × BlockFacts gpt2_small (block_meaning b) (row cache l) pos (vec x) (vec y) s
+
+-- ---- What the proofs track
+
+-- r is head h's score for position u: finite, near its exact value, and at most 2⁶⁴ in size.
+abbrev pub ScoreOk : List Float → ℕ → ℕ → ℕ → ℕ → Float → Type 0
+ScoreOk cache l pos h u r =
+    let rows : ℕ → Vector = row cache l in
+    let query : ℕ → ℝ = λ i. rows pos (h * 64 + i) in
+    let key : ℕ → ℝ = λ i. rows u (768 + (h * 64 + i)) in
+    IsFinite r
+      × Near (attention_scale 64 *ℝ sum_tol 64 (sum (λ i. abs (query i *ℝ key i)) 64))
+          (real r) (attention_scale 64 *ℝ dot 64 query key)
+      × (abs (real r) ≤ℝ whole (2 ^ 64))
+
+-- The first k scores of head h are done.
+abbrev pub ScoresUpto : List Float → ℕ → ℕ → ℕ → ℕ → List Float → Type 0
+ScoresUpto cache l pos h k s = (u : ℕ) → u < k → ScoreOk cache l pos h u (get_or s u zero)
+
+-- Entries h·64 to h·64 + k − 1 of mixed are head h's mix of values by the weights p.
+abbrev pub MixUpto : List Float → ℕ → ℕ → ℕ → List Float → ℕ → List Float → Type 0
+MixUpto cache l pos h p k mixed =
+    let value : ℕ → ℕ → ℝ = λ u i. row cache l u (2 * 768 + (h * 64 + i)) in
+    (i : ℕ) → i < k
+    → Near (sum_tol (pos + 1) (sum (λ u. abs (vec p u *ℝ value u i)) (pos + 1)))
+        (vec mixed (h * 64 + i)) (sum (λ u. vec p u *ℝ value u i) (pos + 1))
+
+-- The copy so far: only block l's row at pos changed, every entry is finite, and the first j
+-- entries of the row are qkv's.
+abbrev pub CopiedUpto : (old new qkv : List Float) → ℕ → ℕ → ℕ → Type 0
+CopiedUpto old new qkv l pos j =
+    OnlyRow old new l pos × AllFinite new
+      × ((i : ℕ) → i < j → get_or new ((l * 1024 + pos) * 2304 + i) zero ≡ get_or qkv i zero)
+
+-- The first k heads are done.
+abbrev pub HeadsUpto : List Float → ℕ → ℕ → ℕ → List (List Float) → List (List Float) → List Float → Type 0
+HeadsUpto cache l pos k scores weights mixed =
+    (length mixed ≡ 768) × (length scores ≡ k) × (length weights ≡ k) × MixedUpto mixed (k * 64)
+      × ((h : ℕ) → h < k → HeadFacts cache l pos h scores weights mixed)

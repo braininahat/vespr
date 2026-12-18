@@ -2,7 +2,7 @@
 from Prim.Native.Nat use ℕ, ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌<◌, ◌^◌
 from native.List use get_or, length
 from native.Rat use ◌//◌
-from reals.Field.CompleteField use abs, min, ◌≤±◌
+from reals.Field.CompleteField use abs, min, 𝟘, 𝟙, ◌≤±◌
 from reals.Field.Sum use sum
 from std.List use List
 from std.Path use ◌≡◌
@@ -21,6 +21,11 @@ SoftmaxFits ss =
 -- The weights are finite and each within its Stage tolerance of the exact softmax.
 abbrev pub NearSoftmaxAll : (ss ps : List Float) → Type 0
 NearSoftmaxAll ss ps = AllFinite ps × NearSoftmax (length ss) (vec ss) (vec ps)
+
+-- The weights are not negative and add up to at most a little over 1.
+abbrev pub SoftmaxBounded : List Float → Type 0
+SoftmaxBounded ps =
+    ((k : ℕ) → k < length ps → 𝟘 ≤ vec ps k) × (sum (vec ps) (length ps) ≤ 𝟙 + rat (1 // 1024))
 
 -- ---- What the proof tracks between the loops
 
@@ -49,18 +54,28 @@ stray = rat (1 // (2 ^ 140))
 
 -- e stands for the weight of score j.
 abbrev pub ExpNear : (ss : List Float) (top : Float) (j : ℕ) (e : Float) → Type 0
-ExpNear ss top j e = IsFinite e × (real e - weight ss top j ≤± spread ss * weight ss top j + stray)
+ExpNear ss top j e =
+    IsFinite e × (real e - weight ss top j ≤± spread ss * weight ss top j + stray) × (𝟘 ≤ real e)
 
 abbrev pub ExpsUpto : (ss : List Float) (top : Float) (k : ℕ) (es : List Float) → Type 0
 ExpsUpto ss top k es = (j : ℕ) → j < k → ExpNear ss top j (get_or es j zero)
 
--- total stands for the sum of the first k computed weights, within 9/8 k units of their size.
+-- The unit of rounding of f64: 2⁻⁵³.
+abbrev pub unit64 : ℝ
+unit64 = rat (1 // (2 ^ 53))
+
+-- total, an f64, stands for the sum of the first k computed weights, within 3 k units of f64
+-- of their size.
 abbrev pub TotalNear : (k : ℕ) (es : List Float) (total : Float) → Type 0
 TotalNear k es total =
     IsFinite total
       × (real total - sum (vec es) k
-          ≤± rat (9 // 8) * unit * whole k * sum (λ j. abs (vec es j)) k + whole k * unit * tiny)
+          ≤± whole 3 * unit64 * whole k * sum (λ j. abs (vec es j)) k + whole k * unit64 * tiny)
       × (sum (λ j. abs (vec es j)) k ≤ whole 2 * whole k)
+
+-- r is weight j divided by t: not negative, and t r is at most a unit over weight j.
+abbrev pub BoundOne : (es : List Float) (t : Float) (j : ℕ) (r : Float) → Type 0
+BoundOne es t j r = (𝟘 ≤ real r) × (real t * real r ≤ (𝟙 + unit) * vec es j + tiny)
 
 -- r is finite and stands for weight j of the softmax of ss.
 abbrev pub NearOne : (ss : List Float) (j : ℕ) (r : Float) → Type 0
