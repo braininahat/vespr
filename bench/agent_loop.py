@@ -89,7 +89,11 @@ def iteration(k, branch, model, timeout):
     wt = ROOT.parent / f"vespr-loop-{k}-{base[:7]}"
     name = f"loop/{k}-{base[:7]}"
     git("worktree", "add", "-q", "-b", name, str(wt), base)
-    env = dict(os.environ, PATH=f"{Path.home()}/.local/bin:{ROOT.parent}/rattle/rattle/build/cargo/release:{os.environ['PATH']}")
+    # The model files are git-ignored: share them, so the agent can run the tests and the benchmark.
+    (wt / "weights" / "gpt2").symlink_to(ROOT / "weights" / "gpt2")
+    env = dict(os.environ, PATH=f"{Path.home()}/.local/bin:{ROOT.parent}/rattle/rattle/build/cargo/release:{os.environ['PATH']}",
+               GIT_AUTHOR_NAME="Claude (agent loop)", GIT_AUTHOR_EMAIL="agent-loop@vespr.invalid",
+               GIT_COMMITTER_NAME="Claude (agent loop)", GIT_COMMITTER_EMAIL="agent-loop@vespr.invalid")
     log = OUT / f"loop-{k}.json"
     try:
         start = time.time()
