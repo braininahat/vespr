@@ -9,18 +9,19 @@ pub mod Done
 pub mod Calls
 
 from Rattle.blocks.crate.needs use
+    block-head-requires-clause-cache-goal, block-loop-h-preserved-goal, block-loop-j-preserved-goal,
     block-layer_norm-requires-clause-fits-goal, block-dense-requires-clause-fits-goal,
-    block-loop-j-preserved-goal, block-head-requires-clause-cache-goal, block-loop-h-preserved-goal,
-    block-returns-clause-cache-goal,
     head-dot-requires-clause-fits-goal, head-loop-u-preserved-goal, head-dot-mixed-requires-clause-fits-goal,
     head-loop-i-preserved-goal, head-returns-clause-kept-goal, head-returns-clause-facts-goal
 from Rattle.blocks.crate.proofs.Heads use
     head_facts, mix_fits, mix_next, mix_ok, pushed_at, pushed_kept, score_fits, score_ok, scores_next
 from Rattle.blocks.crate.proofs.Sizes use Fits, normed_bound, qkv_sizes, stream_small
 from Rattle.blocks.crate.proofs.Calls use dense_call_in, dense_call_out, norm_call_in, norm_call_out
-from Rattle.blocks.crate.proofs.Rows use copied_fit, copy_step, heads_next
-from Rattle.blocks.specs use stream_bound, qkv_bound, Kept, MixUpto, ScoresUpto
-from Rattle.kernels.specs use vec
+from Rattle.blocks.crate.proofs.Rows use copied_fit, copy_step, elem_is, heads_next
+from Rattle.blocks.specs use stream_bound, qkv_bound, CopiedUpto, HeadsUpto, OnlyRow, RowsFit, Kept, MixUpto, ScoresUpto
+from Rattle.kernels.specs use IsFinite, vec, zero
+from std.Option use some
+from native.List use get_elem?
 from vespr.Faithful use NearSoftmax
 from std.List use []
 from Rattle.blocks.crate.proofs.Scale use eighth
@@ -122,3 +123,76 @@ block-dense-requires-clause-fits known =
       known.as_slice-4.ensures.value known.as_slice-5.ensures.value known.as_slice-6.ensures.value
       (ap length known.as_mut_slice-2.ensures.before ∙ known.vec!from_zero-qkv.ensures.len)
       fn sh.2 sh.3 omega (λ i j hi hj. omega) qkv_sizes.0
+
+pub block-loop-j-preserved {𝓁} : block-loop-j-preserved-goal {𝓁}
+block-loop-j-preserved known =
+    let r = known.requires in
+    let inv = known.loop-j.invariant in
+    let test = known.loop-j-test.is in
+    let jj = known.j.is in
+    let row = known.row.is in
+    let lo = r.cache.0.0 in
+    let lc = inv.1.0.0 in
+    let hl = r.unnamed-1.0 in
+    let hp = r.unnamed-1.1 in
+    let j = known.loop-j.j in
+    let v = known.element-value.value in
+    let qkv = known.borrow-as_mut_slice-2.new in
+    let eq : known.deref-cache.result.now ≡ qkv = known.deref-cache.ensures.value in
+    let eqk : qkv ≡ known.borrow-2.new = known.as_mut_slice-2.ensures.after ∙ known.end-value-2 in
+    let mm : length known.as_mut_slice-2.result.old ≡ 2304 =
+      ap length known.as_mut_slice-2.ensures.before ∙ known.vec!from_zero-qkv.ensures.len in
+    let lq : length known.borrow-2.new ≡ 2304 = known.dense.ensures.value ∙ mm in
+    let lq' : length qkv ≡ 2304 = ap length eqk ∙ lq in
+    let ev : get_or qkv j zero ≡ v =
+      elem_is qkv j v omega (subst (λ z. get_elem? z j ≡ some v) eq known.element-value.is) in
+    let fin0 : IsFinite (get_or known.borrow-2.new j zero) = (known.dense.ensures.near j omega).0 in
+    let fv : IsFinite v = subst IsFinite ev (subst (λ z. IsFinite (get_or z j zero)) (sym eqk) fin0) in
+    let k = known.row.result + j in
+    let step = copy_step known.args.cache.old known.loop-j.cache qkv known.args.l known.args.pos j k v
+      test inv.1 omega omega fv ev in
+    (omega, subst (λ i. CopiedUpto known.args.cache.old (set known.loop-j.cache k v) qkv known.args.l known.args.pos i) (sym jj) step)
+
+pub block-head-requires-clause-cache {𝓁} : block-head-requires-clause-cache-goal {𝓁}
+block-head-requires-clause-cache known =
+    let r = known.requires in
+    let sh = r.shaped in
+    let b = known.args.b.now in
+    let len1 : length known.borrow.new ≡ 768 =
+      known.layer_norm.ensures.value ∙ ap length known.as_mut_slice.ensures.before ∙ known.vec!from_zero-normed.ensures.len in
+    let (fn, n1) = norm_call_out _ _ _ _ known.args.x.old b.ln_1_g b.ln_1_b known.borrow-as_mut_slice.new
+      known.as_slice.ensures.value known.as_slice-2.ensures.value known.as_slice-3.ensures.value
+      (known.as_mut_slice.ensures.after ∙ known.end-value) len1
+      known.layer_norm.ensures.near known.layer_norm.ensures.bounded sh.0 sh.1 in
+    let qkv = known.borrow-as_mut_slice-2.new in
+    let eqk : qkv ≡ known.borrow-2.new = known.as_mut_slice-2.ensures.after ∙ known.end-value-2 in
+    let mm : length known.as_mut_slice-2.result.old ≡ 2304 =
+      ap length known.as_mut_slice-2.ensures.before ∙ known.vec!from_zero-qkv.ensures.len in
+    let lq : length known.borrow-2.new ≡ 2304 = known.dense.ensures.value ∙ mm in
+    let (fq, d1) = dense_call_out _ _ _ _ known.borrow-as_mut_slice.new b.attn_w b.attn_b qkv 768 2304 _ normed_bound qkv_bound
+      known.as_slice-4.ensures.value known.as_slice-5.ensures.value known.as_slice-6.ensures.value eqk mm lq
+      known.dense.ensures.near fn sh.2 sh.3 (λ i j hi hj. omega) qkv_sizes.1 in
+    let inv = known.loop-j.invariant in
+    let test = known.loop-j-test.is in
+    let all : known.loop-j.j ≡ 2304 = omega in
+    copied_fit known.args.cache.old known.loop-j.cache qkv known.args.l known.args.pos r.unnamed-1.0 r.unnamed-1.1
+      (subst (λ i. CopiedUpto known.args.cache.old known.loop-j.cache qkv known.args.l known.args.pos i) all inv.1)
+      r.cache fq
+
+pub block-loop-h-preserved {𝓁} : block-loop-h-preserved-goal {𝓁}
+block-loop-h-preserved known =
+    let inv = known.loop-h.invariant in
+    let test = known.loop-h-test.is in
+    let hh = known.h.is in
+    let he = known.head.ensures in
+    let c = known.loop-j.cache in
+    let l = known.args.l in
+    let pos = known.args.pos in
+    let h = known.loop-h.h in
+    let eo : known.as_mut_slice-3.result.old ≡ known.loop-h.mixed = known.as_mut_slice-3.ensures.before in
+    let en : known.borrow-as_mut_slice-3.new ≡ known.borrow-3.new = known.as_mut_slice-3.ensures.after ∙ known.end-value-3 in
+    let up : HeadsUpto c l pos h known.loop-h.scores known.loop-h.weights known.as_mut_slice-3.result.old =
+      subst (λ z. HeadsUpto c l pos h known.loop-h.scores known.loop-h.weights z) (sym eo) inv.1 in
+    let nx = heads_next c l pos h known.loop-h.scores known.loop-h.weights known.borrow-head.new known.borrow-head-2.new
+      known.as_mut_slice-3.result.old known.borrow-3.new test up he.value he.kept he.others he.done he.facts in
+    (omega, subst₂ (λ k z. HeadsUpto c l pos k known.borrow-head.new known.borrow-head-2.new z) (sym hh) (sym en) nx)

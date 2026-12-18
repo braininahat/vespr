@@ -2,7 +2,8 @@
 from Prim.Native.Nat use ℕ, suc, ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌-◌ as ◌-ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
 from Rattle.lemmas.specs.Prelude use
     Float, abs, inl, inr, ap, refl, subst, subst₂, sym, ℝ, ℝ_field, ◌∙◌, ◌≡◌, ◌≤◌, ◌⊎◌, List, ◌*◌
-from native.List use get_or, length, set, get_or-set_same, get_or-set-ne, length-set
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, length, set, get_or-set_same, get_or-set-ne, length-set
+from std.Option use some, some-injective
 from std.List use []
 from Rattle.kernels.specs use AllFinite, IsFinite, real, vec, zero
 from Rattle.blocks.specs use
@@ -102,3 +103,7 @@ heads_next c l pos h scores weights scores' weights' mixed mixed' h12 (lm, ls, l
           | inl lt ↦ facts_kept c l pos g h scores weights scores' weights' mixed mixed' lt omega ls lw lm kept.0 kept.1 same (facts g lt)
           | inr e ↦ subst (λ k. HeadFacts c l pos k scores' weights' mixed') (sym e) here
         ])
+
+-- An element that the code read.
+pub elem_is : (xs : List Float) (j : ℕ) (v : Float) → j <ℕ length xs → get_elem? xs j ≡ some v → get_or xs j zero ≡ v
+elem_is xs j v lt e = some-injective _ _ (sym (get_elem?-eq-get_or xs zero lt) ∙ e)
