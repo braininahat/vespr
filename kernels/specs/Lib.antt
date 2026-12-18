@@ -100,6 +100,21 @@ abbrev pub NearDot : (a : List Float) (ao sa : ℕ) (b : List Float) (bo sb n : 
 NearDot a ao sa b bo sb n r =
     IsFinite r × Near (tol1 n (dot_size a ao sa b bo sb n)) (real r) (dot_upto a ao sa b bo sb n)
 
+-- ---- x against every row of a matrix with rows of n floats
+
+-- Every row u < m of ws makes a dot product with xs that stays in range.
+abbrev pub RowsFit : (xs ws : List Float) (n m : ℕ) → Type 0
+RowsFit xs ws n m = (u : ℕ) → u < m → DotFits xs 0 1 ws (u * n) 1 n
+
+-- The first k entries of ys are the dot products of xs with rows 0 to k − 1.
+abbrev pub NearRows : (xs ws : List Float) (n k : ℕ) (ys : List Float) → Type 0
+NearRows xs ws n k ys = (u : ℕ) → u < k → NearDot xs 0 1 ws (u * n) 1 n (get_or ys u zero)
+
+-- An accumulator a holding the first i terms of xs against the row of ws from o on.
+abbrev pub RowAcc : (xs ws : List Float) (o i : ℕ) (a : Float) → Type 0
+RowAcc xs ws o i a =
+    IsFinite a × (real a -ℝ dot_upto xs 0 1 ws o 1 i ≤± tol1 i (dot_size xs 0 1 ws o 1 i))
+
 -- ---- Sums of two vectors, and the first best entry
 
 -- The entries of a list from offset o on: xs[o + j].

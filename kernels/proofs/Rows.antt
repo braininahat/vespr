@@ -1,0 +1,97 @@
+-- x against every row of a matrix, eight rows at a time: each accumulator is a dot product of its
+-- own, proved by the dot kernel's lemmas, and the stores fill the rows in order.
+
+from Prim.Native.Nat use ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
+from Rattle.kernels.specs use DotFits, NearDot, NearRows, RowAcc, RowsFit, IsFinite, zero as float_zero
+from Rattle.lemmas.specs.Prelude use Float, binary32, inl, inr, subst, sym, ℕ, ◌∙◌, ◌≡◌, ◌⊎◌, false, refl
+from RattleIeee.Arithmetic use mul_add
+from native.List use get_elem?, get_or, get_or-set-ne, get_or-set_same, length, length-set, set
+from RattleIeee.Float use is_nan
+from std.List use List
+from std.Option use some
+from Rattle.kernels.crate.proofs.Dot use dot_end, dot_start, dot_step
+
+-- Before the loop: no terms.
+pub acc_start : (xs ws : List Float) (o : ℕ) → RowAcc xs ws o 0 float_zero
+acc_start xs ws o = let s = dot_start xs 0 1 ws o 1 0 in (s.1, s.2)
+
+-- Row u, which starts at o, fits.
+pub row_fits : (xs ws : List Float) (m n u o : ℕ) → RowsFit xs ws (length xs) m → n ≡ length xs
+    → u <ℕ m → o ≡ u *ℕ n → DotFits xs 0 1 ws o 1 n
+row_fits xs ws m n u o fits nl lt oe =
+    subst (λ q. DotFits xs 0 1 ws q 1 n) (sym oe)
+      (subst (λ L. DotFits xs 0 1 ws (u *ℕ L) 1 L) (sym nl) (fits u lt))
+
+-- One trip of the inner loop for the accumulator of row u, which starts at o.
+pub acc_next : (xs ws : List Float) (m n u o i i' : ℕ) (vx vw a r : Float)
+    → i' ≡ i +ℕ 1
+    → RowsFit xs ws (length xs) m
+    → n ≡ length xs
+    → u <ℕ m
+    → o ≡ u *ℕ n
+    → i <ℕ n
+    → get_elem? xs i ≡ some vx
+    → get_elem? ws (o +ℕ i) ≡ some vw
+    → RowAcc xs ws o i a
+    → (is_nan (mul_add binary32 vx vw a) ≡ false → r ≡ mul_add binary32 vx vw a)
+    → RowAcc xs ws o i' r
+acc_next xs ws m n u o i i' vx vw a r ii fits nl lu oe lt gx gw (fa, close) result =
+    let ex : 0 +ℕ i *ℕ 1 ≡ i = omega in
+    let ew : o +ℕ i *ℕ 1 ≡ o +ℕ i = omega in
+    let gx' = subst (λ q. get_elem? xs q ≡ some vx) (sym ex) gx in
+    let gw' = subst (λ q. get_elem? ws q ≡ some vw) (sym ew) gw in
+    let s = dot_step xs 0 1 ws o 1 n i i' a vx vw r ii (row_fits xs ws m n u o fits nl lu oe) lt gx' gw'
+      fa close result in
+    (s.1, s.2)
+
+-- After the inner loop: the accumulator of row u is its dot product.
+pub acc_done : (xs ws : List Float) (o n i u : ℕ) (a : Float) → o ≡ u *ℕ n → i ≤ℕ n → n ≤ℕ i
+    → RowAcc xs ws o i a → NearDot xs 0 1 ws (u *ℕ n) 1 n a
+acc_done xs ws o n i u a oe le ge (fa, close) =
+    subst (λ q. NearDot xs 0 1 ws q 1 n a) oe (dot_end xs 0 1 ws o 1 n i a le ge fa close)
+
+-- Entry k becomes row k's dot product.
+pub rows_put : (xs ws ys : List Float) (n L k k' : ℕ) (r : Float)
+    → k' ≡ k +ℕ 1 → k <ℕ L → length ys ≡ L
+    → NearRows xs ws n k ys → NearDot xs 0 1 ws (k *ℕ n) 1 n r
+    → NearRows xs ws n k' (set ys k r) × (length (set ys k r) ≡ L)
+rows_put xs ws ys n L k k' r kk lt len done near =
+    let lk : k <ℕ length ys = omega in
+    (λ u hu.
+        let cases : (u ≡ k) ⊎ (u <ℕ k) = omega in
+        elim cases
+          [ inl same ↦
+              let at_k : get_or (set ys k r) k float_zero ≡ r = get_or-set_same ys k r float_zero lk in
+              subst (λ c. NearDot xs 0 1 ws (c *ℕ n) 1 n (get_or (set ys k r) c float_zero)) (sym same)
+                (subst (λ f. NearDot xs 0 1 ws (k *ℕ n) 1 n f) (sym at_k) near)
+          | inr less ↦
+              subst (λ f. NearDot xs 0 1 ws (u *ℕ n) 1 n f)
+                (sym (get_or-set-ne ys k u r float_zero (λ p. absurd omega)))
+                (done u less) ],
+      length-set ys k r ∙ len)
+
+-- A block of eight: entries v to v + 7 become rows v to v + 7's dot products.
+pub rows_put8 : (xs ws ys : List Float) (n L v v' : ℕ) (a0 a1 a2 a3 a4 a5 a6 a7 : Float)
+    → v' ≡ v +ℕ 8 → v +ℕ 8 ≤ℕ L → length ys ≡ L
+    → NearRows xs ws n v ys
+    → NearDot xs 0 1 ws (v *ℕ n) 1 n a0
+    → NearDot xs 0 1 ws ((v +ℕ 1) *ℕ n) 1 n a1
+    → NearDot xs 0 1 ws ((v +ℕ 2) *ℕ n) 1 n a2
+    → NearDot xs 0 1 ws ((v +ℕ 3) *ℕ n) 1 n a3
+    → NearDot xs 0 1 ws ((v +ℕ 4) *ℕ n) 1 n a4
+    → NearDot xs 0 1 ws ((v +ℕ 5) *ℕ n) 1 n a5
+    → NearDot xs 0 1 ws ((v +ℕ 6) *ℕ n) 1 n a6
+    → NearDot xs 0 1 ws ((v +ℕ 7) *ℕ n) 1 n a7
+    → NearRows xs ws n v'
+        (set (set (set (set (set (set (set (set ys v a0) (v +ℕ 1) a1) (v +ℕ 2) a2) (v +ℕ 3) a3)
+          (v +ℕ 4) a4) (v +ℕ 5) a5) (v +ℕ 6) a6) (v +ℕ 7) a7)
+rows_put8 xs ws ys n L v v' a0 a1 a2 a3 a4 a5 a6 a7 vv big len done d0 d1 d2 d3 d4 d5 d6 d7 =
+    let p0 = rows_put xs ws _ n L v (v +ℕ 1) a0 refl omega len done d0 in
+    let p1 = rows_put xs ws _ n L (v +ℕ 1) (v +ℕ 2) a1 omega omega p0.1 p0.0 d1 in
+    let p2 = rows_put xs ws _ n L (v +ℕ 2) (v +ℕ 3) a2 omega omega p1.1 p1.0 d2 in
+    let p3 = rows_put xs ws _ n L (v +ℕ 3) (v +ℕ 4) a3 omega omega p2.1 p2.0 d3 in
+    let p4 = rows_put xs ws _ n L (v +ℕ 4) (v +ℕ 5) a4 omega omega p3.1 p3.0 d4 in
+    let p5 = rows_put xs ws _ n L (v +ℕ 5) (v +ℕ 6) a5 omega omega p4.1 p4.0 d5 in
+    let p6 = rows_put xs ws _ n L (v +ℕ 6) (v +ℕ 7) a6 omega omega p5.1 p5.0 d6 in
+    let p7 = rows_put xs ws _ n L (v +ℕ 7) v' a7 omega omega p6.1 p6.0 d7 in
+    p7.0

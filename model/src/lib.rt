@@ -7,7 +7,7 @@
 #![targets("x86_64-linux")]
 
 use blocks::block;
-use kernels::{add, dot, first_best};
+use kernels::{add, dots, first_best};
 use layout::Weights;
 use norm::layer_norm;
 
@@ -53,11 +53,7 @@ where
     let mut last = vec![0.0f32; 768];
     layer_norm(x, w.ln_f_g.as_slice(), w.ln_f_b.as_slice(), last.as_mut_slice());
     let mut logits = vec![0.0f32; 50257];
-    let mut v = 0;
-    while v < 50257 {
-        logits[v] = dot(last.as_slice(), 0, 1, w.wte.as_slice(), v * 768, 1, 768);
-        v += 1;
-    }
+    dots(last.as_slice(), w.wte.as_slice(), logits.as_mut_slice());
     first_best(logits.as_slice())
 }
 

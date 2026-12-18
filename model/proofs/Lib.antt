@@ -11,15 +11,15 @@ from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 from Rattle.model.crate.needs use
     token_at-returns-goal, position-add-requires-clause-fits-goal, position-loop-l-init-goal,
     position-block-requires-clause-shaped-goal, position-loop-l-preserved-goal, position-returns-clause-facts-goal,
-    next_token-layer_norm-requires-clause-fits-goal, next_token-dot-deref_mut-requires-clause-fits-goal,
-    next_token-loop-v-preserved-goal, next_token-returns-clause-facts-goal,
+    next_token-layer_norm-requires-clause-fits-goal, next_token-dots-requires-clause-fits-goal,
+    next_token-returns-clause-facts-goal,
     generate-loop-i-init-goal, generate-loop-pos-init-goal, generate-loop-pos-preserved-goal,
     generate-loop-i-preserved-goal
 from Rattle.model.crate.proofs.Glue use computed_push, gen_next, gen_start, gen_step
 from Rattle.model.specs use Computed, Continues, InVocab, joined_at
 from std.List use [], ◌++◌, ◌∷◌
-from Rattle.model.crate.proofs.Glue use dot_fits, logits_step, next_done, norm_fits
-from Rattle.kernels.specs use DotFits, FirstBest, NearDot
+from Rattle.model.crate.proofs.Glue use dot_fits, next_done, norm_fits
+from Rattle.kernels.specs use FirstBest, NearRows, RowsFit
 from Rattle.norm.specs use NearNormAll, NormBounded, NormFits
 from Rattle.model.specs use NextDone
 from Rattle.model.crate.proofs.Glue use add_fits, elem_is, joined_out, joined_prompt, pos_done, pos_init, pos_preserve
@@ -142,8 +142,9 @@ next_token-layer_norm-requires-clause-fits known =
       (subst (λ q. NormFits known.args.x.now q w.ln_f_b) (sym known.as_slice.ensures.value)
         (norm_fits w known.args.x.now known.requires.shaped known.requires.input))
 
-pub next_token-dot-deref_mut-requires-clause-fits {𝓁} : next_token-dot-deref_mut-requires-clause-fits-goal {𝓁}
-next_token-dot-deref_mut-requires-clause-fits known =
+-- Every row of wte makes a dot product with last that fits, as for one logit.
+pub next_token-dots-requires-clause-fits {𝓁} : next_token-dots-requires-clause-fits-goal {𝓁}
+next_token-dots-requires-clause-fits known =
     let w = known.args.w.now in
     let last = known.borrow-as_mut_slice.new in
     let same : known.borrow.new ≡ last = sym (known.as_mut_slice.ensures.after ∙ known.end-value) in
@@ -156,42 +157,51 @@ next_token-dot-deref_mut-requires-clause-fits known =
       known.layer_norm.ensures.bounded in
     let bounded = subst (λ q. NormBounded w.ln_f_g q last) known.as_slice-2.ensures.value
       (subst (λ q. NormBounded q known.as_slice-2.result.now last) known.as_slice.ensures.value bounded0) in
-    let base = dot_fits w last known.loop-v.v known.requires.shaped known.loop-v-test.is len finite bounded in
-    subst (λ q. DotFits known.as_slice-3.result.now 0 1 q (known.loop-v.v * 768) 1 768) (sym known.as_slice-4.ensures.value)
-      (subst (λ q. DotFits q 0 1 w.wte (known.loop-v.v * 768) 1 768) (sym known.as_slice-3.ensures.value) base)
-
-pub next_token-loop-v-preserved {𝓁} : next_token-loop-v-preserved-goal {𝓁}
-next_token-loop-v-preserved known =
-    let w = known.args.w.now in
-    let last = known.borrow-as_mut_slice.new in
-    let near0 = known.dot-deref_mut.ensures.value in
-    let near = subst (λ q. NearDot q 0 1 w.wte (known.loop-v.v * 768) 1 768 known.dot-deref_mut.result) known.as_slice-3.ensures.value
-      (subst (λ q. NearDot known.as_slice-3.result.now 0 1 q (known.loop-v.v * 768) 1 768 known.dot-deref_mut.result)
-        known.as_slice-4.ensures.value near0) in
-    let old : known.deref_mut.result.old ≡ known.loop-v.logits = known.deref_mut.ensures.before in
-    let new : known.deref_mut.result.new ≡ known.borrow-deref_mut.new = known.deref_mut.ensures.after in
-    let is : known.borrow-deref_mut.new ≡ set known.loop-v.logits known.loop-v.v known.dot-deref_mut.result =
-      sym new ∙ known.end-value-2 ∙ ap (λ q. set q known.loop-v.v known.dot-deref_mut.result) old in
-    logits_step last w.wte known.loop-v.logits known.borrow-deref_mut.new known.loop-v.v known.v.result
-      known.dot-deref_mut.result known.v.is known.loop-v.invariant known.loop-v-test.is is near
+    let base : RowsFit last w.wte 768 50257 = λ u hu. dot_fits w last u known.requires.shaped hu len finite bounded in
+    let a3 = known.as_slice-3.ensures.value in
+    let a4 = known.as_slice-4.ensures.value in
+    let xs = known.as_slice-3.result.now in
+    let ws = known.as_slice-4.result.now in
+    let lenx : length xs ≡ 768 = ap length a3 ∙ len in
+    let L : length known.as_mut_slice-2.result.old ≡ 50257 =
+      ap length known.as_mut_slice-2.ensures.before ∙ known.vec!from_zero-logits.ensures.len in
+    subst (λ q. RowsFit xs ws (length xs) q) (sym L)
+      (subst (λ q. RowsFit xs ws q 50257) (sym lenx)
+        (subst (λ q. RowsFit xs q 768 50257) (sym a4)
+          (subst (λ q. RowsFit q w.wte 768 50257) (sym a3) base)))
 
 pub next_token-returns-clause-facts {𝓁} : next_token-returns-clause-facts-goal {𝓁}
 next_token-returns-clause-facts known =
     let w = known.args.w.now in
     let last = known.borrow-as_mut_slice.new in
+    let logits = known.borrow-as_mut_slice-2.new in
     let same : known.borrow.new ≡ last = sym (known.as_mut_slice.ensures.after ∙ known.end-value) in
+    let same2 : known.borrow-2.new ≡ logits = sym (known.as_mut_slice-2.ensures.after ∙ known.end-value-2) in
+    let len : length last ≡ 768 =
+      ap length (sym same) ∙ known.borrow.length ∙ ap length known.as_mut_slice.ensures.before
+        ∙ known.vec!from_zero-last.ensures.len in
     let near0 = subst (λ q. NearNormAll known.args.x.now known.as_slice.result.now known.as_slice-2.result.now q) same
       known.layer_norm.ensures.near in
     let near = subst (λ q. NearNormAll known.args.x.now w.ln_f_g q last) known.as_slice-2.ensures.value
       (subst (λ q. NearNormAll known.args.x.now q known.as_slice-2.result.now last) known.as_slice.ensures.value near0) in
-    let inv = known.loop-v.invariant in
-    let test = known.loop-v-test.is in
-    let all : known.loop-v.v ≡ 50257 = let le = inv.0 in omega in
-    let dots = subst (λ m. (u : ℕ) → u < m → NearDot last 0 1 w.wte (u * 768) 1 768 (get_or known.loop-v.logits u zero))
-      all inv.2 in
+    let a3 = known.as_slice-3.ensures.value in
+    let a4 = known.as_slice-4.ensures.value in
+    let xs = known.as_slice-3.result.now in
+    let ws = known.as_slice-4.result.now in
+    let lenx : length xs ≡ 768 = ap length a3 ∙ len in
+    let L : length known.as_mut_slice-2.result.old ≡ 50257 =
+      ap length known.as_mut_slice-2.ensures.before ∙ known.vec!from_zero-logits.ensures.len in
+    let llen : length logits ≡ 50257 = ap length (sym same2) ∙ known.dots.ensures.value ∙ L in
+    let rows0 = known.dots.ensures.near in
+    let rows1 = subst (λ q. NearRows xs ws q (length known.as_mut_slice-2.result.old) known.borrow-2.new) lenx rows0 in
+    let rows2 = subst (λ q. NearRows xs ws 768 q known.borrow-2.new) L rows1 in
+    let rows3 = subst (λ q. NearRows q ws 768 50257 known.borrow-2.new) a3 rows2 in
+    let rows4 = subst (λ q. NearRows last q 768 50257 known.borrow-2.new) a4 rows3 in
+    let rows : NearRows last w.wte 768 50257 logits = subst (λ q. NearRows last w.wte 768 50257 q) same2 rows4 in
     let first = subst (λ q. FirstBest q known.first_best.result) known.as_slice-5.ensures.value known.first_best.ensures.value in
-    next_done w known.args.x.now last known.loop-v.logits known.first_best.result known.requires.shaped
-      known.requires.input.0 near inv.1 dots first
+    next_done w known.args.x.now last logits known.first_best.result known.requires.shaped
+      known.requires.input.0 near llen rows first
+
 
 -- ---- generate
 

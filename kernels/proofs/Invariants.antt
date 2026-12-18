@@ -3,8 +3,8 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌, ◌<◌, ◌+◌
 from native.List use length
-from Rattle.kernels.crate.given use dense-given, dense_one-given, dot-given, add-given, first_best-given
-from Rattle.kernels.specs use Partial, tol1, BestUpto, IsFinite, NearAddUpto, NearDenseUpto, dot_size, dot_upto, real, size_upto, tol, value_upto
+from Rattle.kernels.crate.given use dense-given, dense_one-given, dot-given, dots-given, add-given, first_best-given
+from Rattle.kernels.specs use NearRows, RowAcc, Partial, tol1, BestUpto, IsFinite, NearAddUpto, NearDenseUpto, dot_size, dot_upto, real, size_upto, tol, value_upto
 from std.Path use ◌≡◌
 from Rattle.lemmas.specs.Prelude use ℝ_field, ◌-◌ as ◌-ℝ◌, ◌≤±◌
 
@@ -45,6 +45,31 @@ dot = record {
       × (real now.acc -ℝ dot_upto now.a.now now.ao now.sa now.b.now now.bo now.sb now.i
           ≤± tol1 now.i (dot_size now.a.now now.ao now.sa now.b.now now.bo now.sb now.i));
   loop-i-measure = λ now. now.n - now.i;
+}
+
+-- Rows below v are done. Within a block of eight, after i trips accumulator k holds the first i
+-- terms of row v + k, which starts at rk.
+abbrev pub dots {𝓁} : dots-given {𝓁, _}
+dots = record {
+  loop-v = λ now.
+    (now.v ≤ now.m) × (now.m ≡ length now.args.y.old) × (now.n ≡ length now.x.now)
+      × NearRows now.x.now now.w.now now.n now.v now.y.old;
+  loop-v-measure = λ now. now.m - now.v;
+  loop-i = λ now.
+    (now.i ≤ now.n)
+      × RowAcc now.x.now now.w.now now.r0 now.i now.a0
+      × RowAcc now.x.now now.w.now now.r1 now.i now.a1
+      × RowAcc now.x.now now.w.now now.r2 now.i now.a2
+      × RowAcc now.x.now now.w.now now.r3 now.i now.a3
+      × RowAcc now.x.now now.w.now now.r4 now.i now.a4
+      × RowAcc now.x.now now.w.now now.r5 now.i now.a5
+      × RowAcc now.x.now now.w.now now.r6 now.i now.a6
+      × RowAcc now.x.now now.w.now now.r7 now.i now.a7;
+  loop-i-measure = λ now. now.n - now.i;
+  loop-v-2 = λ now.
+    (now.v ≤ now.m) × (now.m ≡ length now.args.y.old) × (now.n ≡ length now.x.now)
+      × NearRows now.x.now now.w.now now.n now.v now.y.old;
+  loop-v-2-measure = λ now. now.m - now.v;
 }
 
 -- After j trips, the first j sums are done.

@@ -75,6 +75,70 @@ where
     acc
 }
 
+/// y[u] = Σᵢ x[i] · w[u·n + i] over i < n = x.len(), for every u < y.len(): x against each row of w.
+///
+/// Eight rows at a time, each with its own accumulator: every output gets the same fused
+/// multiply-adds in the same order as `dot`, so the same floats, but the eight sums are
+/// independent, so the processor overlaps them instead of waiting on each one in turn.
+#[total]
+pub fn dots<level l>(x: &[f32], w: &[f32], y: &mut [f32])
+where
+    l >= 1,
+    logic l
+    requires { 0 < length x.now }
+    requires fits { specs.RowsFit x.now w.now (length x.now) (length y.old) }
+    ensures { length y.new ≡ length y.old }
+    ensures near { specs.NearRows x.now w.now (length x.now) (length y.old) y.new }
+{
+    let n = x.len();
+    let m = y.len();
+    let mut v = 0;
+    while v + 8 <= m {
+        let r0 = v * n;
+        let r1 = (v + 1) * n;
+        let r2 = (v + 2) * n;
+        let r3 = (v + 3) * n;
+        let r4 = (v + 4) * n;
+        let r5 = (v + 5) * n;
+        let r6 = (v + 6) * n;
+        let r7 = (v + 7) * n;
+        let mut a0 = 0.0f32;
+        let mut a1 = 0.0f32;
+        let mut a2 = 0.0f32;
+        let mut a3 = 0.0f32;
+        let mut a4 = 0.0f32;
+        let mut a5 = 0.0f32;
+        let mut a6 = 0.0f32;
+        let mut a7 = 0.0f32;
+        let mut i = 0;
+        while i < n {
+            let xi = x[i];
+            a0 = xi.mul_add(w[r0 + i], a0);
+            a1 = xi.mul_add(w[r1 + i], a1);
+            a2 = xi.mul_add(w[r2 + i], a2);
+            a3 = xi.mul_add(w[r3 + i], a3);
+            a4 = xi.mul_add(w[r4 + i], a4);
+            a5 = xi.mul_add(w[r5 + i], a5);
+            a6 = xi.mul_add(w[r6 + i], a6);
+            a7 = xi.mul_add(w[r7 + i], a7);
+            i += 1;
+        }
+        y[v] = a0;
+        y[v + 1] = a1;
+        y[v + 2] = a2;
+        y[v + 3] = a3;
+        y[v + 4] = a4;
+        y[v + 5] = a5;
+        y[v + 6] = a6;
+        y[v + 7] = a7;
+        v += 8;
+    }
+    while v < m {
+        y[v] = dot(x, 0, 1, w, v * n, 1, n);
+        v += 1;
+    }
+}
+
 /// z[j] = x[xo + j] + y[yo + j] for every j < z.len().
 #[total]
 pub fn add<level l>(x: &[f32], xo: usize, y: &[f32], yo: usize, z: &mut [f32])
