@@ -1,0 +1,199 @@
+-- The answers for `object`.
+from RattleGenerated.Prelude use ThisTarget
+mod ObjectGoals ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.json.crate.needs use
+    object-returns-then-fuel-eq0-goal, object-returns-then-at-goal, object-loop-g-init-goal,
+    object-returns-then-not-at-goal, object-returns-else-chars-goal, object-returns-then-not-at-2-goal,
+    object-returns-else-value-goal, object-returns-then-at-2-goal, object-returns-then-not-at-3-goal,
+    object-loop-g-preserved-goal, object-returns-goal
+from Rattle.json.crate.proofs.Collections use
+    members_after, members_after_last, members_after_more, members_after_nil
+from Rattle.json.crate.proofs.Numbers use was_none, was_some
+from Rattle.json.crate.proofs.Parsing use parsed_none, parsed_some
+from Rattle.json.crate.proofs.Values use
+    members_bad, members_last, members_more, members_no_colon, members_no_key, members_no_quote,
+    members_no_value, members_open_empty, members_open_some, members_open_zero, members_zero
+from Rattle.json.specs use as_object, members as listed
+from native.List use drop, length, length-drop
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from vespr.Json use Json, after, chars, member_then, members, members_open, no_members, object, skip_ws, then
+
+pub object-returns-then-fuel-eq0 {𝓁} : object-returns-then-fuel-eq0-goal {𝓁}
+unfolding std.Option.Option-elim
+object-returns-then-fuel-eq0 known = rw (known.if-fuel-eq0.is, members_open_zero) refl
+
+pub object-returns-then-at {𝓁} : object-returns-then-at-goal {𝓁}
+unfolding std.Option.Option-elim
+object-returns-then-at known =
+    let t = known.args.text.now in
+    let fuel = known.args.fuel in
+    let fe : fuel ≡ suc (fuel - 1) = omega only known.if-fuel-eq0.is in
+    let n = was_some _ _ _ known.at.ensures.value known.if-at.is in
+    let e = ap (λ φ. members_open φ (drop known.args.pos t)) fe ∙ members_open_empty (fuel - 1) _ _ n in
+    (rw (e, known.new.ensures.value, ← known.skip_ws.ensures.skips) refl, known.skip_ws.ensures.value.1)
+
+pub object-loop-g-init {𝓁} : object-loop-g-init-goal {𝓁}
+object-loop-g-init known =
+    let t = known.args.text.now in
+    let fuel = known.args.fuel in
+    let fe : fuel ≡ suc known.g.result = omega only (known.if-fuel-eq0.is, known.g.is) in
+    let n = was_none _ _ _ known.at.ensures.value known.if-at.is in
+    let e = ap (λ φ. members_open φ (drop known.args.pos t)) fe ∙ members_open_some known.g.result _ n in
+    (known.requires, omega only (known.if-fuel-eq0.is, known.g.is),
+     e ∙ sym (members_after_nil _) ∙ ap (λ xs. members_after xs (members known.g.result (drop known.args.pos t)))
+       (sym known.new-items.ensures.value))
+
+pub object-returns-then-not-at {𝓁} : object-returns-then-not-at-goal {𝓁}
+unfolding std.Option.Option-elim
+object-returns-then-not-at known =
+    let t = known.args.text.now in
+    let inv = known.loop-g.invariant in
+    let g = known.loop-g.g in
+    let s = drop known.loop-g.p t in
+    let ge : g ≡ suc (g - 1) = omega only known.loop-g-test.is in
+    let q = was_none _ _ _ known.at-2.ensures.value known.if-not-at.is in
+    let e : members g s ≡ none = ap (λ φ. members φ s) ge ∙ members_no_quote (g - 1) s q in
+    rw (inv.2, e) refl
+
+pub object-returns-else-chars {𝓁} : object-returns-else-chars-goal {𝓁}
+unfolding std.Option.Option-elim
+object-returns-else-chars known =
+    let t = known.args.text.now in
+    let inv = known.loop-g.invariant in
+    let g = known.loop-g.g in
+    let p = known.loop-g.p in
+    let s = drop p t in
+    let ge : g ≡ suc (g - 1) = omega only known.loop-g-test.is in
+    let q = was_some _ _ _ known.at-2.ensures.value known.if-not-at.is in
+    let lr : length (drop (p + 1) t) ≡ known.len.result - (p + 1) =
+      length-drop (p + 1) t ∙ ap (λ x. x - (p + 1)) (sym known.len.ensures.value) in
+    let k = rw (← lr) at (parsed_none t _ _ known.chars-key.ensures.value known.in-None.is) in
+    let e : members g s ≡ none = ap (λ φ. members φ s) ge ∙ members_no_key (g - 1) s _ q k in
+    rw (inv.2, e) refl
+
+pub object-returns-then-not-at-2 {𝓁} : object-returns-then-not-at-2-goal {𝓁}
+unfolding std.Option.Option-elim
+object-returns-then-not-at-2 known =
+    let t = known.args.text.now in
+    let inv = known.loop-g.invariant in
+    let g = known.loop-g.g in
+    let p = known.loop-g.p in
+    let s = drop p t in
+    let ge : g ≡ suc (g - 1) = omega only known.loop-g-test.is in
+    let q = was_some _ _ _ known.at-2.ensures.value known.if-not-at.is in
+    let lr : length (drop (p + 1) t) ≡ known.len.result - (p + 1) =
+      length-drop (p + 1) t ∙ ap (λ x. x - (p + 1)) (sym known.len.ensures.value) in
+    let key = known.in-Some.field-0 in
+    let k = rw (← lr) at (parsed_some t _ _ key known.chars-key.ensures.value known.in-Some.is).0 in
+    let c = rw known.skip_ws-c.ensures.skips at (was_none _ _ _ known.at-3.ensures.value known.if-not-at-2.is) in
+    let e : members g s ≡ none = ap (λ φ. members φ s) ge ∙ members_no_colon (g - 1) s _ _ key.0 q k c in
+    rw (inv.2, e) refl
+
+pub object-returns-else-value {𝓁} : object-returns-else-value-goal {𝓁}
+unfolding std.Option.Option-elim
+object-returns-else-value known =
+    let t = known.args.text.now in
+    let inv = known.loop-g.invariant in
+    let g = known.loop-g.g in
+    let p = known.loop-g.p in
+    let s = drop p t in
+    let ge : g ≡ suc (g - 1) = omega only known.loop-g-test.is in
+    let q = was_some _ _ _ known.at-2.ensures.value known.if-not-at.is in
+    let lr : length (drop (p + 1) t) ≡ known.len.result - (p + 1) =
+      length-drop (p + 1) t ∙ ap (λ x. x - (p + 1)) (sym known.len.ensures.value) in
+    let key = known.in-Some.field-0 in
+    let k = rw (← lr) at (parsed_some t _ _ key known.chars-key.ensures.value known.in-Some.is).0 in
+    let c = rw known.skip_ws-c.ensures.skips at (was_some _ _ _ known.at-3.ensures.value known.if-not-at-2.is) in
+    let v = parsed_none t _ _ known.value-v.ensures.value known.in-None-value.is in
+    let e : members g s ≡ none = ap (λ φ. members φ s) ge ∙ members_no_value (g - 1) s _ _ _ key.0 q k c v in
+    rw (inv.2, e) refl
+
+pub object-returns-then-at-2 {𝓁} : object-returns-then-at-2-goal {𝓁}
+unfolding std.Option.Option-elim
+object-returns-then-at-2 known =
+    let t = known.args.text.now in
+    let inv = known.loop-g.invariant in
+    let g = known.loop-g.g in
+    let p = known.loop-g.p in
+    let s = drop p t in
+    let items = known.loop-g.items in
+    let ge : g ≡ suc (g - 1) = omega only known.loop-g-test.is in
+    let q = was_some _ _ _ known.at-2.ensures.value known.if-not-at.is in
+    let lr : length (drop (p + 1) t) ≡ known.len.result - (p + 1) =
+      length-drop (p + 1) t ∙ ap (λ x. x - (p + 1)) (sym known.len.ensures.value) in
+    let key = known.in-Some.field-0 in
+    let k = rw (← lr) at (parsed_some t _ _ key known.chars-key.ensures.value known.in-Some.is).0 in
+    let c = rw known.skip_ws-c.ensures.skips at (was_some _ _ _ known.at-3.ensures.value known.if-not-at-2.is) in
+    let x = known.in-Some-value.field-0 in
+    let v = parsed_some t _ _ x known.value-v.ensures.value known.in-Some-value.is in
+    let close = was_some _ _ _ known.at-4.ensures.value known.if-at-2.is in
+    let e : members g s ≡ some (member_then key.0 x.0 no_members, skip_ws (drop (x.1 + 1) t)) =
+      ap (λ φ. members φ s) ge ∙ members_last (g - 1) s _ _ _ _ _ key.0 x.0 q k c v.0 close in
+    let whole : members_open known.args.fuel (drop known.args.pos t)
+        ≡ some (listed (items ++ [ (key.0, x.0) ]), skip_ws (drop (x.1 + 1) t)) =
+      inv.2 ∙ ap (members_after items) e ∙ members_after_last items key.0 x.0 _ in
+    let tail : some (object (listed (items ++ [ (key.0, x.0) ])), skip_ws (drop (x.1 + 1) t))
+        ≡ some (object (listed known.borrow-push.new), drop known.skip_ws-then-at.result t) =
+      λ i. some (object (listed (sym known.push.ensures.value i)), sym known.skip_ws-then-at.ensures.skips i) in
+    (ap as_object whole ∙ tail, known.skip_ws-then-at.ensures.value.1)
+
+pub object-returns-then-not-at-3 {𝓁} : object-returns-then-not-at-3-goal {𝓁}
+unfolding std.Option.Option-elim
+object-returns-then-not-at-3 known =
+    let t = known.args.text.now in
+    let inv = known.loop-g.invariant in
+    let g = known.loop-g.g in
+    let p = known.loop-g.p in
+    let s = drop p t in
+    let ge : g ≡ suc (g - 1) = omega only known.loop-g-test.is in
+    let q = was_some _ _ _ known.at-2.ensures.value known.if-not-at.is in
+    let lr : length (drop (p + 1) t) ≡ known.len.result - (p + 1) =
+      length-drop (p + 1) t ∙ ap (λ x. x - (p + 1)) (sym known.len.ensures.value) in
+    let key = known.in-Some.field-0 in
+    let k = rw (← lr) at (parsed_some t _ _ key known.chars-key.ensures.value known.in-Some.is).0 in
+    let c = rw known.skip_ws-c.ensures.skips at (was_some _ _ _ known.at-3.ensures.value known.if-not-at-2.is) in
+    let x = known.in-Some-value.field-0 in
+    let v = parsed_some t _ _ x known.value-v.ensures.value known.in-Some-value.is in
+    let close = was_none _ _ _ known.at-4.ensures.value known.if-at-2.is in
+    let comma = was_none _ _ _ known.at-5.ensures.value known.if-not-at-3.is in
+    let e : members g s ≡ none =
+      ap (λ φ. members φ s) ge ∙ members_bad (g - 1) s _ _ _ _ key.0 x.0 q k c v.0 close comma in
+    rw (inv.2, e) refl
+
+pub object-loop-g-preserved {𝓁} : object-loop-g-preserved-goal {𝓁}
+object-loop-g-preserved known =
+    let t = known.args.text.now in
+    let inv = known.loop-g.invariant in
+    let g = known.loop-g.g in
+    let p = known.loop-g.p in
+    let s = drop p t in
+    let items = known.loop-g.items in
+    let ge : g ≡ suc known.g-2.result = omega only (known.loop-g-test.is, known.g-2.is) in
+    let q = was_some _ _ _ known.at-2.ensures.value known.if-not-at.is in
+    let lr : length (drop (p + 1) t) ≡ known.len.result - (p + 1) =
+      length-drop (p + 1) t ∙ ap (λ x. x - (p + 1)) (sym known.len.ensures.value) in
+    let key = known.in-Some.field-0 in
+    let k = rw (← lr) at (parsed_some t _ _ key known.chars-key.ensures.value known.in-Some.is).0 in
+    let c = rw known.skip_ws-c.ensures.skips at (was_some _ _ _ known.at-3.ensures.value known.if-not-at-2.is) in
+    let x = known.in-Some-value.field-0 in
+    let v = parsed_some t _ _ x known.value-v.ensures.value known.in-Some-value.is in
+    let v2 = rw (← known.g-2.is) at v.0 in
+    let close = was_none _ _ _ known.at-4.ensures.value known.if-at-2.is in
+    let comma = was_some _ _ _ known.at-5.ensures.value known.if-not-at-3.is in
+    let e = ap (λ φ. members φ s) ge ∙ members_more known.g-2.result s _ _ _ _ _ key.0 x.0 q k c v2 close comma in
+    (known.skip_ws-p.ensures.value.1,
+     omega only (inv.1, known.loop-g-test.is, known.g-2.is),
+     inv.2 ∙ ap (members_after items) e ∙ members_after_more items key.0 x.0 _
+       ∙ ap (λ xs. members_after xs (members known.g-2.result (skip_ws (drop (x.1 + 1) t)))) (sym known.push.ensures.value)
+       ∙ ap (λ y. members_after known.borrow-push.new (members known.g-2.result y)) (sym known.skip_ws-p.ensures.skips))
+
+pub object-returns {𝓁} : object-returns-goal {𝓁}
+unfolding std.Option.Option-elim
+object-returns known =
+    let inv = known.loop-g.invariant in
+    let z : known.loop-g.g ≡ 0 = omega only known.loop-g-test.is in
+    rw (inv.2, z, members_zero) refl
