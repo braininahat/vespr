@@ -9,7 +9,9 @@ from Rattle.tables.crate.needs use
     line_length-loop-i-init-goal, line_length-loop-i-preserved-goal, line_length-returns-goal,
     merge_line-loop-i-init-goal, merge_line-loop-i-preserved-goal, merge_line-returns-then-i-n-goal,
     merge_line-returns-then-not-no_space-goal, merge_line-returns-else-token_bytes-goal,
-    merge_line-returns-else-token_bytes-2-goal, merge_line-returns-then-len-eq0-goal, merge_line-returns-goal
+    merge_line-returns-else-token_bytes-2-goal, merge_line-returns-then-len-eq0-goal, merge_line-returns-goal,
+    merges-returns-then-first-n-goal, merges-loop-pos-init-goal, merges-returns-in-None-goal,
+    merges-returns-then-k-len-goal, merges-loop-pos-preserved-goal
 from native.Bool use ltb, ltb-eq-true_iff, ltb-eq-false_iff
 from native.List use drop, get_elem?, length, length-drop, take
 from std.Bool use Bool, cond, false, true, ◌&&◌
@@ -238,3 +240,142 @@ merge_line-returns known =
     let pb : ltb 0 (length bb) ≡ true = (ltb-eq-true_iff 0 (length bb)).1 omega in
     let full : (ltb 0 (length a) && ltb 0 (length bb)) ≡ true = rw (pa, pb) refl in
     λ R. ml-pair line (take i line) (drop (i + 1) line) a bb R p hs ta tb full
+
+-- ---- merges
+
+pub merges-returns-then-first-n {𝓁} : merges-returns-then-first-n-goal {𝓁}
+merges-returns-then-first-n known =
+    let text = known.args.text.now in
+    let k = known.line_length-first.result in
+    let fl = known.line_length-first.ensures.value in
+    let h35 : get_elem? text 0 ≡ some 35 =
+      subst (λ v. get_elem? text 0 ≡ some v) known.if-text-eq35.is known.element-text.is in
+    let e : k ≡ length text = known.if-first-n.is ∙ known.len-n.ensures.value in
+    let m : merges_of text ≡ some [] = mo-header text (take k text) (after_line text k) h35 fl ∙ al-end text k e in
+    ap some known.new.ensures.value ∙ sym m
+
+pub merges-loop-pos-init {𝓁} : merges-loop-pos-init-goal {𝓁}
+merges-loop-pos-init known =
+    let text = known.args.text.now in
+    let P = known.after-if-n-gt0.pos in
+    let ln = known.len-n.ensures.value in
+    let k = known.line_length-first.result in
+    let fl = known.line_length-first.ensures.value in
+    let ff : k ≤ length text = known.line_length-first.ensures.fits in
+    let body : (P ≤ length text) × (merges_of text ≡ merge_lines (lines (drop P text))) =
+      elim known.after-if-n-gt0.branch [
+      | inl way ↦
+          let pe : P ≡ k + 1 = way.pos-is ∙ way.pos.is in
+          let ne = way.if-first-n.is in
+          let lt : k < length text = omega in
+          let h35 : get_elem? text 0 ≡ some 35 =
+            subst (λ v. get_elem? text 0 ≡ some v) way.if-text-eq35.is way.element-text.is in
+          let a : 0 + k + 1 ≡ k + 1 = omega in
+          let m : merges_of text ≡ merge_lines (lines (drop (k + 1) text)) =
+            mo-header text (take k text) (after_line text k) h35 fl
+              ∙ ap merge_lines (al-next text text 0 k refl lt ∙ ap (λ j. lines (drop j text)) a) in
+          (omega, subst (λ j. merges_of text ≡ merge_lines (lines (drop j text))) (sym pe) m)
+      | inr way ↦
+          let pe : P ≡ 0 = way.pos-is in
+          let m : merges_of text ≡ merge_lines (lines text) = elim way.not-then-n-gt0.branch [
+            | inl w ↦ let a = w.if-n-gt0.is in mo-empty text (omega)
+            | inr w ↦ mo-plain text k w.element-text.value w.element-text.is w.if-text-eq35.is fl
+            ] in
+          (omega, subst (λ j. merges_of text ≡ merge_lines (lines (drop j text))) (sym pe) m)
+      ] in
+    let X = merge_lines (lines (drop P text)) in
+    (body.0, ln, body.1 ∙ sym (ap (λ o. after o X) known.new-out.ensures.value ∙ after-nil X))
+
+pub merges-returns-in-None {𝓁} : merges-returns-in-None-goal {𝓁}
+unfolding Option-elim
+merges-returns-in-None known =
+    let text = known.args.text.now in
+    let pos = known.loop-pos.pos in
+    let inv = known.loop-pos.invariant in
+    let out = known.loop-pos.out in
+    let rest = known.index-rest.result.now in
+    let er : rest ≡ drop pos text = known.index-rest.ensures.value in
+    let k = known.line_length-k.result in
+    let fl = known.line_length-k.ensures.value in
+    let kf : k ≤ length rest = known.line_length-k.ensures.fits in
+    let line = known.index.result.now in
+    let el : line ≡ take k rest = known.index.ensures.value in
+    let lg0 = known.merge_line.ensures.value in
+    let st = ms-step text rest pos k out er fl inv.2 in
+    let R = merge_lines (after_line rest k) in
+    let lg : LineGives line none = subst (λ o. LineGives line o) known.in-None.is lg0 in
+    let z : ml_step (take k rest) R ≡ none = subst (λ l. ml_step l R ≡ none) el (lg R) in
+    sym (st ∙ ap (after out) z)
+
+pub merges-returns-then-k-len {𝓁} : merges-returns-then-k-len-goal {𝓁}
+merges-returns-then-k-len known =
+    let text = known.args.text.now in
+    let pos = known.loop-pos.pos in
+    let inv = known.loop-pos.invariant in
+    let out = known.loop-pos.out in
+    let rest = known.index-rest.result.now in
+    let er : rest ≡ drop pos text = known.index-rest.ensures.value in
+    let k = known.line_length-k.result in
+    let fl = known.line_length-k.ensures.value in
+    let kf : k ≤ length rest = known.line_length-k.ensures.fits in
+    let line = known.index.result.now in
+    let el : line ≡ take k rest = known.index.ensures.value in
+    let lg0 = known.merge_line.ensures.value in
+    let st = ms-step text rest pos k out er fl inv.2 in
+    let R = merge_lines (after_line rest k) in
+    let lg1 : LineGives line (some known.in-Some.field-0) = subst (λ o. LineGives line o) known.in-Some.is lg0 in
+    let O = known.match-merge_line-in-Some.out in
+    let stepped : merges_of text ≡ after O R = elim known.match-merge_line-in-Some.branch [
+      | inl way ↦
+          let lg : LineGives line (some none) = subst (λ o. LineGives line (some o)) way.in-None-merge_line.is lg1 in
+          let z : ml_step (take k rest) R ≡ R = subst (λ l. ml_step l R ≡ R) el (lg R) in
+          st ∙ ap (after out) z ∙ ap (λ o. after o R) (sym way.out-is)
+      | inr way ↦
+          let q = way.in-Some-merge_line.field-0 in
+          let lg : LineGives line (some (some q)) = subst (λ o. LineGives line (some o)) way.in-Some-merge_line.is lg1 in
+          let z : ml_step (take k rest) R ≡ then R (λ r. some (q ∷ r)) =
+            subst (λ l. ml_step l R ≡ then R (λ r. some (q ∷ r))) el (lg R) in
+          st ∙ ap (after out) z ∙ after-cons out q R ∙ ap (λ o. after o R) (sym way.push.ensures.value ∙ sym way.out-is)
+      ] in
+    let e : k ≡ length rest = known.if-k-len.is ∙ known.len.ensures.value in
+    sym (stepped ∙ ap (after O) (al-end rest k e) ∙ after-end O)
+
+pub merges-loop-pos-preserved {𝓁} : merges-loop-pos-preserved-goal {𝓁}
+merges-loop-pos-preserved known =
+    let text = known.args.text.now in
+    let pos = known.loop-pos.pos in
+    let inv = known.loop-pos.invariant in
+    let out = known.loop-pos.out in
+    let rest = known.index-rest.result.now in
+    let er : rest ≡ drop pos text = known.index-rest.ensures.value in
+    let k = known.line_length-k.result in
+    let fl = known.line_length-k.ensures.value in
+    let kf : k ≤ length rest = known.line_length-k.ensures.fits in
+    let line = known.index.result.now in
+    let el : line ≡ take k rest = known.index.ensures.value in
+    let lg0 = known.merge_line.ensures.value in
+    let st = ms-step text rest pos k out er fl inv.2 in
+    let R = merge_lines (after_line rest k) in
+    let lg1 : LineGives line (some known.in-Some.field-0) = subst (λ o. LineGives line o) known.in-Some.is lg0 in
+    let O = known.match-merge_line-in-Some.out in
+    let stepped : merges_of text ≡ after O R = elim known.match-merge_line-in-Some.branch [
+      | inl way ↦
+          let lg : LineGives line (some none) = subst (λ o. LineGives line (some o)) way.in-None-merge_line.is lg1 in
+          let z : ml_step (take k rest) R ≡ R = subst (λ l. ml_step l R ≡ R) el (lg R) in
+          st ∙ ap (after out) z ∙ ap (λ o. after o R) (sym way.out-is)
+      | inr way ↦
+          let q = way.in-Some-merge_line.field-0 in
+          let lg : LineGives line (some (some q)) = subst (λ o. LineGives line (some o)) way.in-Some-merge_line.is lg1 in
+          let z : ml_step (take k rest) R ≡ then R (λ r. some (q ∷ r)) =
+            subst (λ l. ml_step l R ≡ then R (λ r. some (q ∷ r))) el (lg R) in
+          st ∙ ap (after out) z ∙ after-cons out q R ∙ ap (λ o. after o R) (sym way.push.ensures.value ∙ sym way.out-is)
+      ] in
+    let ne = known.if-k-len.is in
+    let lk = known.len.ensures.value in
+    let lt : k < length rest = omega in
+    let lr : length rest ≡ length text - pos = ap length er ∙ length-drop pos text in
+    let b = inv.0 in
+    let pi = known.pos.is in
+    let nx : R ≡ merge_lines (lines (drop known.pos.result text)) =
+      ap merge_lines (al-next text rest pos k er lt ∙ ap (λ j. lines (drop j text)) (sym pi)) in
+    (omega, inv.1, stepped ∙ ap (after O) nx)

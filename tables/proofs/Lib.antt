@@ -13,7 +13,9 @@ pub from Rattle.tables.crate.proofs.MergeGoals use
     line_length-loop-i-init, line_length-loop-i-preserved, line_length-returns,
     merge_line-loop-i-init, merge_line-loop-i-preserved, merge_line-returns-then-i-n,
     merge_line-returns-then-not-no_space, merge_line-returns-else-token_bytes,
-    merge_line-returns-else-token_bytes-2, merge_line-returns-then-len-eq0, merge_line-returns
+    merge_line-returns-else-token_bytes-2, merge_line-returns-then-len-eq0, merge_line-returns,
+    merges-returns-then-first-n, merges-loop-pos-init, merges-returns-in-None, merges-returns-then-k-len,
+    merges-loop-pos-preserved
 pub from Rattle.tables.crate.proofs.VocabGoals use
     char_byte-returns-else-candidate, char_byte-returns,
     token_bytes-loop-i-init, token_bytes-returns-in-None, token_bytes-loop-i-preserved, token_bytes-returns,
