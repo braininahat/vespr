@@ -4,8 +4,8 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌, ◌<◌, ◌+◌, ◌*◌
 from native.List use length
 from Rattle.kernels.crate.given use
-    dense_cols-given, put_cols-given, dense_one-given, dot-given, dots-given, put_rows-given, add-given, first_best-given
-from Rattle.kernels.specs use NearRowsAt, RowAcc, PartialAt, NearDenseAt, tol1, BestUpto, IsFinite, NearAddUpto, NearDenseUpto, dot_size, dot_upto, real, size_upto, tol, value_upto
+    dense_cols-given, put_cols-given, dense_one-given, dot-given, dot_cols-given, dots_from-given, dots-given, put_rows-given, add-given, first_best-given
+from Rattle.kernels.specs use ColAcc, DotAcc, NearRowsFrom, NearRowsAt, RowAcc, PartialAt, NearDenseAt, tol1, BestUpto, IsFinite, NearAddUpto, NearDenseUpto, dot_size, dot_upto, real, size_upto, tol, value_upto
 from std.Path use ◌≡◌
 from Rattle.lemmas.specs.Prelude use ℝ_field, ◌-◌ as ◌-ℝ◌, ◌≤±◌
 
@@ -57,6 +57,50 @@ dot = record {
       × (real now.acc -ℝ dot_upto now.a.now now.ao now.sa now.b.now now.bo now.sb now.i
           ≤± tol1 now.i (dot_size now.a.now now.ao now.sa now.b.now now.bo now.sb now.i));
   loop-i-measure = λ now. now.n - now.i;
+}
+
+-- First loop: after j trips, entries below j are zero, the sum of no terms. Then after u rows,
+-- every entry holds its column's first u terms; within row u, the entries below k hold u + 1.
+abbrev pub dot_cols {𝓁} : dot_cols-given {𝓁, _}
+dot_cols = record {
+  loop-j = λ now.
+    (now.j ≤ now.c) × (now.c ≡ length now.args.y.old) × (now.n ≡ length now.a.now)
+      × ((q : ℕ) → q < now.j → ColAcc now.a.now now.b.now now.bo now.sb q 0 now.y.old);
+  loop-j-measure = λ now. now.c - now.j;
+  loop-u = λ now.
+    (now.u ≤ now.n) × (now.c ≡ length now.args.y.old) × (now.n ≡ length now.a.now)
+      × ((q : ℕ) → q < now.c → ColAcc now.a.now now.b.now now.bo now.sb q now.u now.y.old);
+  loop-u-measure = λ now. now.n - now.u;
+  loop-k = λ now.
+    (now.k ≤ now.c)
+      × ((q : ℕ) → q < now.k → ColAcc now.a.now now.b.now now.bo now.sb q (now.u + 1) now.y.old)
+      × ((q : ℕ) → now.k ≤ q → q < now.c → ColAcc now.a.now now.b.now now.bo now.sb q now.u now.y.old);
+  loop-k-measure = λ now. now.c - now.k;
+}
+
+-- Rows below v are done. Within a block of eight, after i trips accumulator k holds the first i
+-- terms of row v + k, which starts at rk.
+abbrev pub dots_from {𝓁} : dots_from-given {𝓁, _}
+dots_from = record {
+  loop-v = λ now.
+    (now.v ≤ now.m) × (now.m ≡ length now.args.y.old)
+      × NearRowsFrom now.a.now now.ao now.b.now now.bo now.sr now.n now.v now.y.old;
+  loop-v-measure = λ now. now.m - now.v;
+  loop-i = λ now.
+    (now.i ≤ now.n)
+      × DotAcc now.a.now now.ao now.b.now now.r0 now.i now.a0
+      × DotAcc now.a.now now.ao now.b.now now.r1 now.i now.a1
+      × DotAcc now.a.now now.ao now.b.now now.r2 now.i now.a2
+      × DotAcc now.a.now now.ao now.b.now now.r3 now.i now.a3
+      × DotAcc now.a.now now.ao now.b.now now.r4 now.i now.a4
+      × DotAcc now.a.now now.ao now.b.now now.r5 now.i now.a5
+      × DotAcc now.a.now now.ao now.b.now now.r6 now.i now.a6
+      × DotAcc now.a.now now.ao now.b.now now.r7 now.i now.a7;
+  loop-i-measure = λ now. now.n - now.i;
+  loop-v-2 = λ now.
+    (now.v ≤ now.m) × (now.m ≡ length now.args.y.old)
+      × NearRowsFrom now.a.now now.ao now.b.now now.bo now.sr now.n now.v now.y.old;
+  loop-v-2-measure = λ now. now.m - now.v;
 }
 
 -- Rows below v are done. Within a block of eight, after i trips accumulator k holds the first i

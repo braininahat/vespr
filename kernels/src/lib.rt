@@ -111,6 +111,108 @@ where
     acc
 }
 
+/// y[q] = Σᵤ a[u] · b[bo + q + u·sb] over u < n = a.len(), for every q < y.len(): a against
+/// y.len() neighbouring columns of a matrix whose rows are sb apart, as `dot(a, 0, 1, b, bo + q,
+/// sb, n)` computes each.
+///
+/// Row by row: every entry starts at zero, then row u adds a[u] · b[bo + u·sb + q] to every y[q].
+/// Each output gets the same fused multiply-adds in the same order as `dot`, so the same floats,
+/// but the sums are independent of each other and each row is read in order, so they vectorize.
+#[total]
+pub fn dot_cols<level l>(a: &[f32], b: &[f32], bo: usize, sb: usize, y: &mut [f32])
+where
+    l >= 1,
+    logic l
+    requires { 0 < length y.old }
+    requires fits { specs.ColsFit a.now b.now bo sb (length a.now) (length y.old) }
+    ensures { length y.new ≡ length y.old }
+    ensures near { specs.NearCols a.now b.now bo sb (length a.now) (length y.old) y.new }
+{
+    let n = a.len();
+    let c = y.len();
+    let mut j = 0;
+    while j < c {
+        y[j] = 0.0f32;
+        j += 1;
+    }
+    let mut u = 0;
+    while u < n {
+        let au = a[u];
+        let row = bo + u * sb;
+        let mut k = 0;
+        while k < c {
+            y[k] = au.mul_add(b[row + k], y[k]);
+            k += 1;
+        }
+        u += 1;
+    }
+}
+
+/// y[v] = Σᵢ a[ao + i] · b[bo + v·sr + i] over i < n, for every v < y.len(): n entries of a from
+/// ao against y.len() rows of b that start sr apart from bo, as `dot(a, ao, 1, b, bo + v·sr, 1,
+/// n)` computes each.
+///
+/// Eight rows at a time, each with its own accumulator: every output gets the same fused
+/// multiply-adds in the same order as `dot`, so the same floats, but the eight sums are
+/// independent, so the processor overlaps them instead of waiting on each one in turn.
+#[total]
+pub fn dots_from<level l>(a: &[f32], ao: usize, b: &[f32], bo: usize, sr: usize, n: usize, y: &mut [f32])
+where
+    l >= 1,
+    logic l
+    requires { 0 < n }
+    requires fits { specs.RowsFrom a.now ao b.now bo sr n (length y.old) }
+    ensures { length y.new ≡ length y.old }
+    ensures near { specs.NearRowsFrom a.now ao b.now bo sr n (length y.old) y.new }
+{
+    let m = y.len();
+    let mut v = 0;
+    while v + 8 <= m {
+        let r0 = bo + v * sr;
+        let r1 = bo + (v + 1) * sr;
+        let r2 = bo + (v + 2) * sr;
+        let r3 = bo + (v + 3) * sr;
+        let r4 = bo + (v + 4) * sr;
+        let r5 = bo + (v + 5) * sr;
+        let r6 = bo + (v + 6) * sr;
+        let r7 = bo + (v + 7) * sr;
+        let mut a0 = 0.0f32;
+        let mut a1 = 0.0f32;
+        let mut a2 = 0.0f32;
+        let mut a3 = 0.0f32;
+        let mut a4 = 0.0f32;
+        let mut a5 = 0.0f32;
+        let mut a6 = 0.0f32;
+        let mut a7 = 0.0f32;
+        let mut i = 0;
+        while i < n {
+            let ai = a[ao + i];
+            a0 = ai.mul_add(b[r0 + i], a0);
+            a1 = ai.mul_add(b[r1 + i], a1);
+            a2 = ai.mul_add(b[r2 + i], a2);
+            a3 = ai.mul_add(b[r3 + i], a3);
+            a4 = ai.mul_add(b[r4 + i], a4);
+            a5 = ai.mul_add(b[r5 + i], a5);
+            a6 = ai.mul_add(b[r6 + i], a6);
+            a7 = ai.mul_add(b[r7 + i], a7);
+            i += 1;
+        }
+        y[v] = a0;
+        y[v + 1] = a1;
+        y[v + 2] = a2;
+        y[v + 3] = a3;
+        y[v + 4] = a4;
+        y[v + 5] = a5;
+        y[v + 6] = a6;
+        y[v + 7] = a7;
+        v += 8;
+    }
+    while v < m {
+        y[v] = dot(a, ao, 1, b, bo + v * sr, 1, n);
+        v += 1;
+    }
+}
+
 /// y[u] = Σᵢ x[i] · w[(first + u)·n + i] over i < n = x.len(), for every u < y.len(): x against
 /// rows first to first + y.len() − 1 of w.
 ///

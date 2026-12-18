@@ -15,7 +15,7 @@ from compose.Blocks use BlockFacts, Stages
 from compose.Traces use Prefix
 from Rattle.lemmas.specs.Prelude use Float
 from Rattle.kernels.specs use AllFinite, IsFinite, real, vec, zero
-pub from Rattle.kernels.specs use DenseFitsAll, NearDenseAll, NearDenseAt
+pub from Rattle.kernels.specs use DenseFitsAll, NearDenseAll, NearDenseAt, NearRowsFrom
 from Rattle.layout.specs use block_meaning, meaning
 pub from Rattle.layout.specs use BlockShaped, Shaped
 from Rattle.layout.types use Block, Weights

@@ -6,7 +6,7 @@
 #![targets("x86_64-linux")]
 
 use gelu::gelu;
-use kernels::{add, dense_cols, dense_put, dot, put_cols};
+use kernels::{add, dense_cols, dense_put, dot_cols, dots_from, put_cols};
 use layout::Block;
 use norm::layer_norm;
 use softmax::softmax;
@@ -116,6 +116,26 @@ where
     dense_put(x, w, b, y, r.as_slice());
 }
 
+/// Head h of block l's query at position pos against its keys at positions 0 to pos, unscaled:
+/// eight keys at a time, the same floats as one dot product per key, but eight independent sums.
+#[total]
+fn key_scores<level k>(cache: &[f32], l: usize, pos: usize, h: usize) -> Vec<f32>
+where
+    k >= 1,
+    logic k
+    requires { l < 12 × pos < 1024 × h < 12 }
+    requires cache { specs.RowsFit cache.now l (pos + 1) }
+    ensures { length result ≡ pos + 1 }
+    ensures near {
+        specs.NearRowsFrom cache.now (l * 2359296 + pos * 2304 + h * 64) cache.now (l * 2359296 + 768 + h * 64)
+          2304 64 (pos + 1) result
+    }
+{
+    let mut t = vec![0.0f32; pos + 1];
+    dots_from(cache, l * 2359296 + pos * 2304 + h * 64, cache, l * 2359296 + 768 + h * 64, 2304, 64, t.as_mut_slice());
+    t
+}
+
 /// Head h of block l's attention at position pos: its scores for positions 0 to pos, its weights,
 /// and entries h·64 to h·64 + 63 of `mixed`. Pushes the scores and the weights.
 #[total]
@@ -143,17 +163,22 @@ where
 {
     let n = pos + 1;
     let base = l * 2359296;
+    let t = key_scores(cache, l, pos, h);
     let mut s = vec![0.0f32; n];
     let mut u = 0;
     while u < n {
-        s[u] = dot(cache, base + pos * 2304 + h * 64, 1, cache, base + u * 2304 + 768 + h * 64, 1, 64) * 0.125f32;
+        s[u] = t[u] * 0.125f32;
         u += 1;
     }
     let mut p = vec![0.0f32; n];
     softmax(s.as_slice(), p.as_mut_slice());
+    // The head's 64 values mixed by p, all at once, row by row: the same floats as 64 dot
+    // products down the columns, but independent sums that vectorize.
+    let mut v = vec![0.0f32; 64];
+    dot_cols(p.as_slice(), cache, base + 1536 + h * 64, 2304, v.as_mut_slice());
     let mut i = 0;
     while i < 64 {
-        mixed[h * 64 + i] = dot(p.as_slice(), 0, 1, cache, base + 1536 + h * 64 + i, 2304, n);
+        mixed[h * 64 + i] = v[i];
         i += 1;
     }
     scores.push(s);

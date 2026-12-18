@@ -6,7 +6,17 @@ pub mod Dot
 pub mod Add
 pub mod Rows
 pub mod Cols
+pub mod Mix
+pub mod From
 
+from Rattle.kernels.crate.needs use
+    dot_cols-loop-j-preserved-goal, dot_cols-loop-k-preserved-goal, dot_cols-returns-clause-near-goal
+from Rattle.kernels.crate.needs use
+    dots_from-loop-i-init-goal, dots_from-loop-i-preserved-goal, dots_from-loop-v-preserved-goal,
+    dots_from-loop-v-2-preserved-goal
+from Rattle.kernels.crate.proofs.From use from_done, from_next, from_put, from_put8, from_start, from_in_range
+from Rattle.kernels.crate.proofs.Mix use col_dot_step, cols_end, zero_col_step
+from Rattle.kernels.specs use ColAcc, DotFits, NearCols
 from Rattle.kernels.crate.needs use
     dots-loop-i-init-goal, dots-loop-i-preserved-goal, dots-loop-v-preserved-goal, dots-loop-v-2-preserved-goal,
     dots-overflow_mul-r1-goal, put_rows-loop-i-preserved-goal
@@ -222,6 +232,170 @@ dot-returns known =
     let inv = known.loop-i.invariant in
     dot_end known.args.a.now known.args.ao known.args.sa known.args.b.now known.args.bo known.args.sb
       known.args.n known.loop-i.i known.loop-i.acc inv.0 known.loop-i-test.is inv.1 inv.2
+
+-- ---- dot_cols: one vector against neighbouring columns, row by row
+
+pub dot_cols-loop-j-preserved {𝓁} : dot_cols-loop-j-preserved-goal {𝓁}
+dot_cols-loop-j-preserved known =
+    let inv = known.loop-j.invariant in
+    let lt = known.loop-j-test.is in
+    let jj = known.j.is in
+    let j = known.loop-j.j in
+    let len : length known.loop-j.y ≡ known.len-c.result = known.loop-j.y-keeps_length ∙ sym inv.1 in
+    let step : known.j.result ≤ known.len-c.result = omega in
+    let ly : j < length known.loop-j.y = subst (λ L. j < L) (sym len) lt in
+    (step, inv.1, inv.2,
+      zero_col_step known.args.a.now known.args.b.now known.args.bo known.args.sb known.len-n.result
+        j known.j.result known.loop-j.y jj ly inv.3)
+
+pub dot_cols-loop-k-preserved {𝓁} : dot_cols-loop-k-preserved-goal {𝓁}
+dot_cols-loop-k-preserved known =
+    let uinv = known.loop-u.invariant in
+    let kinv = known.loop-k.invariant in
+    let lt = known.loop-k-test.is in
+    let kk = known.k.is in
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let bo = known.args.bo in
+    let sb = known.args.sb in
+    let c = known.len-c.result in
+    let u = known.loop-u.u in
+    let k = known.loop-k.k in
+    let len : length known.loop-k.y ≡ c =
+      known.loop-k.y-keeps_length ∙ known.loop-u.y-keeps_length ∙ known.loop-j.y-keeps_length ∙ sym uinv.1 in
+    let step : known.k.result ≤ c = omega in
+    let yl = uinv.1 in
+    let hk : k < length known.args.y.old = omega in
+    let fits : DotFits a 0 1 b (bo + k) sb (length a) = known.requires.fits k hk in
+    let lu : u < length a = subst (λ q. u < q) uinv.2 known.loop-u-test.is in
+    let gb = subst (λ r. get_elem? b (r + k) ≡ some known.element-b.value) known.row.is known.element-b.is in
+    let both = col_dot_step a b bo sb (length a) c u k known.k.result known.loop-k.y known.element-a.value
+      known.element-b.value known.element-y.value known.mul_add-y.result kk lt len fits lu
+      known.element-a.is gb known.element-y.is kinv.1 kinv.2 known.mul_add-y.ensures.number in
+    (step, both.0, both.1)
+
+pub dot_cols-returns-clause-near {𝓁} : dot_cols-returns-clause-near-goal {𝓁}
+dot_cols-returns-clause-near known =
+    let inv = known.loop-u.invariant in
+    let low = inv.0 in
+    let high = known.loop-u-test.is in
+    let nx = inv.2 in
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let bo = known.args.bo in
+    let sb = known.args.sb in
+    let L = length known.args.y.old in
+    let all : known.loop-u.u ≡ length a = omega in
+    let done : (q : ℕ) → q < L → ColAcc a b bo sb q known.loop-u.u known.loop-u.y =
+      subst (λ C. (q : ℕ) → q < C → ColAcc a b bo sb q known.loop-u.u known.loop-u.y) inv.1 inv.3 in
+    subst (λ Y. NearCols a b bo sb (length a) L Y) (sym known.end-y)
+      (cols_end a b bo sb (length a) L known.loop-u.u known.loop-u.y all done)
+
+-- ---- dots_from: a from ao against rows sr apart, eight at a time
+
+pub dots_from-loop-i-init {𝓁} : dots_from-loop-i-init-goal {𝓁}
+dots_from-loop-i-init known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let ao = known.args.ao in
+    (omega, from_start a ao b known.r0.result, from_start a ao b known.r1.result, from_start a ao b known.r2.result,
+      from_start a ao b known.r3.result, from_start a ao b known.r4.result, from_start a ao b known.r5.result,
+      from_start a ao b known.r6.result, from_start a ao b known.r7.result)
+
+pub dots_from-loop-i-preserved {𝓁} : dots_from-loop-i-preserved-goal {𝓁}
+dots_from-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let ao = known.args.ao in
+    let bo = known.args.bo in
+    let sr = known.args.sr in
+    let n = known.args.n in
+    let fits = known.requires.fits in
+    let L = length known.args.y.old in
+    let ml = known.len-m.ensures.value in
+    let v = known.loop-v.v in
+    let vt = known.loop-v-test.is in
+    let i = known.loop-i.i in
+    let i' = known.i.result in
+    let ii = known.i.is in
+    let lt = known.loop-i-test.is in
+    let va = known.element-a.value in
+    let ga = known.element-a.is in
+    let step : i' ≤ n = omega in
+    (step,
+      from_next a ao b bo sr n L v known.r0.result i i' va known.element-b.value known.loop-i.a0
+        known.mul_add-a0.result ii fits omega known.r0.is lt ga known.element-b.is inv.1
+        known.mul_add-a0.ensures.number,
+      from_next a ao b bo sr n L (v + 1) known.r1.result i i' va known.element-b-2.value known.loop-i.a1
+        known.mul_add-a1.result ii fits omega known.r1.is lt ga known.element-b-2.is inv.2
+        known.mul_add-a1.ensures.number,
+      from_next a ao b bo sr n L (v + 2) known.r2.result i i' va known.element-b-3.value known.loop-i.a2
+        known.mul_add-a2.result ii fits omega known.r2.is lt ga known.element-b-3.is inv.3
+        known.mul_add-a2.ensures.number,
+      from_next a ao b bo sr n L (v + 3) known.r3.result i i' va known.element-b-4.value known.loop-i.a3
+        known.mul_add-a3.result ii fits omega known.r3.is lt ga known.element-b-4.is inv.4
+        known.mul_add-a3.ensures.number,
+      from_next a ao b bo sr n L (v + 4) known.r4.result i i' va known.element-b-5.value known.loop-i.a4
+        known.mul_add-a4.result ii fits omega known.r4.is lt ga known.element-b-5.is inv.5
+        known.mul_add-a4.ensures.number,
+      from_next a ao b bo sr n L (v + 5) known.r5.result i i' va known.element-b-6.value known.loop-i.a5
+        known.mul_add-a5.result ii fits omega known.r5.is lt ga known.element-b-6.is inv.6
+        known.mul_add-a5.ensures.number,
+      from_next a ao b bo sr n L (v + 6) known.r6.result i i' va known.element-b-7.value known.loop-i.a6
+        known.mul_add-a6.result ii fits omega known.r6.is lt ga known.element-b-7.is inv.7
+        known.mul_add-a6.ensures.number,
+      from_next a ao b bo sr n L (v + 7) known.r7.result i i' va known.element-b-8.value known.loop-i.a7
+        known.mul_add-a7.result ii fits omega known.r7.is lt ga known.element-b-8.is inv.8
+        known.mul_add-a7.ensures.number)
+
+pub dots_from-loop-v-preserved {𝓁} : dots_from-loop-v-preserved-goal {𝓁}
+dots_from-loop-v-preserved known =
+    let inv = known.loop-v.invariant in
+    let iinv = known.loop-i.invariant in
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let ao = known.args.ao in
+    let bo = known.args.bo in
+    let sr = known.args.sr in
+    let n = known.args.n in
+    let L = length known.args.y.old in
+    let v = known.loop-v.v in
+    let vt = known.loop-v-test.is in
+    let ml = inv.1 in
+    let vv = known.v.is in
+    let i = known.loop-i.i in
+    let le = iinv.0 in
+    let ge = known.loop-i-test.is in
+    let big : v + 8 ≤ L = omega in
+    let step : known.v.result ≤ known.len-m.result = omega in
+    (step, inv.1,
+      from_put8 a ao b known.loop-v.y bo sr n L v known.v.result
+        known.loop-i.a0 known.loop-i.a1 known.loop-i.a2 known.loop-i.a3
+        known.loop-i.a4 known.loop-i.a5 known.loop-i.a6 known.loop-i.a7
+        vv big known.loop-v.y-keeps_length inv.2
+        (from_done a ao b bo sr known.r0.result n i v known.loop-i.a0 known.r0.is le ge iinv.1)
+        (from_done a ao b bo sr known.r1.result n i (v + 1) known.loop-i.a1 known.r1.is le ge iinv.2)
+        (from_done a ao b bo sr known.r2.result n i (v + 2) known.loop-i.a2 known.r2.is le ge iinv.3)
+        (from_done a ao b bo sr known.r3.result n i (v + 3) known.loop-i.a3 known.r3.is le ge iinv.4)
+        (from_done a ao b bo sr known.r4.result n i (v + 4) known.loop-i.a4 known.r4.is le ge iinv.5)
+        (from_done a ao b bo sr known.r5.result n i (v + 5) known.loop-i.a5 known.r5.is le ge iinv.6)
+        (from_done a ao b bo sr known.r6.result n i (v + 6) known.loop-i.a6 known.r6.is le ge iinv.7)
+        (from_done a ao b bo sr known.r7.result n i (v + 7) known.loop-i.a7 known.r7.is le ge iinv.8))
+
+pub dots_from-loop-v-2-preserved {𝓁} : dots_from-loop-v-2-preserved-goal {𝓁}
+dots_from-loop-v-2-preserved known =
+    let inv = known.loop-v-2.invariant in
+    let L = length known.args.y.old in
+    let ylen : length known.loop-v-2.y ≡ L = known.loop-v-2.y-keeps_length ∙ known.loop-v.y-keeps_length in
+    let test = known.loop-v-2-test.is in
+    let ml = inv.1 in
+    let vv = known.v.is in
+    let lt : known.loop-v-2.v < L = omega in
+    let step : known.v.result ≤ known.len-m.result = omega in
+    let p = from_put known.args.a.now known.args.ao known.args.b.now known.loop-v-2.y known.args.bo known.args.sr
+      known.args.n L known.loop-v-2.v known.v.result known.dot-y.result vv lt ylen inv.2 known.dot-y.ensures.value in
+    (step, inv.1, p.0)
 
 -- ---- dots
 

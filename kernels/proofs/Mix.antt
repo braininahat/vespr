@@ -1,0 +1,101 @@
+-- One vector against neighbouring columns of a matrix: the row-by-row loop of dot_cols, proved by
+-- the lemmas of one dot product at column bo + q.
+
+from Prim.Native.Nat use ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
+from Rattle.kernels.specs use
+    ColAcc, DotFits, IsFinite, NearCols, NearDot, dot_size, dot_upto, real, tol1, zero as float_zero
+from Rattle.lemmas.specs.Prelude use Float, binary32, inl, inr, subst, sym, ℕ, ◌∙◌, ◌≡◌, ◌⊎◌, false, refl, ◌-◌, ◌≤±◌, ℝ_field
+from RattleIeee.Arithmetic use mul_add
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, get_or-set-ne, get_or-set_same, length, set
+from RattleIeee.Float use is_nan
+from std.List use List
+from std.Option use some, some-injective
+from Rattle.kernels.crate.proofs.Dot use dot_start, dot_step, dot_end
+
+-- Writing entry k of ys leaves entry q's sum as it was.
+pub col_set : (a b : List Float) (bo sb q i k : ℕ) (ys : List Float) (r : Float)
+    → (q <ℕ k) ⊎ (k <ℕ q)
+    → ColAcc a b bo sb q i ys
+    → ColAcc a b bo sb q i (set ys k r)
+col_set a b bo sb q i k ys r apart before =
+    let same : get_or (set ys k r) q float_zero ≡ get_or ys q float_zero =
+      get_or-set-ne ys k q r float_zero
+        (λ e. elim apart [ | inl x ↦ absurd omega | inr y ↦ absurd omega ]) in
+    subst (λ v. IsFinite v
+                  × (real v - dot_upto a 0 1 b (bo +ℕ q) sb i ≤± tol1 i (dot_size a 0 1 b (bo +ℕ q) sb i)))
+      (sym same) before
+
+-- Writing r at entry k makes entry k's sum r.
+pub col_here : (a b : List Float) (bo sb k i : ℕ) (ys : List Float) (r : Float)
+    → k <ℕ length ys
+    → IsFinite r × (real r - dot_upto a 0 1 b (bo +ℕ k) sb i ≤± tol1 i (dot_size a 0 1 b (bo +ℕ k) sb i))
+    → ColAcc a b bo sb k i (set ys k r)
+col_here a b bo sb k i ys r lt now =
+    subst (λ v. IsFinite v
+                  × (real v - dot_upto a 0 1 b (bo +ℕ k) sb i ≤± tol1 i (dot_size a 0 1 b (bo +ℕ k) sb i)))
+      (sym (get_or-set_same ys k r float_zero lt)) now
+
+-- The first loop: entry j becomes zero, the sum of no terms.
+pub zero_col_step : (a b : List Float) (bo sb n j j' : ℕ) (ys : List Float)
+    → j' ≡ j +ℕ 1
+    → j <ℕ length ys
+    → ((q : ℕ) → q <ℕ j → ColAcc a b bo sb q 0 ys)
+    → (q : ℕ) → q <ℕ j' → ColAcc a b bo sb q 0 (set ys j float_zero)
+zero_col_step a b bo sb n j j' ys jj lt done q hq =
+    let start = dot_start a 0 1 b (bo +ℕ j) sb n in
+    let cases : (q ≡ j) ⊎ (q <ℕ j) = omega in
+    elim cases
+      [ inl same ↦ subst (λ p. ColAcc a b bo sb p 0 (set ys j float_zero)) (sym same)
+          (col_here a b bo sb j 0 ys float_zero lt (start.1, start.2))
+      | inr less ↦ col_set a b bo sb q 0 j ys float_zero (inl less) (done q less) ]
+
+-- One trip of the inner loop: entry k gains the term of row u; the entries before it have u + 1
+-- terms, the ones after it still u.
+pub col_dot_step : (a b : List Float) (bo sb n c u k k' : ℕ) (ys : List Float) (va vb vy r : Float)
+    → k' ≡ k +ℕ 1
+    → k <ℕ c
+    → length ys ≡ c
+    → DotFits a 0 1 b (bo +ℕ k) sb n
+    → u <ℕ n
+    → get_elem? a u ≡ some va
+    → get_elem? b (bo +ℕ u *ℕ sb +ℕ k) ≡ some vb
+    → get_elem? ys k ≡ some vy
+    → ((q : ℕ) → q <ℕ k → ColAcc a b bo sb q (u +ℕ 1) ys)
+    → ((q : ℕ) → k ≤ℕ q → q <ℕ c → ColAcc a b bo sb q u ys)
+    → (is_nan (mul_add binary32 va vb vy) ≡ false → r ≡ mul_add binary32 va vb vy)
+    → ((q : ℕ) → q <ℕ k' → ColAcc a b bo sb q (u +ℕ 1) (set ys k r))
+      × ((q : ℕ) → k' ≤ℕ q → q <ℕ c → ColAcc a b bo sb q u (set ys k r))
+col_dot_step a b bo sb n c u k k' ys va vb vy r kk lt len fits lu ga gb gy done rest result =
+    let lk : k <ℕ length ys = omega in
+    let ey : get_or ys k float_zero ≡ vy =
+      some-injective _ _ (sym (get_elem?-eq-get_or ys float_zero lk) ∙ gy) in
+    let here = rest k omega lt in
+    let facc : IsFinite vy = subst IsFinite ey here.0 in
+    let close : real vy - dot_upto a 0 1 b (bo +ℕ k) sb u ≤± tol1 u (dot_size a 0 1 b (bo +ℕ k) sb u) =
+      subst (λ v. real v - dot_upto a 0 1 b (bo +ℕ k) sb u ≤± tol1 u (dot_size a 0 1 b (bo +ℕ k) sb u))
+        ey here.1 in
+    let ia : u ≡ 0 +ℕ u *ℕ 1 = omega in
+    let ga' : get_elem? a (0 +ℕ u *ℕ 1) ≡ some va = subst (λ o. get_elem? a o ≡ some va) ia ga in
+    let ib : bo +ℕ u *ℕ sb +ℕ k ≡ bo +ℕ k +ℕ u *ℕ sb = omega in
+    let gb' : get_elem? b (bo +ℕ k +ℕ u *ℕ sb) ≡ some vb = subst (λ o. get_elem? b o ≡ some vb) ib gb in
+    let step = dot_step a 0 1 b (bo +ℕ k) sb n u (u +ℕ 1) vy va vb r refl fits lu ga' gb' facc close result in
+    let new = col_here a b bo sb k (u +ℕ 1) ys r lk (step.1, step.2) in
+    (λ q hq.
+        let cases : (q ≡ k) ⊎ (q <ℕ k) = omega in
+        elim cases
+          [ inl same ↦ subst (λ p. ColAcc a b bo sb p (u +ℕ 1) (set ys k r)) (sym same) new
+          | inr less ↦ col_set a b bo sb q (u +ℕ 1) k ys r (inl less) (done q less) ],
+      λ q h1 h2.
+        let after : k <ℕ q = omega in
+        col_set a b bo sb q u k ys r (inr after) (rest q omega h2))
+
+-- After every row, entry q of ys is a against column q.
+pub cols_end : (a b : List Float) (bo sb n c u : ℕ) (ys : List Float)
+    → u ≡ n
+    → ((q : ℕ) → q <ℕ c → ColAcc a b bo sb q u ys)
+    → NearCols a b bo sb n c ys
+cols_end a b bo sb n c u ys all done q hq =
+    let p = done q hq in
+    let le : u ≤ℕ n = omega in
+    let ge : n ≤ℕ u = omega in
+    dot_end a 0 1 b (bo +ℕ q) sb n u (get_or ys q float_zero) le ge p.0 p.1

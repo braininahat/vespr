@@ -12,7 +12,8 @@ from Rattle.blocks.crate.needs use
     block-dense-2-requires-clause-fits-goal, block-add-requires-clause-fits-goal, block-layer_norm-2-requires-clause-fits-goal, block-dense-3-requires-clause-fits-goal, block-gelu-requires-clause-fits-goal, block-dense-4-requires-clause-fits-goal, block-add-2-requires-clause-fits-goal, block-returns-clause-output-goal, block-returns-clause-cache-goal, block-returns-clause-facts-goal,
     block-head-requires-clause-cache-goal, block-loop-h-preserved-goal, block-loop-j-preserved-goal,
     block-layer_norm-requires-clause-fits-goal, block-dense-requires-clause-fits-goal,
-    head-dot-requires-clause-fits-goal, head-dot-mixed-requires-clause-fits-goal, head-loop-i-preserved-goal, head-loop-u-preserved-goal, head-dot-mixed-requires-clause-fits-goal,
+    key_scores-dots_from-requires-clause-fits-goal, head-dot_cols-requires-clause-fits-goal, head-loop-i-preserved-goal,
+    head-not_nan_mul-deref_mut-goal, head-loop-u-preserved-goal,
     head-loop-i-preserved-goal, head-returns-clause-kept-goal, head-returns-clause-facts-goal
 from Rattle.blocks.crate.proofs.Heads use
     head_facts, mix_fits, mix_next, mix_ok, pushed_at, pushed_kept, score_fits, score_ok, scores_next
@@ -31,23 +32,47 @@ from std.Option use some
 from native.List use get_elem?
 from vespr.Faithful use NearSoftmax
 from std.List use []
-from Rattle.blocks.crate.proofs.Scale use eighth
+from Rattle.blocks.crate.proofs.Scale use eighth, finite_notnan
+from Rattle.blocks.specs use NearRowsFrom, ScoreOk
+from RattleTriples.Tests use T
+from RattleSep.Proofs.Ieee.Class use fits
 from RattleIeee.Arithmetic use mul
 from Rattle.lemmas.specs.Prelude use Float, binary32
 from native.List use get_or, length, length-set, set
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
-from std.Path use subst, subst₂, sym, ◌∙◌, ◌≡◌, ap
-from Prim.Native.Nat use ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from std.Path use subst, subst₂, sym, ◌∙◌, ◌≡◌, ap, refl
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from std.List use List
 
-pub head-dot-requires-clause-fits {𝓁} : head-dot-requires-clause-fits-goal {𝓁}
-head-dot-requires-clause-fits known =
+-- Entry u of the key scores ks, read as d through D ≡ ks, scaled by an eighth is score u.
+pub key_score_ok : (cache ks D : List Float) (l pos h u : ℕ) (d : Float)
+    → l < 12 → pos < 1024 → h < 12 → u < pos + 1
+    → RowsFit cache l (pos + 1)
+    → length ks ≡ pos + 1
+    → NearRowsFrom cache (l * 2359296 + pos * 2304 + h * 64) cache (l * 2359296 + 768 + h * 64) 2304 64 (pos + 1) ks
+    → D ≡ ks
+    → get_elem? D u ≡ some d
+    → T (fits binary32 d)
+    → ScoreOk cache l pos h u (mul binary32 d eighth)
+key_score_ok cache ks D l pos h u d hl hp hh hu fit len near eq got fd =
+    let lu : u < length ks = omega in
+    let ed : get_or ks u zero ≡ d = elem_is ks u d lu (subst (λ z. get_elem? z u ≡ some d) eq got) in
+    let ao = l * 2359296 + pos * 2304 + h * 64 in
+    let bo = l * 2359296 + 768 + h * 64 + u * 2304 in
+    let nd : NearDot cache ao 1 cache bo 1 64 d =
+      subst (λ g. NearDot cache ao 1 cache bo 1 64 g) ed (near u hu) in
+    score_ok cache l pos h u ao bo d hl hp hh omega refl omega fit fd nd
+
+pub head-not_nan_mul-deref_mut {𝓁} : head-not_nan_mul-deref_mut-goal {𝓁}
+head-not_nan_mul-deref_mut known =
     let r = known.requires in
-    let inv = known.loop-u.invariant in
     let test = known.loop-u-test.is in
     let n = known.n.is in
-    let base = known.base.is in
-    score_fits known.args.cache.now known.args.l known.args.pos known.args.h known.loop-u.u _ _
-      r.unnamed-1.0 r.unnamed-1.1 r.unnamed-1.2 omega omega omega r.cache
+    let ok = key_score_ok known.args.cache.now known.key_scores-t.result known.deref.result.now
+      known.args.l known.args.pos known.args.h known.loop-u.u known.element-value.value
+      r.unnamed-1.0 r.unnamed-1.1 r.unnamed-1.2 omega r.cache known.key_scores-t.ensures.value
+      known.key_scores-t.ensures.near known.deref.ensures.value known.element-value.is known.ranges-value.value.0 in
+    finite_notnan _ ok.0
 
 pub head-loop-u-preserved {𝓁} : head-loop-u-preserved-goal {𝓁}
 head-loop-u-preserved known =
@@ -55,11 +80,13 @@ head-loop-u-preserved known =
     let inv = known.loop-u.invariant in
     let test = known.loop-u-test.is in
     let n = known.n.is in
-    let base = known.base.is in
     let uu = known.u.is in
-    let ok = score_ok known.args.cache.now known.args.l known.args.pos known.args.h known.loop-u.u _ _ known.dot.result
-      r.unnamed-1.0 r.unnamed-1.1 r.unnamed-1.2 omega omega omega r.cache known.dot.range.0 known.dot.ensures.value in
-    let rr : Float = mul binary32 known.dot.result eighth in
+    let d = known.element-value.value in
+    let ok = key_score_ok known.args.cache.now known.key_scores-t.result known.deref.result.now
+      known.args.l known.args.pos known.args.h known.loop-u.u d
+      r.unnamed-1.0 r.unnamed-1.1 r.unnamed-1.2 omega r.cache known.key_scores-t.ensures.value
+      known.key_scores-t.ensures.near known.deref.ensures.value known.element-value.is known.ranges-value.value.0 in
+    let rr : Float = mul binary32 d eighth in
     let after : known.deref_mut.result.new ≡ known.borrow-deref_mut.new = known.deref_mut.ensures.after in
     let before : known.deref_mut.result.old ≡ known.loop-u.s = known.deref_mut.ensures.before in
     let is : known.borrow-deref_mut.new ≡ set known.loop-u.s known.loop-u.u rr =
@@ -71,6 +98,19 @@ head-loop-u-preserved known =
       (step, length-set _ _ _ ∙ inv.1,
         subst (λ w. ScoresUpto known.args.cache.now known.args.l known.args.pos known.args.h w (set known.loop-u.s known.loop-u.u rr))
           (sym uu) (scores_next _ _ _ _ _ _ _ lt inv.2 ok))
+
+pub key_scores-dots_from-requires-clause-fits {𝓁} : key_scores-dots_from-requires-clause-fits-goal {𝓁}
+key_scores-dots_from-requires-clause-fits known =
+    let r = known.requires in
+    let l = known.args.l in
+    let pos = known.args.pos in
+    let h = known.args.h in
+    let lt : length known.as_mut_slice.result.old ≡ pos + 1 =
+      ap length known.as_mut_slice.ensures.before ∙ known.vec!from_zero-t.ensures.len in
+    λ v hv.
+      score_fits known.args.cache.now l pos h v (l * 2359296 + pos * 2304 + h * 64)
+        (l * 2359296 + 768 + h * 64 + v * 2304)
+        r.unnamed-1.0 r.unnamed-1.1 r.unnamed-1.2 omega omega omega r.cache
 
 pub head-returns-clause-kept {𝓁} : head-returns-clause-kept-goal {𝓁}
 head-returns-clause-kept known =
@@ -204,23 +244,27 @@ block-loop-h-preserved known =
       known.as_mut_slice-3.result.old known.borrow-3.new test up he.value he.kept he.others he.done he.facts in
     (omega, subst₂ (λ k z. HeadsUpto c l pos k known.borrow-head.new known.borrow-head-2.new z) (sym hh) (sym en) nx)
 
-pub head-dot-mixed-requires-clause-fits {𝓁} : head-dot-mixed-requires-clause-fits-goal {𝓁}
-head-dot-mixed-requires-clause-fits known =
+pub head-dot_cols-requires-clause-fits {𝓁} : head-dot_cols-requires-clause-fits-goal {𝓁}
+head-dot_cols-requires-clause-fits known =
     let r = known.requires in
     let n = known.n.is in
     let base = known.base.is in
-    let inv = known.loop-i.invariant in
-    let test = known.loop-i-test.is in
+    let cache = known.args.cache.now in
     let P = known.borrow.new in
     let lp : length P ≡ known.n.result =
       known.softmax.ensures.value ∙ ap length known.as_mut_slice.ensures.before ∙ known.vec!from_zero-p.ensures.len in
     let bd : SoftmaxBounded P = known.softmax.ensures.bounded in
     let ep : known.as_slice-2.result.now ≡ P =
       known.as_slice-2.ensures.value ∙ known.as_mut_slice.ensures.after ∙ known.end-value in
-    let bo = known.base.result + 1536 + known.args.h * 64 + known.loop-i.i in
-    subst (λ z. DotFits z 0 1 known.args.cache.now bo 2304 known.n.result) (sym ep)
-      (mix_fits known.args.cache.now P known.args.l known.args.pos known.args.h known.loop-i.i known.n.result bo
-        r.unnamed-1.0 r.unnamed-1.1 r.unnamed-1.2 test n omega r.cache lp known.softmax.ensures.near.0 bd.0 bd.1)
+    let lv : length known.as_mut_slice-2.result.old ≡ 64 =
+      ap length known.as_mut_slice-2.ensures.before ∙ known.vec!from_zero-v.ensures.len in
+    let bo0 = known.base.result + 1536 + known.args.h * 64 in
+    λ q hq.
+      let q64 : q < 64 = subst (λ L. q < L) lv hq in
+      let fit = mix_fits cache P known.args.l known.args.pos known.args.h q known.n.result (bo0 + q)
+        r.unnamed-1.0 r.unnamed-1.1 r.unnamed-1.2 q64 n omega r.cache lp known.softmax.ensures.near.0 bd.0 bd.1 in
+      subst (λ z. DotFits z 0 1 cache (bo0 + q) 2304 (length z)) (sym ep)
+        (subst (λ m. DotFits P 0 1 cache (bo0 + q) 2304 m) (sym lp) fit)
 
 pub head-loop-i-preserved {𝓁} : head-loop-i-preserved-goal {𝓁}
 head-loop-i-preserved known =
@@ -241,10 +285,25 @@ head-loop-i-preserved known =
       known.softmax.ensures.value ∙ ap length known.as_mut_slice.ensures.before ∙ known.vec!from_zero-p.ensures.len in
     let bd : SoftmaxBounded p = subst SoftmaxBounded (sym pe) known.softmax.ensures.bounded in
     let ep : known.as_slice-2.result.now ≡ p = known.as_slice-2.ensures.value in
-    let bo = known.base.result + 1536 + h * 64 + i in
-    let rr = known.dot-mixed.result in
+    let bo0 = known.base.result + 1536 + h * 64 in
+    let bo = bo0 + i in
+    -- The entry read is entry i of v, which dot_cols filled.
+    let V = known.borrow-as_mut_slice-2.new in
+    let eV : V ≡ known.borrow-2.new = known.as_mut_slice-2.ensures.after ∙ known.end-value-2 in
+    let lv : length known.as_mut_slice-2.result.old ≡ 64 =
+      ap length known.as_mut_slice-2.ensures.before ∙ known.vec!from_zero-v.ensures.len in
+    let lV : length V ≡ 64 = ap length eV ∙ known.dot_cols.ensures.value ∙ lv in
+    let rr = known.element-value.value in
+    let eq : known.deref-mixed.result.now ≡ V = known.deref-mixed.ensures.value in
+    let ev : get_or V i zero ≡ rr =
+      elem_is V i rr omega (subst (λ z. get_elem? z i ≡ some rr) eq known.element-value.is) in
+    let iv : i < length known.as_mut_slice-2.result.old = omega in
+    let near1 = known.dot_cols.ensures.near i iv in
+    let near2 : NearDot p 0 1 cache bo 2304 (length p) (get_or known.borrow-2.new i zero) =
+      subst (λ z. NearDot z 0 1 cache bo 2304 (length z) (get_or known.borrow-2.new i zero)) ep near1 in
     let near : NearDot p 0 1 cache bo 2304 known.n.result rr =
-      subst (λ z. NearDot z 0 1 cache bo 2304 known.n.result rr) ep known.dot-mixed.ensures.value in
+      subst₂ (λ m g. NearDot p 0 1 cache bo 2304 m g) (ap length pe ∙ lp)
+        (ap (λ z. get_or z i zero) (sym eV) ∙ ev) near2 in
     let now = mix_ok cache p l pos h i known.n.result bo rr r.unnamed-1.1 r.unnamed-1.2 test n omega r.cache
       (ap length pe ∙ lp) bd.0 bd.1 near in
     let next = mix_next cache p known.args.mixed.old known.loop-i.mixed l pos h i rr r.unnamed-1.2 test r.unnamed-1.3

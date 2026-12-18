@@ -129,6 +129,39 @@ abbrev pub RowAcc : (xs ws : List Float) (o i : ℕ) (a : Float) → Type 0
 RowAcc xs ws o i a =
     IsFinite a × (real a -ℝ dot_upto xs 0 1 ws o 1 i ≤± tol1 i (dot_size xs 0 1 ws o 1 i))
 
+-- ---- a against columns of a matrix whose rows are sb apart
+
+-- Each of the c columns of b from bo on makes a dot product with a that stays in range: column q
+-- has the entries b[bo + q + u·sb].
+abbrev pub ColsFit : (a b : List Float) (bo sb n c : ℕ) → Type 0
+ColsFit a b bo sb n c = (q : ℕ) → q < c → DotFits a 0 1 b (bo + q) sb n
+
+-- Entry q of ys holds the first i terms of a against column q, within the tolerance of i terms.
+abbrev pub ColAcc : (a b : List Float) (bo sb q i : ℕ) (ys : List Float) → Type 0
+ColAcc a b bo sb q i ys =
+    IsFinite (get_or ys q zero)
+      × (real (get_or ys q zero) -ℝ dot_upto a 0 1 b (bo + q) sb i
+          ≤± tol1 i (dot_size a 0 1 b (bo + q) sb i))
+
+-- The first c entries of ys are the dot products of a with columns 0 to c − 1.
+abbrev pub NearCols : (a b : List Float) (bo sb n c : ℕ) (ys : List Float) → Type 0
+NearCols a b bo sb n c ys = (q : ℕ) → q < c → NearDot a 0 1 b (bo + q) sb n (get_or ys q zero)
+
+-- ---- n entries of a from ao against rows of b that start sr apart from bo
+
+-- Each of the c rows makes a dot product that stays in range: row v starts at bo + v·sr.
+abbrev pub RowsFrom : (a : List Float) (ao : ℕ) (b : List Float) (bo sr n c : ℕ) → Type 0
+RowsFrom a ao b bo sr n c = (v : ℕ) → v < c → DotFits a ao 1 b (bo + v * sr) 1 n
+
+-- An accumulator holding the first i terms of a from ao against the row of b from o on.
+abbrev pub DotAcc : (a : List Float) (ao : ℕ) (b : List Float) (o i : ℕ) (acc : Float) → Type 0
+DotAcc a ao b o i acc =
+    IsFinite acc × (real acc -ℝ dot_upto a ao 1 b o 1 i ≤± tol1 i (dot_size a ao 1 b o 1 i))
+
+-- The first c entries of ys are the dot products with rows 0 to c − 1.
+abbrev pub NearRowsFrom : (a : List Float) (ao : ℕ) (b : List Float) (bo sr n c : ℕ) (ys : List Float) → Type 0
+NearRowsFrom a ao b bo sr n c ys = (v : ℕ) → v < c → NearDot a ao 1 b (bo + v * sr) 1 n (get_or ys v zero)
+
 -- ---- Sums of two vectors, and the first best entry
 
 -- The entries of a list from offset o on: xs[o + j].
