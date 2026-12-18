@@ -1,0 +1,28 @@
+{
+ "commit": "35da7cf17d68337e4e1aebf6d93b6ac5569e0eb8",
+ "parent": "667fc0d89afc26244c2d4f08752e8b44e76eebbc",
+ "subject": "kernels: dense_cols eight rows at a time; blocks: the dense layers on six threads",
+ "time_utc": "2026-12-18T23:09:05Z",
+ "tokens_per_second": 95.85,
+ "first_token_seconds": 0.6142,
+ "threads": 7,
+ "tokens": 128,
+ "bench_raw": {
+  "threads": 7,
+  "runs": 5,
+  "tokens": 128,
+  "first_token_seconds": 0.6142,
+  "tokens_per_second": 95.85,
+  "output_bytes": 550
+ },
+ "build_seconds": 5.127933848,
+ "open_goals": 0,
+ "axioms": [],
+ "proof_lines": 18894,
+ "proof_files": 132,
+ "code_lines": 3108,
+ "spec_hash": "ef84d10291f26df4cbf7cdea6d9c3dd6fb1d9d26",
+ "contract_hash": "ad93145925a3a1cc8ff28a103198d9cf3a076ee565c4d7cebc5d0a2726ff3ac8",
+ "notes": [],
+ "gate_version": 1
+}
