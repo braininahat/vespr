@@ -40,3 +40,21 @@ where
         j += 1;
     }
 }
+
+/// Σᵢ a[ao + i·sa] · b[bo + i·sb] over i < n, with fused multiply-adds.
+#[total]
+pub fn dot<level l>(a: &[f32], ao: usize, sa: usize, b: &[f32], bo: usize, sb: usize, n: usize) -> f32
+where
+    l >= 1,
+    logic l
+    requires fits { specs.DotFits a.now ao sa b.now bo sb n }
+    ensures { specs.NearDot a.now ao sa b.now bo sb n result }
+{
+    let mut acc = 0.0f32;
+    let mut i = 0;
+    while i < n {
+        acc = a[ao + i * sa].mul_add(b[bo + i * sb], acc);
+        i += 1;
+    }
+    acc
+}

@@ -1,6 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Dense
+pub mod Dot
 
 from Rattle.kernels.crate.needs use
     dense_one-loop-i-init-goal, dense_one-loop-i-preserved-goal, dense_one-returns-goal,
@@ -8,7 +9,12 @@ from Rattle.kernels.crate.needs use
     dense-dense_one-y-requires-clause-fits-goal, dense-loop-j-preserved-goal,
     dense-returns-clause-near-goal
 from Rattle.kernels.crate.proofs.Dense use dense_start, dense_step, dense_end, upto_next
-from Rattle.kernels.specs use DenseFits, NearDenseUpto
+from Rattle.kernels.crate.proofs.Dot use dot_end, dot_start, dot_step, zero_bits
+from Rattle.kernels.crate.needs use
+    dot-loop-i-init-goal, dot-in_bounds-a-goal, dot-in_bounds-b-goal, dot-overflow_mul-i-goal,
+    dot-overflow_add-ao-goal, dot-overflow_mul-i-2-goal, dot-overflow_add-bo-goal,
+    dot-loop-i-preserved-goal, dot-returns-goal
+from Rattle.kernels.specs use DenseFits, IsFinite, NearDenseUpto
 from native.List use length
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 from std.Path use subst, sym, ◌∙◌, ◌≡◌
@@ -80,3 +86,53 @@ dense-returns-clause-near known =
     subst (λ q. NearDenseUpto xs ws bs (length known.args.y.old) (length known.args.y.old) q) (sym known.end-y)
       (subst (λ q. NearDenseUpto xs ws bs q q known.loop-j.y) inv.1
         (subst (λ q. NearDenseUpto xs ws bs known.len-m.result q known.loop-j.y) all inv.2))
+
+pub dot-loop-i-init {𝓁} : dot-loop-i-init-goal {𝓁}
+dot-loop-i-init known =
+    dot_start known.args.a.now known.args.ao known.args.sa known.args.b.now known.args.bo known.args.sb known.args.n
+
+pub dot-in_bounds-a {𝓁} : dot-in_bounds-a-goal {𝓁}
+dot-in_bounds-a known = (known.requires.fits.4 known.loop-i.i known.loop-i-test.is).0
+
+pub dot-in_bounds-b {𝓁} : dot-in_bounds-b-goal {𝓁}
+dot-in_bounds-b known = (known.requires.fits.4 known.loop-i.i known.loop-i-test.is).1
+
+pub dot-overflow_mul-i {𝓁} : dot-overflow_mul-i-goal {𝓁}
+dot-overflow_mul-i known =
+    let inside = (known.requires.fits.4 known.loop-i.i known.loop-i-test.is).0 in
+    let room = known.ranges.a-length in
+    let wide = known.wide_words.address_space in
+    omega
+
+pub dot-overflow_add-ao {𝓁} : dot-overflow_add-ao-goal {𝓁}
+dot-overflow_add-ao known =
+    let inside = (known.requires.fits.4 known.loop-i.i known.loop-i-test.is).0 in
+    let room = known.ranges.a-length in
+    omega
+
+pub dot-overflow_mul-i-2 {𝓁} : dot-overflow_mul-i-2-goal {𝓁}
+dot-overflow_mul-i-2 known =
+    let inside = (known.requires.fits.4 known.loop-i.i known.loop-i-test.is).1 in
+    let room = known.ranges.b-length in
+    omega
+
+pub dot-overflow_add-bo {𝓁} : dot-overflow_add-bo-goal {𝓁}
+dot-overflow_add-bo known =
+    let inside = (known.requires.fits.4 known.loop-i.i known.loop-i-test.is).1 in
+    let room = known.ranges.b-length in
+    omega
+
+pub dot-loop-i-preserved {𝓁} : dot-loop-i-preserved-goal {𝓁}
+dot-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    dot_step known.args.a.now known.args.ao known.args.sa known.args.b.now known.args.bo known.args.sb
+      known.args.n known.loop-i.i known.i.result known.loop-i.acc known.element-a.value
+      known.element-b.value known.mul_add-acc.result known.i.is known.requires.fits
+      known.loop-i-test.is known.element-a.is known.element-b.is inv.1 inv.2
+      known.mul_add-acc.ensures.number
+
+pub dot-returns {𝓁} : dot-returns-goal {𝓁}
+dot-returns known =
+    let inv = known.loop-i.invariant in
+    dot_end known.args.a.now known.args.ao known.args.sa known.args.b.now known.args.bo known.args.sb
+      known.args.n known.loop-i.i known.loop-i.acc inv.0 known.loop-i-test.is inv.1 inv.2

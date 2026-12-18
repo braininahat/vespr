@@ -63,3 +63,27 @@ NearDenseUpto xs ws bs m k ys = (j : ℕ) → j < k → NearDenseOne xs ws bs m 
 
 abbrev pub NearDenseAll : (xs ws bs : List Float) (m : ℕ) (ys : List Float) → Type 0
 NearDenseAll xs ws bs m ys = NearDenseUpto xs ws bs m m ys
+
+-- ---- Dot products with offsets and strides
+
+-- Entry i of a strided view of a list: xs[o + i·s].
+abbrev pub at : List Float → ℕ → ℕ → ℕ → ℝ
+at xs o s i = real (get_or xs (o + i * s) zero)
+
+-- The first k terms of Σᵢ a[ao + i·sa] · b[bo + i·sb], and the sum of their sizes.
+abbrev pub dot_upto : (a : List Float) (ao sa : ℕ) (b : List Float) (bo sb k : ℕ) → ℝ
+dot_upto a ao sa b bo sb k = sum (λ i. at a ao sa i *ℝ at b bo sb i) k
+
+abbrev pub dot_size : (a : List Float) (ao sa : ℕ) (b : List Float) (bo sb k : ℕ) → ℝ
+dot_size a ao sa b bo sb k = sum (λ i. abs (at a ao sa i *ℝ at b bo sb i)) k
+
+-- A dot product of n terms that stays in range, every index within its list.
+abbrev pub DotFits : (a : List Float) (ao sa : ℕ) (b : List Float) (bo sb n : ℕ) → Type 0
+DotFits a ao sa b bo sb n =
+    AllFinite a × AllFinite b × (dot_size a ao sa b bo sb n ≤ limit) × (n < 4194304)
+      × ((i : ℕ) → i < n → (ao + i * sa < length a) × (bo + i * sb < length b))
+
+-- r is finite and within the tolerance of a sum of n terms of the exact dot product.
+abbrev pub NearDot : (a : List Float) (ao sa : ℕ) (b : List Float) (bo sb n : ℕ) (r : Float) → Type 0
+NearDot a ao sa b bo sb n r =
+    IsFinite r × Near (sum_tol n (dot_size a ao sa b bo sb n)) (real r) (dot_upto a ao sa b bo sb n)
