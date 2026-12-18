@@ -83,3 +83,12 @@ abbrev pub Computed : Weights → (ℕ → ℕ) → ℕ → List Float → List 
 Computed w tokens n cache x =
     (e : Trace) × Prefix gpt2_small (meaning w) tokens n e × RowsAre cache e n
       × (0 < n → StreamFits 12 x × ((j : ℕ) → j < 768 → e.stream 12 (n - 1) j ≡ vec x j))
+
+-- After l blocks at pos, from cache0: the rows of the positions before pos as they were, block
+-- k's row at pos within the bound for k < l, and the facts of blocks 0 to l − 1.
+abbrev pub PosLoop : Weights → ℕ → ℕ → List Float → ℕ → List Float → List Float → Type 1
+PosLoop w token pos cache0 l cache x =
+    (l ≤ 12) × StreamFits l x × CacheFits cache
+      × ((k u j : ℕ) → k < 12 → u < pos → j < 2304 → row cache k u j ≡ row cache0 k u j)
+      × ((k j : ℕ) → k < l → j < 2304 → abs (row cache k pos j) ≤ℝ qkv_bound)
+      × PosFacts (meaning w) token pos (λ k u. row cache k u) l (vec x)

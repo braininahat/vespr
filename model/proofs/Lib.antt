@@ -1,4 +1,89 @@
-from RattleGenerated.Prelude use ThisTarget
+from RattleGenerated.Prelude use ThisTarget, inl, inr
 mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Pure
+pub mod Glue
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.List use get_elem?, get_or, length
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from Rattle.model.crate.needs use
+    token_at-returns-goal, position-add-requires-clause-fits-goal, position-loop-l-init-goal,
+    position-block-requires-clause-shaped-goal
+from Rattle.model.crate.proofs.Glue use add_fits, elem_is, joined_out, joined_prompt, pos_init
+from Rattle.kernels.specs use AddFits, NearAddAll
+from Rattle.model.specs use PosLoop
+from Rattle.layout.specs use BlockShaped, empty
+
+-- ---- token_at
+
+pub token_at-returns {𝓁} : token_at-returns-goal {𝓁}
+token_at-returns known =
+    let pre = known.requires in
+    let nonempty = pre.0 in
+    let inside = pre.1 in
+    let len = known.len.ensures.value in
+    let prompt = known.args.prompt.now in
+    let out = known.args.out.now in
+    let pos = known.args.pos in
+    elim known.if-pos-len.branch [
+      | inl way ↦
+          let lt0 = way.if-pos-len.is in
+          let lt : pos < length prompt = omega in
+          way.value-is ∙ joined_prompt prompt out pos way.element-prompt.value lt way.element-prompt.is
+      | inr way ↦
+          let ge0 = way.if-pos-len.is in
+          let ge : length prompt ≤ pos = omega in
+          let found = subst (λ q. get_elem? out (pos - q) ≡ some way.element-out.value)
+            way.len-else-pos-len.ensures.value way.element-out.is in
+          way.value-is ∙ joined_out prompt out pos way.element-out.value nonempty ge inside found
+    ]
+
+-- ---- position
+
+pub position-add-requires-clause-fits {𝓁} : position-add-requires-clause-fits-goal {𝓁}
+position-add-requires-clause-fits known =
+    let r = known.requires.unnamed-1 in
+    let w = known.args.w.now in
+    let len : length known.as_mut_slice.result.old ≡ 768 =
+      ap length known.as_mut_slice.ensures.before ∙ known.vec!from_zero-x.ensures.len in
+    let base = add_fits w known.args.token known.args.pos r.0 r.1 known.requires.shaped in
+    subst (λ q. AddFits known.as_slice.result.now (known.args.token * 768) known.as_slice-2.result.now
+        (known.args.pos * 768) q) (sym len)
+      (subst (λ q. AddFits known.as_slice.result.now (known.args.token * 768) q (known.args.pos * 768) 768)
+        (sym known.as_slice-2.ensures.value)
+        (subst (λ q. AddFits q (known.args.token * 768) w.wpe (known.args.pos * 768) 768)
+          (sym known.as_slice.ensures.value) base))
+
+pub position-loop-l-init {𝓁} : position-loop-l-init-goal {𝓁}
+position-loop-l-init known =
+    let r = known.requires.unnamed-1 in
+    let w = known.args.w.now in
+    let x = known.borrow-as_mut_slice.new in
+    let same : known.borrow.new ≡ x = sym (known.as_mut_slice.ensures.after ∙ known.end-value) in
+    let len : length x ≡ 768 =
+      ap length (sym same) ∙ known.borrow.length ∙ ap length known.as_mut_slice.ensures.before
+        ∙ known.vec!from_zero-x.ensures.len in
+    let near0 = known.add.ensures.near in
+    let near1 : NearAddAll w.wte (known.args.token * 768) w.wpe (known.args.pos * 768) known.borrow.new =
+      subst (λ q. NearAddAll w.wte (known.args.token * 768) q (known.args.pos * 768) known.borrow.new)
+        known.as_slice-2.ensures.value
+        (subst (λ q. NearAddAll q (known.args.token * 768) known.as_slice-2.result.now (known.args.pos * 768) known.borrow.new)
+          known.as_slice.ensures.value near0) in
+    let near : NearAddAll w.wte (known.args.token * 768) w.wpe (known.args.pos * 768) x =
+      subst (λ q. NearAddAll w.wte (known.args.token * 768) w.wpe (known.args.pos * 768) q) same near1 in
+    pos_init w known.args.token known.args.pos known.args.cache.old x r.0 r.1 known.requires.shaped
+      known.requires.cache len near
+
+pub position-block-requires-clause-shaped {𝓁} : position-block-requires-clause-shaped-goal {𝓁}
+position-block-requires-clause-shaped known =
+    let shaped = known.requires.shaped in
+    let l = known.loop-l.l in
+    let lt = known.loop-l-test.is in
+    let h : known.deref.result.now ≡ known.args.w.now.blocks = known.deref.ensures.value in
+    let found = subst (λ q. get_elem? q l ≡ some known.element-value.value) h known.element-value.is in
+    let len = shaped.2 in
+    let is : get_or known.args.w.now.blocks l empty ≡ known.element-value.value =
+      elem_is known.args.w.now.blocks l known.element-value.value empty omega found in
+    subst (λ b. BlockShaped b) is (shaped.3 l lt)
