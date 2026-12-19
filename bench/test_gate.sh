@@ -38,6 +38,9 @@ printf "bench/rejections.jsonl\nbench/out/\nbazel-bin\n" >.gitignore
 printf 'spec v1\n' >spec/src/S.antt
 printf 'fn main() -> u8\n    always io { specs.X }\n{\n    work(1);\n}\n' >app/src/main.rt
 printf 'pred lib\n' >app/specs/Lib.antt
+mkdir -p logits/src logits/specs
+printf 'fn main() -> u8\n    always io { specs.L }\n{\n    logits();\n}\n' >logits/src/main.rt
+printf 'pred logits\n' >logits/specs/Lib.antt
 printf 'proof a\nproof b\n' >kernels/proofs/K.antt
 printf 'judge\n' >tests/t.py; printf '{}\n' >reference/expected.json; printf 'bench\n' >bench/run.py
 echo 100 >kernels/src/speed.rt
@@ -66,7 +69,7 @@ echo "{\"threads\": 7, \"tokens\": 128, \"first_token_seconds\": 0.5, \"tokens_p
 B
 chmod +x "$T"/fake/*.sh
 export GATE_BUILD_CMD="$T/fake/build.sh" GATE_TEST_CMD="$T/fake/test.sh <binary>" GATE_BENCH_CMD="$T/fake/bench.sh <binary>"
-export GATE_WORKTREE_PARENT=$T/wt GATE_PYTHON=$PY
+export GATE_WORKTREE_PARENT=$T/wt GATE_PYTHON=$PY GATE_LOGITS_TEST_CMD=
 mkdir -p "$GATE_WORKTREE_PARENT"
 git add -A; git commit -qm base
 cur=$(git rev-parse HEAD)
@@ -126,6 +129,10 @@ commit_with "contract" 'echo 200 >kernels/src/speed.rt; sed -i "s/always io/alwa
 expect "5a main contract change rejected" reject-contract
 commit_with "body only" 'echo 200 >kernels/src/speed.rt; sed -i "s/work(1)/work(2)/" app/src/main.rt'
 expect "5b change inside main body accepted" accept
+commit_with "logits contract" 'echo 300 >kernels/src/speed.rt; sed -i "s/specs.L/specs.M/" logits/src/main.rt'
+expect "5c the logits program's contract change rejected" reject-contract
+commit_with "logits specs" 'echo 300 >kernels/src/speed.rt; echo weaker >>logits/specs/Lib.antt'
+expect "5d logits/specs change rejected" reject-contract
 commit_with "app/specs" 'echo 300 >kernels/src/speed.rt; echo weaker >>app/specs/Lib.antt'
 expect "6 app/specs change rejected" reject-contract
 commit_with "axiom" 'echo 300 >kernels/src/speed.rt; echo "fn z() { axiom }" >app/src/z.rt'
