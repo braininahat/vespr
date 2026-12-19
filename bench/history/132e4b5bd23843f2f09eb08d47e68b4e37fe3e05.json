@@ -1,0 +1,42 @@
+{
+ "commit": "132e4b5bd23843f2f09eb08d47e68b4e37fe3e05",
+ "parent": "7494b0dd162fed10560e0fc1e387059f78eddb20",
+ "subject": "model: drafts that guess the separator after a new token; passes of up to 32 positions with width doubling; kernels: dots and dots2 by rows4",
+ "time_utc": "2026-12-19T13:29:44Z",
+ "tokens_per_second": 531.989,
+ "first_token_seconds": 0.5713,
+ "threads": 7,
+ "tokens": 128,
+ "bench_raw": {
+  "threads": 7,
+  "runs": 5,
+  "tokens": 128,
+  "first_token_seconds": 0.5713,
+  "tokens_per_second": 531.989,
+  "output_bytes": 550,
+  "pairs_base_candidate": [
+   [
+    392.337,
+    530.057
+   ],
+   [
+    413.592,
+    533.921
+   ]
+  ]
+ },
+ "build_seconds": 2.9469798,
+ "open_goals": 0,
+ "axioms": [],
+ "proof_lines": 30955,
+ "proof_files": 159,
+ "code_lines": 6003,
+ "spec_hash": "9dda9f4ef9475c3cd06d64fde116d1fb1f3104ec",
+ "contract_hash": "1540032d42444d3a3219177ed20e881ca40bc4fec1f1b162ff7a7b0a0dd5901c",
+ "notes": [
+  "prompt 5: base 132.819, candidate 140.435 tok/s",
+  "prompt 10: base 100.86, candidate 201.375 tok/s"
+ ],
+ "binary_sha256": "5da74493ff02b9e172eb9b306f119d59f23b61dfa4dcb3ed2fb6e4b316f83639",
+ "gate_version": 2
+}
