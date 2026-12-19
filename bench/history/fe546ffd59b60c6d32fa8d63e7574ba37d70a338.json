@@ -1,0 +1,42 @@
+{
+ "commit": "fe546ffd59b60c6d32fa8d63e7574ba37d70a338",
+ "parent": "7a99f6ceee2e7d8b674b8e57f31dca1ce7c12574",
+ "subject": "blocks: the n-stream MLP returns only its sums; model: each logits thread finds its rows' first best",
+ "time_utc": "2026-12-19T14:45:42Z",
+ "tokens_per_second": 637.42,
+ "first_token_seconds": 0.5795,
+ "threads": 7,
+ "tokens": 128,
+ "bench_raw": {
+  "threads": 7,
+  "runs": 5,
+  "tokens": 128,
+  "first_token_seconds": 0.5795,
+  "tokens_per_second": 637.42,
+  "output_bytes": 550,
+  "pairs_base_candidate": [
+   [
+    544.06,
+    651.176
+   ],
+   [
+    512.368,
+    623.664
+   ]
+  ]
+ },
+ "build_seconds": 2.923757661,
+ "open_goals": 0,
+ "axioms": [],
+ "proof_lines": 31421,
+ "proof_files": 161,
+ "code_lines": 5997,
+ "spec_hash": "9dda9f4ef9475c3cd06d64fde116d1fb1f3104ec",
+ "contract_hash": "1540032d42444d3a3219177ed20e881ca40bc4fec1f1b162ff7a7b0a0dd5901c",
+ "notes": [
+  "prompt 5: base 134.163, candidate 135.809 tok/s",
+  "prompt 10: base 198.841, candidate 219.269 tok/s"
+ ],
+ "binary_sha256": "9e907f40a7c98a83fde21f932a1824a1f0cfe72dfc053a378e36032e16596782",
+ "gate_version": 2
+}
