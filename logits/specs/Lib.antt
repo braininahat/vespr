@@ -1,0 +1,44 @@
+-- What `logits WEIGHTS VOCAB MERGES` claims: with these, `main`'s contract says everything.
+-- The Spec's Prints and Refuses (spec/src/Logits.antt) state the answer from the bytes read.
+from Prim.Native.Nat use ℕ, ◌<◌
+from native.List use get_or, length
+from std.List use List, [], ◌∷◌
+from std.Logic use Empty
+from std.Path use ◌≡◌
+from RattleIeee.Bits use of_bits
+from RattleIeee.Float use binary32
+from Rattle.core.specs.Numbers.Bits use of_f32
+from Rattle.lemmas.specs.Prelude use Float
+from Rattle.kernels.specs use zero
+use vespr.Logits as Logits
+
+-- The files it reads: its first three arguments after its own name.
+abbrev pub paths_in : (arguments : List (List ℕ)) → List (List ℕ)
+paths_in (_ ∷ weights ∷ vocab ∷ merges ∷ _) = [ weights, vocab, merges ]
+paths_in _ = []
+
+-- It was given fewer than three.
+abbrev pub TooFew : (arguments : List (List ℕ)) → Type 0
+TooFew arguments = length arguments < 4
+
+-- It prints `out`, by the Spec, given the three files' bytes and the prompt.
+abbrev pub Answers : (arguments : List (List ℕ)) (contents : List (List ℕ)) (prompt out : List ℕ) → Type 1
+Answers arguments [ weights, vocab, merges ] prompt out = Logits.Prints weights vocab merges prompt out
+Answers _ _ _ _ = Empty {1}
+
+-- The Spec refuses these bytes.
+abbrev pub Refuses : (arguments : List (List ℕ)) (contents : List (List ℕ)) (prompt : List ℕ) → Type 1
+Refuses arguments [ weights, vocab, merges ] prompt = Logits.Refuses weights vocab merges prompt
+Refuses _ _ _ = Empty {1}
+
+-- ---- For the code's own functions, not part of the claim
+
+-- The lines of the floats' bits.
+abbrev pub float_lines : List Float → List ℕ
+float_lines xs = Logits.lines (λ v. of_f32 (get_or xs v zero)) (length xs)
+
+-- Each float has 32 bits, and is what they read back as.
+abbrev pub ReadsBack : List Float → Type 0
+ReadsBack xs =
+    (v : ℕ) → v < length xs
+    → (of_f32 (get_or xs v zero) < 4294967296) × (of_bits binary32 (of_f32 (get_or xs v zero)) ≡ get_or xs v zero)

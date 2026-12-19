@@ -1,0 +1,154 @@
+-- A finite f32's bits, and its value as the Spec reads it (spec/src/Safetensors.antt's f32_value).
+-- Adapted from weights/proofs/Bits.antt, which covers only moderate weights; logits may be larger.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, ◌^◌
+from RattleIeee.Bits use of_bits, of_fields
+from RattleIeee.Float use Float, binary32, down, fin, inf, nan, up
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from RattleSep.Proofs.Ieee.Exact use HasValue, odd_sign
+from RattleSep.Proofs.Ieee.Numbers use pow_pos
+from RattleFloats.Value use IsFinite, signed, val
+from native.Rat use sound, ◌//◌
+from std.Bool use Bool, cond, false, true
+from std.Path use ◌≡◌, refl, ap, sym, ◌∙◌, subst
+from native.Bool use eqb, leb, eqb-eq-false_iff, eqb-eq-true_iff, leb-eq-false_iff, leb-eq-true_iff
+from native.Nat use mul_assoc, pow-add
+from RattleIeee.Round use odd
+from RattleFloats.Rounds use real
+from reals.Field.CompleteField use operations, neg, rat, whole
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+use reals.Field.RatField
+from reals.Field.RatField use ℚ_field
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use ℚ
+from vespr.Safetensors use f32_value
+
+-- a / b and c / d are the same number.
+div_same : (a b c d : ℕ) → 0 < b → 0 < d → a * d ≡ c * b → a // b ≡ c // d
+unfolding ◌//◌
+div_same a zero c d hb hd e = absurd omega
+div_same a (suc b) c zero hb hd e = absurd omega
+div_same a (suc b) c (suc d) hb hd e = sound omega
+
+down_pos : (e : ℤ) → 0 < down e
+down_pos (pos k) = omega
+down_pos (negsuc k) = pow_pos (suc k)
+
+val_of : (x : Float) (s : Bool) (a c : ℕ) → 0 < c → HasValue x s a c → IsFinite x × (val x ≡ signed s (a // c))
+unfolding val
+val_of (nan _ _ _) s a c hc h = absurd h
+val_of (inf _) s a c hc h = absurd h
+val_of (fin sign m e) s a c hc h =
+    (tt, ap (λ b. signed b ((m * up e) // down e)) h.0 ∙ ap (signed s) (div_same (m * up e) (down e) a c (down_pos e) hc h.1))
+
+-- The size of an f32 with exponent field e and fraction m, as the Spec writes it.
+abbrev size : ℕ → ℕ → ℝ
+size e m =
+    cond (eqb e 0) (rat (m // 2 ^ 149))
+      (cond (leb 150 e) (whole ((m + 8388608) * 2 ^ (e - 150)))
+        (rat ((m + 8388608) // 2 ^ (150 - e))))
+
+rat-neg : (q : ℚ) → rat {R = ℝ} (Q.neg q) ≡ neg (rat q)
+rat-neg = unfold operations ℚ_field in RatField.rat-neg ℝ
+
+rat_signed : (s : Bool) (q : ℚ) → rat {R = ℝ} (signed s q) ≡ cond s (neg (rat q)) (rat q)
+rat_signed false q = refl
+rat_signed true q = rat-neg q
+
+shift : (m x : ℕ) → x ≤ 148 → (8388608 + m) * 2 ^ x * 2 ^ (150 - suc x) ≡ (m + 8388608) * 2 ^ 149
+shift m x h =
+    let total : x + (150 - suc x) ≡ 149 = omega in
+    let comm : 8388608 + m ≡ m + 8388608 = omega in
+    let split : 2 ^ x * 2 ^ (150 - suc x) ≡ 2 ^ 149 =
+      sym (pow-add 2 x (150 - suc x)) ∙ ap (λ k. 2 ^ k) total in
+    mul_assoc (8388608 + m) (2 ^ x) (2 ^ (150 - suc x)) ∙ ap (λ k. (8388608 + m) * k) split
+      ∙ ap (λ k. k * 2 ^ 149) comm
+
+-- For a large exponent, the value is a whole number.
+grow : (m x : ℕ) → 149 ≤ x → (8388608 + m) * 2 ^ x * 1 ≡ (m + 8388608) * 2 ^ (suc x - 150) * 2 ^ 149
+grow m x h =
+    let total : suc x - 150 + 149 ≡ x = omega in
+    let comm : 8388608 + m ≡ m + 8388608 = omega in
+    let split : 2 ^ (suc x - 150) * 2 ^ 149 ≡ 2 ^ x =
+      sym (pow-add 2 (suc x - 150) 149) ∙ ap (λ k. 2 ^ k) total in
+    let one : (8388608 + m) * 2 ^ x * 1 ≡ (8388608 + m) * 2 ^ x = omega in
+    one ∙ ap (λ k. (8388608 + m) * k) (sym split) ∙ sym (mul_assoc (8388608 + m) (2 ^ (suc x - 150)) (2 ^ 149))
+      ∙ ap (λ k. k * 2 ^ (suc x - 150) * 2 ^ 149) comm
+
+-- A finite f32 from its fields: its value, as the Spec writes it.
+fields_suc : (s : Bool) (x m : ℕ) → suc x < 255 → m < 8388608 → (b : Bool) → leb 150 (suc x) ≡ b
+    → IsFinite (of_fields binary32 s (suc x) m)
+      × (real (of_fields binary32 s (suc x) m) ≡ cond s (neg (size (suc x) m)) (size (suc x) m))
+fields_suc s x m h hm true big =
+    let not_top : eqb (suc x) 255 ≡ false = (eqb-eq-false_iff (suc x) 255).1 (λ e. absurd omega) in
+    let not_zero : eqb (suc x) 0 ≡ false = (eqb-eq-false_iff (suc x) 0).1 (λ e. absurd omega) in
+    let v = val_of (odd 24 s (8388608 + m) x 149) s ((8388608 + m) * 2 ^ x) (2 ^ 149) (pow_pos 149)
+      (odd_sign 24 s (8388608 + m) x 149) in
+    let ge : 150 ≤ suc x = (leb-eq-true_iff 150 (suc x)).0 big in
+    let n : ℕ = (m + 8388608) * 2 ^ (suc x - 150) in
+    let same : ((8388608 + m) * 2 ^ x) // 2 ^ 149 ≡ n // 1 =
+      div_same _ _ _ _ (pow_pos 149) omega (grow m x omega) in
+    (rw not_top v.0,
+      rw (not_top, not_zero, big) (ap rat (v.1 ∙ ap (λ q. signed s q) same) ∙ rat_signed s (n // 1)))
+fields_suc s x m h hm false big =
+    let not_top : eqb (suc x) 255 ≡ false = (eqb-eq-false_iff (suc x) 255).1 (λ e. absurd omega) in
+    let not_zero : eqb (suc x) 0 ≡ false = (eqb-eq-false_iff (suc x) 0).1 (λ e. absurd omega) in
+    let v = val_of (odd 24 s (8388608 + m) x 149) s ((8388608 + m) * 2 ^ x) (2 ^ 149) (pow_pos 149)
+      (odd_sign 24 s (8388608 + m) x 149) in
+    let lt : suc x < 150 = (leb-eq-false_iff 150 (suc x)).0 big in
+    let same : ((8388608 + m) * 2 ^ x) // 2 ^ 149 ≡ (m + 8388608) // 2 ^ (150 - suc x) =
+      div_same _ _ _ _ (pow_pos 149) (pow_pos (150 - suc x)) (shift m x omega) in
+    (rw not_top v.0,
+      rw (not_top, not_zero, big)
+        (ap rat (v.1 ∙ ap (λ q. signed s q) same) ∙ rat_signed s ((m + 8388608) // 2 ^ (150 - suc x))))
+
+fields_value : (s : Bool) (e m : ℕ) → e < 255 → m < 8388608
+    → IsFinite (of_fields binary32 s e m) × (real (of_fields binary32 s e m) ≡ cond s (neg (size e m)) (size e m))
+fields_value s zero m h hm =
+    let v = val_of (odd 24 s m 0 149) s (m * 2 ^ 0) (2 ^ 149) (pow_pos 149) (odd_sign 24 s m 0 149) in
+    let one : m * 2 ^ 0 ≡ m = omega in
+    (v.0, ap rat (v.1 ∙ ap (λ q. signed s q) (ap (λ k. k // 2 ^ 149) one)) ∙ rat_signed s (m // 2 ^ 149))
+fields_value s (suc x) m h hm = fields_suc s x m h hm (leb 150 (suc x)) refl
+
+sign_cases : (u : ℕ) → u < 4294967296 → (b : Bool) → leb 2147483648 u ≡ b → b ≡ eqb (u / 2147483648) 1
+sign_cases u h true e =
+    let big : 2147483648 ≤ u = (leb-eq-true_iff 2147483648 u).0 e in
+    let one : u / 2147483648 ≡ 1 = omega in
+    sym ((eqb-eq-true_iff (u / 2147483648) 1).1 one)
+sign_cases u h false e =
+    let small : u < 2147483648 = (leb-eq-false_iff 2147483648 u).0 e in
+    let zero : u / 2147483648 ≡ 0 = omega in
+    rw zero refl
+
+-- An infinity or a NaN is not finite.
+top_cases : (s : Bool) (m : ℕ) (b : Bool) → eqb m 0 ≡ b → IsFinite (of_fields binary32 s 255 m) → ⊥
+top_cases s m true z h = absurd (rw z at h)
+top_cases s m false z h = absurd (rw z at h)
+
+-- So a finite f32's exponent field is below 255.
+exp_cases : (s : Bool) (e m : ℕ) → e ≤ 255 → IsFinite (of_fields binary32 s e m) → (b : Bool) → eqb e 255 ≡ b
+    → e < 255
+exp_cases s e m le isf true top =
+    let is : e ≡ 255 = (eqb-eq-true_iff e 255).0 top in
+    absurd (top_cases s m (eqb m 0) refl (subst (λ k. IsFinite (of_fields binary32 s k m)) is isf))
+exp_cases s e m le isf false top =
+    let isnt = (eqb-eq-false_iff e 255).0 top in
+    omega
+
+-- The bits of a finite f32: its exponent field is not all ones, and its value is f32_value's.
+pub bits_value : (u : ℕ) → u < 4294967296 → IsFinite (of_bits binary32 u)
+    → (u / 8388608 % 256 < 255) × (real (of_bits binary32 u) ≡ f32_value u)
+bits_value u h finite =
+    let e = u / 8388608 % 256 in
+    let mm = u % 8388608 in
+    let s = eqb (u / 2147483648) 1 in
+    let hm : mm < 8388608 = omega in
+    let field : u % 2147483648 / 8388608 ≡ e = omega in
+    let sign : leb 2147483648 u ≡ s = sign_cases u h (leb 2147483648 u) refl in
+    let shape : of_bits binary32 u ≡ of_fields binary32 s e mm =
+      ap (λ b. of_fields binary32 b (u % 2147483648 / 8388608) mm) sign ∙ ap (λ x. of_fields binary32 s x mm) field in
+    let fin' : IsFinite (of_fields binary32 s e mm) = subst IsFinite shape finite in
+    let le : e ≤ 255 = omega in
+    let below : e < 255 = exp_cases s e mm le fin' (eqb e 255) refl in
+    let F = fields_value s e mm below hm in
+    (below, ap real shape ∙ F.1)

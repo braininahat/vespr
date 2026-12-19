@@ -1,0 +1,122 @@
+-- The answers for `in_vocab`, `hex_lines` and `push_line`.
+from RattleGenerated.Prelude use ThisTarget
+mod Helpers ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, suc, zero, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use inl, inr
+from Rattle.logits.crate.needs use
+    in_vocab-returns-then-ids-ge50257-clause-no-goal, in_vocab-loop-k-preserved-goal,
+    hex_lines-loop-v-init-goal, hex_lines-loop-v-preserved-goal, push_line-returns-goal
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, length
+from std.List use List, [], ◌++◌, ◌∷◌, append_assoc
+from std.Option use some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from RattleIeee.Bits use of_bits
+from RattleIeee.Float use binary32
+from RattleSep.Proofs.Ieee.Bits use of_bits-to_bits
+from Rattle.core.specs.Numbers.Bits use of_f32
+from Rattle.lemmas.specs.Prelude use Float
+from Rattle.kernels.specs use zero as fzero
+from vespr.Logits use hex_digit, hex_line, lines
+from Rattle.logits.crate.proofs.Utf8 use split
+
+-- ---- Lemmas
+
+-- An element that get_elem? finds is the one get_or reads.
+pub elem_is : {A : Type 0} (xs : List A) (i : ℕ) (v d : A) → i < length xs → get_elem? xs i ≡ some v
+    → get_or xs i d ≡ v
+elem_is xs i v d lt found = some-injective _ _ (sym (get_elem?-eq-get_or xs d lt) ∙ found)
+
+-- One more item pushed after xs.
+pub pushed : {A : Type 0} (o b c xs : List A) (a : A) → b ≡ o ++ xs → c ≡ b ++ (a ∷ []) → c ≡ o ++ (xs ++ (a ∷ []))
+pushed o b c xs a hb hc = hc ∙ ap (λ q. q ++ (a ∷ [])) hb ∙ append_assoc o xs (a ∷ [])
+
+-- ---- in_vocab
+
+pub in_vocab-returns-then-ids-ge50257-clause-no {𝓁} : in_vocab-returns-then-ids-ge50257-clause-no-goal {𝓁}
+in_vocab-returns-then-ids-ge50257-clause-no known _ all =
+    let ids = known.args.ids.now in
+    let k = known.loop-k.k in
+    let lt : k < length ids = omega only (known.loop-k-test.is, known.len.ensures.value) in
+    let g : get_elem? ids k ≡ some (get_or ids k 0) = get_elem?-eq-get_or ids 0 lt in
+    let same : get_or ids k 0 ≡ known.element-ids.value = cc only (sym g ∙ known.element-ids.is) in
+    let small = all k lt in
+    let big = known.if-ids-ge50257.is in
+    absurd (omega only (same, small, big))
+
+pub in_vocab-loop-k-preserved {𝓁} : in_vocab-loop-k-preserved-goal {𝓁}
+in_vocab-loop-k-preserved known =
+    let ids = known.args.ids.now in
+    let k = known.loop-k.k in
+    let inv = known.loop-k.invariant in
+    let lt : k < length ids = omega only (known.loop-k-test.is, known.len.ensures.value) in
+    let g : get_elem? ids k ≡ some (get_or ids k 0) = get_elem?-eq-get_or ids 0 lt in
+    let same : get_or ids k 0 ≡ known.element-ids.value = cc only (sym g ∙ known.element-ids.is) in
+    let small = known.if-ids-ge50257.is in
+    (omega only (known.k.is, lt),
+     λ j hj.
+       let kr = known.k.is in
+       elim (split j k) [
+       | inl less ↦ inv.1 j less
+       | inr more ↦
+           let e : j ≡ k = omega only (more, hj, kr) in
+           rw e (omega only (same, small))
+       ])
+
+-- ---- push_line
+
+pub push_line-returns {𝓁} : push_line-returns-goal {𝓁}
+push_line-returns known =
+    let o = known.args.out.old in
+    let s1 = known.push.ensures.value ∙ refl in
+    let s2 = pushed o _ _ _ _ s1 known.push-2.ensures.value in
+    let s3 = pushed o _ _ _ _ s2 known.push-3.ensures.value in
+    let s4 = pushed o _ _ _ _ s3 known.push-4.ensures.value in
+    let s5 = pushed o _ _ _ _ s4 known.push-5.ensures.value in
+    let s6 = pushed o _ _ _ _ s5 known.push-6.ensures.value in
+    let s7 = pushed o _ _ _ _ s6 known.push-7.ensures.value in
+    let s8 = pushed o _ _ _ _ s7 known.push-8.ensures.value in
+    let s9 = pushed o _ _ _ _ s8 known.push-9.ensures.value in
+    let u = known.args.u in
+    let d0 : u % 16 ≡ u / 1 % 16 = omega in
+    rw (known.hex_digit.ensures.value, known.hex_digit-2.ensures.value, known.hex_digit-3.ensures.value,
+        known.hex_digit-4.ensures.value, known.hex_digit-5.ensures.value, known.hex_digit-6.ensures.value,
+        known.hex_digit-7.ensures.value, known.hex_digit-8.ensures.value, d0) at s9
+
+-- ---- hex_lines
+
+pub hex_lines-loop-v-init {𝓁} : hex_lines-loop-v-init-goal {𝓁}
+unfolding lines
+hex_lines-loop-v-init known = (omega, known.new-out.ensures.value, λ j hj. absurd omega)
+
+pub hex_lines-loop-v-preserved {𝓁} : hex_lines-loop-v-preserved-goal {𝓁}
+unfolding lines
+hex_lines-loop-v-preserved known =
+    let all = known.args.all.now in
+    let v = known.loop-v.v in
+    let inv = known.loop-v.invariant in
+    let lenv = known.len.ensures.value in
+    let test = known.loop-v-test.is in
+    let next = known.v.is in
+    let x = known.element-all.value in
+    let at : get_or all v fzero ≡ x = elem_is all v x fzero omega known.element-all.is in
+    let bits : known.to_bits-bits.result ≡ of_f32 (get_or all v fzero) =
+      known.to_bits-bits.ensures.value ∙ ap of_f32 (sym at) in
+    let b : ℕ → ℕ = λ j. of_f32 (get_or all j fzero) in
+    let out : known.borrow-push_line.new ≡ lines b (suc v) =
+      known.push_line.ensures.value ∙ ap (λ q. q ++ hex_line known.to_bits-bits.result) inv.1
+        ∙ ap (λ q. lines b v ++ hex_line q) bits in
+    let back : of_bits binary32 (of_f32 (get_or all v fzero)) ≡ get_or all v fzero =
+      subst (λ y. of_bits binary32 (of_f32 y) ≡ y) (sym at) (of_bits-to_bits binary32 x known.ranges-all.value.0) in
+    let r = known.to_bits-bits.range in
+    let small : of_f32 (get_or all v fzero) < 4294967296 = subst (λ n. n < 4294967296) bits r in
+    let sv : suc v ≡ known.v.result = omega in
+    (omega,
+     subst (λ m. known.borrow-push_line.new ≡ lines b m) sv out,
+     λ j hj. elim (split j v) [
+       | inl less ↦ inv.2 j less
+       | inr more ↦
+           let e : j ≡ v = omega in
+           subst (λ k. (of_f32 (get_or all k fzero) < 4294967296)
+               × (of_bits binary32 (of_f32 (get_or all k fzero)) ≡ get_or all k fzero)) (sym e) (small, back)
+       ])
