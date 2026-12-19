@@ -1,0 +1,95 @@
+-- Both streams' attention: the second stream's facts once its pairs are glued, and once both rows
+-- are in the cache.
+from Prim.Native.Nat use ℕ, ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌-◌ as ◌-ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
+from Rattle.lemmas.specs.Prelude use Float, ap, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌, List
+from std.Logic use inl, inr, ◌⊎◌
+from std.List use []
+from native.List use get_or, length
+from Rattle.kernels.specs use NearDenseAll, NearDenseOne, zero
+from Rattle.layout.types use Block
+from Rattle.blocks.specs use AttnDone, AttnDoneZ, AttnShareZ, Before, HeadOn, RowIs, RowsFit, Sees
+
+-- The six pairs' work for the second stream, as its attention's facts: its heads read the first
+-- stream's keys kx and values vx, which qkvx holds.
+pub attn_done_z : (z : List Float) (b : Block) (cache : List Float) (l pos : ℕ)
+    (kx vx qkvx q k v : List Float) (scores weights : List (List Float)) (mixed part qkv attended : List Float)
+    → AttnShareZ z b cache l pos 0 6 5 kx vx q k v scores weights mixed part
+    → ((j : ℕ) → j <ℕ 768 → get_or qkvx (768 +ℕ j) zero ≡ get_or kx j zero)
+    → ((j : ℕ) → j <ℕ 768 → get_or qkvx (1536 +ℕ j) zero ≡ get_or vx j zero)
+    → length qkv ≡ 2304
+    → ((j : ℕ) → j <ℕ 768 → get_or qkv j zero ≡ get_or q j zero)
+    → ((j : ℕ) → j <ℕ 768 → get_or qkv (768 +ℕ j) zero ≡ get_or k j zero)
+    → ((j : ℕ) → j <ℕ 768 → get_or qkv (1536 +ℕ j) zero ≡ get_or v j zero)
+    → length attended ≡ 768 → NearDenseAll mixed b.proj_w b.proj_b 768 attended
+    → AttnDoneZ z b cache l pos qkvx qkv mixed attended scores weights
+attn_done_z z b cache l pos kx vx qkvx q k v scores weights mixed part qkv attended sh exk exv lq eq ek ev la near =
+    let ws = b.attn_w in
+    let bs = b.attn_b in
+    let near_qkv : NearDenseAll z ws bs 2304 qkv = λ j hj.
+      let c1 : (j <ℕ 768) ⊎ (768 ≤ℕ j) = omega in
+      elim c1 [
+        | inl a ↦
+            let e : 0 *ℕ 128 +ℕ j ≡ j = omega in
+            subst₂ (λ r val. NearDenseOne z ws bs 2304 r val) e (sym (eq j a)) (sh.3 j omega)
+        | inr a ↦
+            let c2 : (j <ℕ 1536) ⊎ (1536 ≤ℕ j) = omega in
+            elim c2 [
+              | inl c ↦
+                  let j' : ℕ = j -ℕ 768 in
+                  let e : 768 +ℕ 0 *ℕ 128 +ℕ j' ≡ j = omega in
+                  let e' : j ≡ 768 +ℕ j' = omega in
+                  let val : get_or qkv j zero ≡ get_or k j' zero =
+                    ap (λ y. get_or qkv y zero) e' ∙ ek j' omega in
+                  subst₂ (λ r w. NearDenseOne z ws bs 2304 r w) e (sym val) (sh.4 j' omega)
+              | inr c ↦
+                  let j' : ℕ = j -ℕ 1536 in
+                  let e : 1536 +ℕ 0 *ℕ 128 +ℕ j' ≡ j = omega in
+                  let e' : j ≡ 1536 +ℕ j' = omega in
+                  let val : get_or qkv j zero ≡ get_or v j' zero =
+                    ap (λ y. get_or qkv y zero) e' ∙ ev j' omega in
+                  subst₂ (λ r w. NearDenseOne z ws bs 2304 r w) e (sym val) (sh.5 j' omega)
+            ]
+      ] in
+    (lq, near_qkv, sh.8, sh.10, la, near,
+      λ C fit rows rowx rowz h hh.
+        let base : ℕ = (l *ℕ 1024 +ℕ pos) *ℕ 2304 in
+        let base1 : ℕ = (l *ℕ 1024 +ℕ (pos +ℕ 1)) *ℕ 2304 in
+        let bef : Before cache C l pos h kx vx (h *ℕ 64) =
+          (rows, λ i hi.
+            let e2 : 2 *ℕ 768 +ℕ (h *ℕ 64 +ℕ i) ≡ 1536 +ℕ (h *ℕ 64 +ℕ i) = omega in
+            (rowx (768 +ℕ (h *ℕ 64 +ℕ i)) omega ∙ exk (h *ℕ 64 +ℕ i) omega,
+              ap (λ m. get_or C (base +ℕ m) zero) e2 ∙ rowx (1536 +ℕ (h *ℕ 64 +ℕ i)) omega ∙ exv (h *ℕ 64 +ℕ i) omega)) in
+        let e22 : pos +ℕ 2 ≡ pos +ℕ 1 +ℕ 1 = omega in
+        let fit1 : RowsFit C l (pos +ℕ 1 +ℕ 1) = subst (λ n. RowsFit C l n) e22 fit in
+        let same : (i : ℕ) → i <ℕ 64
+            → (get_or C (base1 +ℕ (h *ℕ 64 +ℕ i)) zero ≡ get_or q (h *ℕ 64 +ℕ i) zero)
+              × (get_or C (base1 +ℕ (768 +ℕ (h *ℕ 64 +ℕ i))) zero ≡ get_or k (h *ℕ 64 +ℕ i) zero)
+              × (get_or C (base1 +ℕ (2 *ℕ 768 +ℕ (h *ℕ 64 +ℕ i))) zero ≡ get_or v (h *ℕ 64 +ℕ i) zero) = λ i hi.
+          let e2 : 2 *ℕ 768 +ℕ (h *ℕ 64 +ℕ i) ≡ 1536 +ℕ (h *ℕ 64 +ℕ i) = omega in
+          (rowz (h *ℕ 64 +ℕ i) omega ∙ eq (h *ℕ 64 +ℕ i) omega,
+            rowz (768 +ℕ (h *ℕ 64 +ℕ i)) omega ∙ ek (h *ℕ 64 +ℕ i) omega,
+            ap (λ m. get_or C (base1 +ℕ m) zero) e2 ∙ rowz (1536 +ℕ (h *ℕ 64 +ℕ i)) omega ∙ ev (h *ℕ 64 +ℕ i) omega) in
+        let sees : Sees C C l (pos +ℕ 1) h q k v (h *ℕ 64) = (fit1, λ u j hu hj. refl, same) in
+        let e : h ≡ 0 *ℕ 2 +ℕ h = omega in
+        let hd = sh.12 h omega C (subst (λ H. Before cache C l pos H kx vx (h *ℕ 64)) e bef)
+          (subst (λ H. Sees C C l (pos +ℕ 1) H q k v (h *ℕ 64)) e sees) in
+        subst (λ H. HeadOn C l (pos +ℕ 1) H (get_or scores h []) (get_or weights h []) mixed (h *ℕ 64)) (sym e) hd)
+
+-- The second stream's attention at pos + 1, read in a cache N that has the old cache's rows below
+-- pos and the first stream's row qkvx at pos.
+pub done_of_z : (z : List Float) (b : Block) (old N : List Float) (l pos : ℕ)
+    (qkvx qkv mixed attended : List Float) (scores weights : List (List Float))
+    → ((u j : ℕ) → u <ℕ pos → j <ℕ 2304
+        → get_or N ((l *ℕ 1024 +ℕ u) *ℕ 2304 +ℕ j) zero ≡ get_or old ((l *ℕ 1024 +ℕ u) *ℕ 2304 +ℕ j) zero)
+    → RowIs N l pos qkvx
+    → AttnDoneZ z b old l pos qkvx qkv mixed attended scores weights
+    → AttnDone z b N l (pos +ℕ 1) qkv mixed attended scores weights
+done_of_z z b old N l pos qkvx qkv mixed attended scores weights below rowx d =
+    (d.0, d.1, d.2, d.3, d.4, d.5,
+      λ C fit rows rowz h hh.
+        let e22 : pos +ℕ 1 +ℕ 1 ≡ pos +ℕ 2 = omega in
+        let fit2 : RowsFit C l (pos +ℕ 2) = subst (λ n. RowsFit C l n) e22 fit in
+        d.6 C fit2
+          (λ u j hu hj. rows u j omega hj ∙ below u j hu hj)
+          (λ j hj. rows pos j omega hj ∙ rowx j hj)
+          rowz h hh)

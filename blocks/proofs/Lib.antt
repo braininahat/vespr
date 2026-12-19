@@ -12,6 +12,9 @@ pub mod Fma
 pub mod Attn
 pub mod Pair
 pub mod Two
+pub mod Zed
+pub mod PairZ
+pub mod Half2
 
 from Rattle.blocks.crate.needs use
     mlp_part-dense_cols-requires-clause-fits-goal, mlp_part-gelu-requires-clause-fits-goal,
@@ -74,15 +77,11 @@ from Rattle.blocks.crate.needs use
 from Rattle.blocks.specs use AttnDone
 from Rattle.kernels.specs use PutAt
 from Rattle.blocks.crate.needs use
-    attn_half-layer_norm-requires-clause-fits-goal, attn_half-attention-qkv-requires-clause-input-goal,
-    attn_half-loop-j-preserved-goal, attn_half-add-requires-clause-fits-goal, attn_half-returns-clause-cache-goal,
-    attn_half-returns-clause-facts-goal,
     mlp_half2-layer_norm-requires-clause-fits-goal, mlp_half2-layer_norm-2-requires-clause-fits-goal,
     mlp_half2-mlp_span2-wx-requires-clause-input-goal, mlp_half2-mlp_span2-wx-requires-clause-input_z-goal,
     mlp_half2-seg_finish-requires-clause-fits-goal, mlp_half2-seg_finish-2-requires-clause-fits-goal,
     mlp_half2-add-requires-clause-fits-goal, mlp_half2-add-2-requires-clause-fits-goal, mlp_half2-returns-goal,
     mlp_half2-returns-clause-facts_z-goal,
-    block2-returns-clause-facts-goal, block2-returns-clause-facts_z-goal,
     mlp_part2-dense_cols2-requires-clause-fits-goal, mlp_part2-dense_cols2-requires-clause-fits_z-goal,
     mlp_part2-gelu-requires-clause-fits-goal, mlp_part2-gelu-2-requires-clause-fits-goal,
     mlp_part2-dense_rows2-requires-clause-fits-goal, mlp_part2-dense_rows2-requires-clause-fits_z-goal,
@@ -94,6 +93,41 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 from std.Path use subst, subst₂, sym, ◌∙◌, ◌≡◌, ap, refl
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from std.List use List
+from Rattle.blocks.crate.needs use
+    pair_head_z-dots_from-requires-clause-fits-goal, pair_head_z-not_nan_mul-deref_mut-goal,
+    pair_head_z-loop-u-preserved-goal, pair_head_z-dot-before-requires-clause-fits-goal,
+    pair_head_z-dot-own-requires-clause-fits-goal, pair_head_z-softmax-requires-clause-fits-goal,
+    pair_head_z-loop-w-preserved-goal, pair_head_z-dot_cols-requires-clause-fits-goal,
+    pair_head_z-loop-i-preserved-goal, pair_head_z-returns-clause-kept-goal, pair_head_z-returns-clause-facts-goal
+from Rattle.blocks.crate.proofs.Zed use fits_last2, head_col_fits2, mix_step_z, head_on_z
+from Rattle.blocks.crate.proofs.Heads use pushed_kept
+from Rattle.blocks.specs use Before
+from Rattle.blocks.crate.needs use
+    attn_pair2-dense_cols2-requires-clause-fits-goal, attn_pair2-dense_cols2-requires-clause-fits_z-goal,
+    attn_pair2-dense_cols2-2-requires-clause-fits-goal, attn_pair2-dense_cols2-2-requires-clause-fits_z-goal,
+    attn_pair2-dense_cols2-3-requires-clause-fits-goal, attn_pair2-dense_cols2-3-requires-clause-fits_z-goal,
+    attn_pair2-pair_head-requires-clause-own-goal, attn_pair2-pair_head-2-requires-clause-own-goal,
+    attn_pair2-pair_head_z-requires-clause-own-goal, attn_pair2-pair_head_z-requires-clause-before-goal,
+    attn_pair2-pair_head_z-2-requires-clause-own-goal, attn_pair2-pair_head_z-2-requires-clause-before-goal,
+    attn_pair2-dense_rows2-requires-clause-fits-goal, attn_pair2-dense_rows2-requires-clause-fits_z-goal,
+    attn_glue_z-seg_join-requires-clause-fits-goal, attn_glue_z-returns-goal
+from Rattle.blocks.crate.proofs.PairZ use before_move, glue_attn_z, pair_done_z
+from Rattle.blocks.specs use AttnShareZ
+from Rattle.blocks.crate.needs use
+    attn_span2-returns-clause-share_z-goal,
+    attention2-seg_finish-requires-clause-fits-goal, attention2-seg_finish-2-requires-clause-fits-goal,
+    attention2-returns-goal, attention2-returns-clause-done_z-goal,
+    put_row-loop-j-preserved-goal, put_row-returns-clause-cache-goal,
+    attn_half2-layer_norm-requires-clause-fits-goal, attn_half2-layer_norm-2-requires-clause-fits-goal,
+    attn_half2-attention2-ax-requires-clause-input-goal, attn_half2-attention2-ax-requires-clause-input_z-goal,
+    attn_half2-put_row-requires-clause-row-goal, attn_half2-put_row-2-requires-clause-row-goal,
+    attn_half2-add-requires-clause-fits-goal, attn_half2-add-2-requires-clause-fits-goal,
+    attn_half2-returns-clause-facts-goal, attn_half2-returns-clause-facts_z-goal,
+    block2-returns-clause-facts-goal, block2-returns-clause-facts_z-goal
+from Rattle.blocks.crate.proofs.Half2 use attn_done_z, done_of_z
+from Rattle.blocks.specs use AttnDoneZ, AttnHalf, RowFits, RowIs
+from Rattle.kernels.specs use Joined
+from Rattle.lemmas.specs.Prelude use inl
 
 pub mlp_part-dense_cols-requires-clause-fits {𝓁} : mlp_part-dense_cols-requires-clause-fits-goal {𝓁}
 mlp_part-dense_cols-requires-clause-fits known =
@@ -1449,158 +1483,6 @@ mlp_part2-returns-clause-part_z known =
       (known.as_mut_slice-6.ensures.after ∙ known.end-value-5)
       wz.0 wz.1 gz.0 gz.1 (known.dense_rows2.ensures.value.1 ∙ lpz) segz
 
-pub attn_half-layer_norm-requires-clause-fits {𝓁} : attn_half-layer_norm-requires-clause-fits-goal {𝓁}
-attn_half-layer_norm-requires-clause-fits known =
-    let r = known.requires in
-    let sh = r.shaped in
-    norm_call_in _ _ _ known.args.x.now known.args.b.now.ln_1_g known.args.b.now.ln_1_b (stream_bound known.args.l)
-      refl known.as_slice.ensures.value known.as_slice-2.ensures.value
-      r.input (stream_small known.args.l r.unnamed-1.0).0 sh.0 sh.1
-
-pub attn_half-attention-qkv-requires-clause-input {𝓁} : attn_half-attention-qkv-requires-clause-input-goal {𝓁}
-attn_half-attention-qkv-requires-clause-input known =
-    let r = known.requires in
-    let sh = r.shaped in
-    let b = known.args.b.now in
-    let len1 : length known.borrow.new ≡ 768 =
-      known.layer_norm.ensures.value ∙ ap length known.as_mut_slice.ensures.before ∙ known.vec!from_zero-normed.ensures.len in
-    let normed = known.borrow-as_mut_slice.new in
-    let (fn, n1) = norm_call_out _ _ _ _ known.args.x.now b.ln_1_g b.ln_1_b normed
-      refl known.as_slice.ensures.value known.as_slice-2.ensures.value
-      (known.as_mut_slice.ensures.after ∙ known.end-value) len1
-      known.layer_norm.ensures.near known.layer_norm.ensures.bounded sh.0 sh.1 in
-    subst NormedFits (sym known.as_slice-3.ensures.value) fn
-
-pub attn_half-loop-j-preserved {𝓁} : attn_half-loop-j-preserved-goal {𝓁}
-attn_half-loop-j-preserved known =
-    let r = known.requires in
-    let inv = known.loop-j.invariant in
-    let test = known.loop-j-test.is in
-    let jj = known.j.is in
-    let row = known.row.is in
-    let lo = r.cache.0.0 in
-    let lc = inv.1.0.0 in
-    let hl = r.unnamed-1.0 in
-    let hp = r.unnamed-1.1 in
-    let j = known.loop-j.j in
-    let v = known.element-value.value in
-    let ens = known.attention-qkv.ensures.value in
-    let qkv = known.attention-qkv.result.0 in
-    let lq : length qkv ≡ 2304 = ens.0 in
-    let eq : known.deref-cache.result.now ≡ qkv = known.deref-cache.ensures.value in
-    let ev : get_or qkv j zero ≡ v =
-      elem_is qkv j v omega (subst (λ z. get_elem? z j ≡ some v) eq known.element-value.is) in
-    let fv : IsFinite v = subst IsFinite ev (ens.1 j omega).0 in
-    let k = known.row.result + j in
-    let step = copy_step known.args.cache.old known.loop-j.cache qkv known.args.l known.args.pos j k v
-      test inv.1 omega omega fv ev in
-    (omega, subst (λ i. CopiedUpto known.args.cache.old (set known.loop-j.cache k v) qkv known.args.l known.args.pos i)
-      (sym jj) step)
-
-pub attn_half-add-requires-clause-fits {𝓁} : attn_half-add-requires-clause-fits-goal {𝓁}
-attn_half-add-requires-clause-fits known =
-    let r = known.requires in
-    let sh = r.shaped in
-    let b = known.args.b.now in
-    let l = known.args.l in
-    let pos = known.args.pos in
-    let hl = r.unnamed-1.0 in
-    let fx : Fits (stream_bound l) 768 known.args.x.now = r.input in
-    let len1 : length known.borrow.new ≡ 768 =
-      known.layer_norm.ensures.value ∙ ap length known.as_mut_slice.ensures.before ∙ known.vec!from_zero-normed.ensures.len in
-    let normed = known.borrow-as_mut_slice.new in
-    let (fn, n1) = norm_call_out _ _ _ _ known.args.x.now b.ln_1_g b.ln_1_b normed
-      refl known.as_slice.ensures.value known.as_slice-2.ensures.value
-      (known.as_mut_slice.ensures.after ∙ known.end-value) len1
-      known.layer_norm.ensures.near known.layer_norm.ensures.bounded sh.0 sh.1 in
-    let A = known.attention-qkv.result in
-    let ad : AttnDone normed b known.args.cache.old l pos A.0 A.1 A.2 A.3 A.4 =
-      subst (λ p. AttnDone p b known.args.cache.old l pos A.0 A.1 A.2 A.3 A.4) known.as_slice-3.ensures.value
-        known.attention-qkv.ensures.value in
-    let mixed = A.1 in
-    let att = A.2 in
-    let fm : Fits mixed_bound 768 mixed = fits_of_mixed mixed 768 ad.2 ad.3 in
-    let (fa, d2) = dense_call_out mixed b.proj_w b.proj_b att mixed b.proj_w b.proj_b att 768 768 768 mixed_bound
-      attended_bound refl refl refl refl refl ad.4 ad.5 fm sh.4 sh.5 (λ i j hi hj. omega) attended_sizes.1 in
-    add_call_in _ _ known.args.x.now att 768 _ (stream_bound l) attended_bound
-      refl known.as_slice-4.ensures.value
-      (ap length known.as_mut_slice-2.ensures.before ∙ known.vec!from_zero-middle.ensures.len)
-      fx fa (stream_small l hl).1 (middle_sizes l hl).0
-
-pub attn_half-returns-clause-cache {𝓁} : attn_half-returns-clause-cache-goal {𝓁}
-attn_half-returns-clause-cache known =
-    let r = known.requires in
-    let sh = r.shaped in
-    let b = known.args.b.now in
-    let l = known.args.l in
-    let pos = known.args.pos in
-    let hl = r.unnamed-1.0 in
-    let len1 : length known.borrow.new ≡ 768 =
-      known.layer_norm.ensures.value ∙ ap length known.as_mut_slice.ensures.before ∙ known.vec!from_zero-normed.ensures.len in
-    let normed = known.borrow-as_mut_slice.new in
-    let (fn, n1) = norm_call_out _ _ _ _ known.args.x.now b.ln_1_g b.ln_1_b normed
-      refl known.as_slice.ensures.value known.as_slice-2.ensures.value
-      (known.as_mut_slice.ensures.after ∙ known.end-value) len1
-      known.layer_norm.ensures.near known.layer_norm.ensures.bounded sh.0 sh.1 in
-    let A = known.attention-qkv.result in
-    let ad : AttnDone normed b known.args.cache.old l pos A.0 A.1 A.2 A.3 A.4 =
-      subst (λ p. AttnDone p b known.args.cache.old l pos A.0 A.1 A.2 A.3 A.4) known.as_slice-3.ensures.value
-        known.attention-qkv.ensures.value in
-    let qkv = A.0 in
-    let (fq, d1) = dense_call_out normed b.attn_w b.attn_b qkv normed b.attn_w b.attn_b qkv 768 2304 2304 normed_bound
-      qkv_bound refl refl refl refl refl ad.0 ad.1 fn sh.2 sh.3 (λ i j hi hj. omega) qkv_sizes.1 in
-    let inv = known.loop-j.invariant in
-    let test = known.loop-j-test.is in
-    let all : known.loop-j.j ≡ 2304 = omega in
-    let copied = subst (λ i. CopiedUpto known.args.cache.old known.loop-j.cache qkv l pos i) all inv.1 in
-    let fit = copied_fit known.args.cache.old known.loop-j.cache qkv l pos hl r.unnamed-1.1 copied r.cache fq in
-    (subst (λ z. RowsFit z l (pos + 1)) (sym known.end-cache) fit,
-      subst (λ z. OnlyRow known.args.cache.old z l pos) (sym known.end-cache) copied.0)
-
-pub attn_half-returns-clause-facts {𝓁} : attn_half-returns-clause-facts-goal {𝓁}
-attn_half-returns-clause-facts known =
-    let r = known.requires in
-    let sh = r.shaped in
-    let b = known.args.b.now in
-    let l = known.args.l in
-    let pos = known.args.pos in
-    let hl = r.unnamed-1.0 in
-    let fx : Fits (stream_bound l) 768 known.args.x.now = r.input in
-    let len1 : length known.borrow.new ≡ 768 =
-      known.layer_norm.ensures.value ∙ ap length known.as_mut_slice.ensures.before ∙ known.vec!from_zero-normed.ensures.len in
-    let normed = known.borrow-as_mut_slice.new in
-    let (fn, n1) = norm_call_out _ _ _ _ known.args.x.now b.ln_1_g b.ln_1_b normed
-      refl known.as_slice.ensures.value known.as_slice-2.ensures.value
-      (known.as_mut_slice.ensures.after ∙ known.end-value) len1
-      known.layer_norm.ensures.near known.layer_norm.ensures.bounded sh.0 sh.1 in
-    let A = known.attention-qkv.result in
-    let ad : AttnDone normed b known.args.cache.old l pos A.0 A.1 A.2 A.3 A.4 =
-      subst (λ p. AttnDone p b known.args.cache.old l pos A.0 A.1 A.2 A.3 A.4) known.as_slice-3.ensures.value
-        known.attention-qkv.ensures.value in
-    let qkv = A.0 in
-    let mixed = A.1 in
-    let att = A.2 in
-    let fm : Fits mixed_bound 768 mixed = fits_of_mixed mixed 768 ad.2 ad.3 in
-    let (fa, d2) = dense_call_out mixed b.proj_w b.proj_b att mixed b.proj_w b.proj_b att 768 768 768 mixed_bound
-      attended_bound refl refl refl refl refl ad.4 ad.5 fm sh.4 sh.5 (λ i j hi hj. omega) attended_sizes.1 in
-    let ms = middle_sizes l hl in
-    let mid = known.borrow-as_mut_slice-2.new in
-    let mm2 : length known.as_mut_slice-2.result.old ≡ 768 =
-      ap length known.as_mut_slice-2.ensures.before ∙ known.vec!from_zero-middle.ensures.len in
-    let (fmid, a1) = add_call_out _ _ _ known.args.x.now att mid 768 (stream_bound l) attended_bound (middle_bound l)
-      refl known.as_slice-4.ensures.value
-      (known.as_mut_slice-2.ensures.after ∙ known.end-value-2) (known.add.ensures.value ∙ mm2)
-      known.add.ensures.near fx fa ms.1 in
-    let inv = known.loop-j.invariant in
-    let test = known.loop-j-test.is in
-    let all : known.loop-j.j ≡ 2304 = omega in
-    let C = known.loop-j.cache in
-    let copied = subst (λ i. CopiedUpto known.args.cache.old C qkv l pos i) all inv.1 in
-    (fn.0, n1, ad,
-      λ j hj. subst (λ c. get_or c ((l * 1024 + pos) * 2304 + j) zero ≡ get_or qkv j zero) (sym known.end-cache)
-        (copied.2 j hj),
-      a1, fmid)
-
 pub mlp_half2-layer_norm-requires-clause-fits {𝓁} : mlp_half2-layer_norm-requires-clause-fits-goal {𝓁}
 mlp_half2-layer_norm-requires-clause-fits known =
     let r = known.requires in
@@ -1797,6 +1679,1129 @@ mlp_half2-returns-clause-facts_z known =
       known.add-2.ensures.near fz fnarz os.1 in
     (fnz.0, n1z, mpz.0, d3z, mpz.1, mpz.4, fnarz.0, d4z, a2z, foutz)
 
+
+-- ---- The second stream's head of a pair
+
+pub pair_head_z-dots_from-requires-clause-fits {𝓁} : pair_head_z-dots_from-requires-clause-fits-goal {𝓁}
+pair_head_z-dots_from-requires-clause-fits known =
+    let r = known.requires in
+    let hl = r.unnamed-1.0 in
+    let hp = r.unnamed-1.1 in
+    let ht = r.unnamed-1.2 in
+    let hg = r.unnamed-1.3 in
+    let hh = known.h.is in
+    let oo = known.o.is in
+    let bb = known.base.is in
+    let lt : length known.as_mut_slice.result.old ≡ known.args.pos =
+      ap length known.as_mut_slice.ensures.before ∙ known.vec!from_zero-ks.ensures.len in
+    λ v hv.
+      key_fits known.args.q.now known.args.cache.now known.args.l known.args.pos known.h.result known.o.result v
+        (known.base.result + 768 + known.h.result * 64 + v * 2304)
+        hl omega omega omega omega omega r.own.0 r.cache
+
+pub pair_head_z-not_nan_mul-deref_mut {𝓁} : pair_head_z-not_nan_mul-deref_mut-goal {𝓁}
+pair_head_z-not_nan_mul-deref_mut known =
+    let r = known.requires in
+    let ht = r.unnamed-1.2 in
+    let hg = r.unnamed-1.3 in
+    let hh = known.h.is in
+    let oo = known.o.is in
+    let bb = known.base.is in
+    let test = known.loop-u-test.is in
+    let ks = known.borrow-as_mut_slice.new in
+    let eks : ks ≡ known.borrow.new = known.as_mut_slice.ensures.after ∙ known.end-value in
+    let lold : length known.as_mut_slice.result.old ≡ known.args.pos =
+      ap length known.as_mut_slice.ensures.before ∙ known.vec!from_zero-ks.ensures.len in
+    let bo = known.base.result + 768 + known.h.result * 64 in
+    let near : NearRowsFrom known.args.q.now known.o.result known.args.cache.now bo 2304 64 known.args.pos ks =
+      subst₂ (λ m z. NearRowsFrom known.args.q.now known.o.result known.args.cache.now bo 2304 64 m z) lold (sym eks)
+        known.dots_from.ensures.near in
+    let len : length ks ≡ known.args.pos = ap length eks ∙ known.dots_from.ensures.value ∙ lold in
+    let ok = key_score known.args.q.now known.args.cache.now ks known.deref.result.now known.args.l known.args.pos
+      known.h.result known.o.result known.loop-u.u bo known.element-value.value
+      test omega omega omega r.own.0 r.cache len near known.deref.ensures.value known.element-value.is
+      known.ranges-value.value.0 in
+    finite_notnan _ ok.0
+
+pub pair_head_z-loop-u-preserved {𝓁} : pair_head_z-loop-u-preserved-goal {𝓁}
+pair_head_z-loop-u-preserved known =
+    let r = known.requires in
+    let ht = r.unnamed-1.2 in
+    let hg = r.unnamed-1.3 in
+    let hh = known.h.is in
+    let oo = known.o.is in
+    let bb = known.base.is in
+    let nn = known.n.is in
+    let inv = known.loop-u.invariant in
+    let test = known.loop-u-test.is in
+    let uu = known.u.is in
+    let ks = known.borrow-as_mut_slice.new in
+    let eks : ks ≡ known.borrow.new = known.as_mut_slice.ensures.after ∙ known.end-value in
+    let lold : length known.as_mut_slice.result.old ≡ known.args.pos =
+      ap length known.as_mut_slice.ensures.before ∙ known.vec!from_zero-ks.ensures.len in
+    let bo = known.base.result + 768 + known.h.result * 64 in
+    let near : NearRowsFrom known.args.q.now known.o.result known.args.cache.now bo 2304 64 known.args.pos ks =
+      subst₂ (λ m z. NearRowsFrom known.args.q.now known.o.result known.args.cache.now bo 2304 64 m z) lold (sym eks)
+        known.dots_from.ensures.near in
+    let len : length ks ≡ known.args.pos = ap length eks ∙ known.dots_from.ensures.value ∙ lold in
+    let d = known.element-value.value in
+    let ok = key_score known.args.q.now known.args.cache.now ks known.deref.result.now known.args.l known.args.pos
+      known.h.result known.o.result known.loop-u.u bo d
+      test omega omega omega r.own.0 r.cache len near known.deref.ensures.value known.element-value.is
+      known.ranges-value.value.0 in
+    let rr : Float = mul binary32 d eighth in
+    let s = known.loop-u.s in
+    let u = known.loop-u.u in
+    let is : known.borrow-deref_mut.new ≡ set s u rr =
+      sym known.deref_mut.ensures.after ∙ known.end-value-2 ∙ ap (λ z. set z u rr) known.deref_mut.ensures.before in
+    let lt : u < length s = omega in
+    let qf : ℕ → ℝ = λ i. vec known.args.q.now (known.o.result + i) in
+    let kf : ℕ → ℕ → ℝ = λ w i. row known.args.cache.now known.args.l w (768 + (known.h.result * 64 + i)) in
+    subst (λ z. (known.u.result ≤ known.args.pos) × (length z ≡ known.n.result)
+        × ((w : ℕ) → w < known.u.result → ScoreOf qf (kf w) (get_or z w zero))) (sym is)
+      (omega, length-set _ _ _ ∙ inv.1,
+        subst (λ k. (w : ℕ) → w < k → ScoreOf qf (kf w) (get_or (set s u rr) w zero)) (sym uu)
+          (scores_next qf kf u s rr lt inv.2 ok))
+
+pub pair_head_z-dot-before-requires-clause-fits {𝓁} : pair_head_z-dot-before-requires-clause-fits-goal {𝓁}
+pair_head_z-dot-before-requires-clause-fits known =
+    let r = known.requires in
+    let hg = r.unnamed-1.3 in
+    let oo = known.o.is in
+    own_fits known.args.q.now known.args.kx.now known.o.result omega r.own.0 r.before.0
+
+pub pair_head_z-dot-own-requires-clause-fits {𝓁} : pair_head_z-dot-own-requires-clause-fits-goal {𝓁}
+pair_head_z-dot-own-requires-clause-fits known =
+    let r = known.requires in
+    let hg = r.unnamed-1.3 in
+    let oo = known.o.is in
+    own_fits known.args.q.now known.args.kk.now known.o.result omega r.own.0 r.own.1
+
+pub pair_head_z-softmax-requires-clause-fits {𝓁} : pair_head_z-softmax-requires-clause-fits-goal {𝓁}
+pair_head_z-softmax-requires-clause-fits known =
+    let r = known.requires in
+    let hp = r.unnamed-1.1 in
+    let hg = r.unnamed-1.3 in
+    let oo = known.o.is in
+    let nn = known.n.is in
+    let uinv = known.loop-u.invariant in
+    let utest = known.loop-u-test.is in
+    let s0 = known.loop-u.s in
+    let pos = known.args.pos in
+    let r1 : Float = mul binary32 known.dot-before.result eighth in
+    let r2 : Float = mul binary32 known.dot-own.result eighth in
+    let e1 : known.borrow-deref_mut-2.new ≡ set s0 pos r1 =
+      sym known.deref_mut-2.ensures.after ∙ known.end-value-2 ∙ ap (λ z. set z pos r1) known.deref_mut-2.ensures.before in
+    let e2 : known.borrow-deref_mut-3.new ≡ set known.borrow-deref_mut-2.new (pos + 1) r2 =
+      sym known.deref_mut-3.ensures.after ∙ known.end-value-3
+        ∙ ap (λ z. set z (pos + 1) r2) known.deref_mut-3.ensures.before in
+    let es : known.as_slice.result.now ≡ set (set s0 pos r1) (pos + 1) r2 =
+      known.as_slice.ensures.value ∙ e2 ∙ ap (λ z. set z (pos + 1) r2) e1 in
+    let qf : ℕ → ℝ = λ i. vec known.args.q.now (known.o.result + i) in
+    let kf : ℕ → ℕ → ℝ = λ w i. row known.args.cache.now known.args.l w (768 + (known.h.result * 64 + i)) in
+    let all_u : known.loop-u.u ≡ pos = omega in
+    let before : (w : ℕ) → w < pos → ScoreOf qf (kf w) (get_or s0 w zero) =
+      subst (λ k. (w : ℕ) → w < k → ScoreOf qf (kf w) (get_or s0 w zero)) all_u uinv.2 in
+    let o1 = own_score known.args.q.now known.args.kx.now known.o.result known.dot-before.result omega r.own.0 r.before.0
+      known.dot-before.range.0 known.dot-before.ensures.value in
+    let o2 = own_score known.args.q.now known.args.kk.now known.o.result known.dot-own.result omega r.own.0 r.own.1
+      known.dot-own.range.0 known.dot-own.ensures.value in
+    subst SoftmaxFits (sym es) (fits_last2 s0 pos r1 r2 qf kf _ _ _ _ (uinv.1 ∙ nn) hp before o1 o2)
+
+pub pair_head_z-loop-w-preserved {𝓁} : pair_head_z-loop-w-preserved-goal {𝓁}
+pair_head_z-loop-w-preserved known =
+    let nn = known.n.is in
+    let inv = known.loop-w.invariant in
+    let test = known.loop-w-test.is in
+    let ww = known.w.is in
+    let p = known.borrow-as_mut_slice-2.new in
+    let pe : p ≡ known.borrow-2.new = known.as_mut_slice-2.ensures.after ∙ known.end-value-4 in
+    let lp : length p ≡ known.n.result =
+      ap length pe ∙ known.softmax.ensures.value ∙ ap length known.as_mut_slice-2.ensures.before
+        ∙ known.vec!from_zero-p.ensures.len in
+    let pp = known.loop-w.pp in
+    let w = known.loop-w.w in
+    let v = known.element-value-3.value in
+    let ev : get_or p w zero ≡ v =
+      elem_is p w v omega (subst (λ z. get_elem? z w ≡ some v) known.deref-deref_mut.ensures.value known.element-value-3.is) in
+    let is : known.borrow-deref_mut-4.new ≡ set pp w v =
+      sym known.deref_mut-4.ensures.after ∙ known.end-value-5 ∙ ap (λ z. set z w v) known.deref_mut-4.ensures.before in
+    subst (λ z. (known.w.result ≤ known.args.pos) × (length z ≡ known.args.pos)
+        × ((y : ℕ) → y < known.w.result → get_or z y zero ≡ get_or p y zero)) (sym is)
+      (omega, length-set _ _ _ ∙ inv.1,
+        subst (λ k. (y : ℕ) → y < k → get_or (set pp w v) y zero ≡ get_or p y zero) (sym ww)
+          (copy_next pp p w v omega omega ev inv.2))
+
+pub pair_head_z-dot_cols-requires-clause-fits {𝓁} : pair_head_z-dot_cols-requires-clause-fits-goal {𝓁}
+pair_head_z-dot_cols-requires-clause-fits known =
+    let r = known.requires in
+    let hl = r.unnamed-1.0 in
+    let hp = r.unnamed-1.1 in
+    let ht = r.unnamed-1.2 in
+    let hg = r.unnamed-1.3 in
+    let hh = known.h.is in
+    let bb = known.base.is in
+    let nn = known.n.is in
+    let p = known.borrow-as_mut_slice-2.new in
+    let pe : p ≡ known.borrow-2.new = known.as_mut_slice-2.ensures.after ∙ known.end-value-4 in
+    let lp : length p ≡ known.args.pos + 2 =
+      ap length pe ∙ known.softmax.ensures.value ∙ ap length known.as_mut_slice-2.ensures.before
+        ∙ known.vec!from_zero-p.ensures.len ∙ nn in
+    let bd : SoftmaxBounded p = subst SoftmaxBounded (sym pe) known.softmax.ensures.bounded in
+    let fp : AllFinite p = subst AllFinite (sym pe) known.softmax.ensures.near.0 in
+    let winv = known.loop-w.invariant in
+    let wtest = known.loop-w-test.is in
+    let pp = known.loop-w.pp in
+    let all_w : known.loop-w.w ≡ known.args.pos = omega in
+    let same : (z : ℕ) → z < known.args.pos → get_or pp z zero ≡ get_or p z zero =
+      subst (λ k. (z : ℕ) → z < k → get_or pp z zero ≡ get_or p z zero) all_w winv.2 in
+    let apre : known.as_slice-2.result.now ≡ pp = known.as_slice-2.ensures.value in
+    let lpart : length known.as_mut_slice-3.result.old ≡ 64 =
+      ap length known.as_mut_slice-3.ensures.before ∙ known.vec!from_zero-part.ensures.len in
+    let cache = known.args.cache.now in
+    let bo0 = known.base.result + 1536 + known.h.result * 64 in
+    λ c hc.
+      subst (λ a. DotFits a 0 1 cache (bo0 + c) 2304 (length a)) (sym apre)
+        (subst (λ m. DotFits pp 0 1 cache (bo0 + c) 2304 m) (sym winv.1)
+          (head_col_fits2 pp p cache known.args.l known.args.pos known.h.result c (bo0 + c) hl omega omega omega omega
+            r.cache winv.1 lp same fp bd.0 bd.1))
+
+pub pair_head_z-loop-i-preserved {𝓁} : pair_head_z-loop-i-preserved-goal {𝓁}
+pair_head_z-loop-i-preserved known =
+    let r = known.requires in
+    let hl = r.unnamed-1.0 in
+    let hp = r.unnamed-1.1 in
+    let ht = r.unnamed-1.2 in
+    let hg = r.unnamed-1.3 in
+    let lm = r.unnamed-1.4 in
+    let hh = known.h.is in
+    let oo = known.o.is in
+    let bb = known.base.is in
+    let nn = known.n.is in
+    let inv = known.loop-i.invariant in
+    let test = known.loop-i-test.is in
+    let ii = known.i.is in
+    let i = known.loop-i.i in
+    let pos = known.args.pos in
+    let o = known.o.result in
+    let cache = known.args.cache.now in
+    let p = known.borrow-as_mut_slice-2.new in
+    let pe : p ≡ known.borrow-2.new = known.as_mut_slice-2.ensures.after ∙ known.end-value-4 in
+    let lp : length p ≡ pos + 2 =
+      ap length pe ∙ known.softmax.ensures.value ∙ ap length known.as_mut_slice-2.ensures.before
+        ∙ known.vec!from_zero-p.ensures.len ∙ nn in
+    let bd : SoftmaxBounded p = subst SoftmaxBounded (sym pe) known.softmax.ensures.bounded in
+    let fp : AllFinite p = subst AllFinite (sym pe) known.softmax.ensures.near.0 in
+    let winv = known.loop-w.invariant in
+    let wtest = known.loop-w-test.is in
+    let pp = known.loop-w.pp in
+    let all_w : known.loop-w.w ≡ pos = omega in
+    let same : (z : ℕ) → z < pos → get_or pp z zero ≡ get_or p z zero =
+      subst (λ k. (z : ℕ) → z < k → get_or pp z zero ≡ get_or p z zero) all_w winv.2 in
+    let pb = known.element-value-3.value in
+    let e1 : get_or p pos zero ≡ pb =
+      elem_is p pos pb omega (subst (λ z. get_elem? z pos ≡ some pb) known.deref-pb.ensures.value known.element-value-3.is) in
+    let last = known.element-value-4.value in
+    let e2 : get_or p (pos + 1) zero ≡ last =
+      elem_is p (pos + 1) last omega
+        (subst (λ z. get_elem? z (pos + 1) ≡ some last) known.deref-last.ensures.value known.element-value-4.is) in
+    let fpb : IsFinite pb = subst IsFinite e1 (fp pos omega) in
+    let flast : IsFinite last = subst IsFinite e2 (fp (pos + 1) omega) in
+    let vx = known.args.vx.now in
+    let lvx = r.before.1.0 in
+    let xi = known.element-vx.value in
+    let exi : get_or vx (o + i) zero ≡ xi = elem_is vx (o + i) xi omega known.element-vx.is in
+    let vv = known.args.vv.now in
+    let lv = r.own.2.0 in
+    let vi = known.element-vv.value in
+    let evi : get_or vv (o + i) zero ≡ vi = elem_is vv (o + i) vi omega known.element-vv.is in
+    let part = known.borrow-as_mut_slice-3.new in
+    let pte : part ≡ known.borrow-3.new = known.as_mut_slice-3.ensures.after ∙ known.end-value-5 in
+    let lpart0 : length known.as_mut_slice-3.result.old ≡ 64 =
+      ap length known.as_mut_slice-3.ensures.before ∙ known.vec!from_zero-part.ensures.len in
+    let lpart : length part ≡ 64 = ap length pte ∙ known.dot_cols.ensures.value ∙ lpart0 in
+    let acc = known.element-value-5.value in
+    let ea : get_or part i zero ≡ acc =
+      elem_is part i acc omega (subst (λ z. get_elem? z i ≡ some acc) known.deref-2.ensures.value known.element-value-5.is) in
+    let apre : known.as_slice-2.result.now ≡ pp = known.as_slice-2.ensures.value in
+    let bo = known.base.result + 1536 + known.h.result * 64 + i in
+    let near1 = known.dot_cols.ensures.near i omega in
+    let near2 : NearDot pp 0 1 cache bo 2304 (length pp) acc =
+      subst₂ (λ a x. NearDot a 0 1 cache bo 2304 (length a) x) apre (ap (λ z. get_or z i zero) (sym pte) ∙ ea) near1 in
+    let near : NearDot pp 0 1 cache bo 2304 pos acc =
+      subst (λ m. NearDot pp 0 1 cache bo 2304 m acc) winv.1 near2 in
+    let mid = known.mul_add-mid.result in
+    let mr = known.mul_add-mixed.result in
+    let step = mix_step_z cache known.args.kx.now vx known.args.q.now known.args.kk.now vv pp p known.args.mixed.old
+      known.loop-i.mixed known.args.l pos known.h.result o i bo pb last xi vi acc mid mr hp omega omega test lm omega
+      r.cache lp same e1 e2 fpb flast bd.0 bd.1 r.before.1 exi r.own.2 evi near known.mul_add-mid.ensures.number
+      known.mul_add-mixed.ensures.number inv.1 inv.2 inv.3 in
+    let m' = set known.loop-i.mixed (o + i) mr in
+    (omega, step.0, subst (λ k. MixedUpto m' (o + k)) (sym ii) step.1,
+      subst (λ k. (C : List Float) → Before cache C known.args.l pos known.h.result known.args.kx.now vx o
+          → Sees C C known.args.l (pos + 1) known.h.result known.args.q.now known.args.kk.now vv o
+          → MixOn C known.args.l (pos + 1) known.h.result p k m' o) (sym ii) step.2)
+
+pub pair_head_z-returns-clause-kept {𝓁} : pair_head_z-returns-clause-kept-goal {𝓁}
+pair_head_z-returns-clause-kept known =
+    (subst (λ z. Kept known.args.scores.old z) (sym known.push.ensures.value) (pushed_kept _ _),
+      subst (λ z. Kept known.args.weights.old z) (sym known.push-2.ensures.value) (pushed_kept _ _))
+
+pub pair_head_z-returns-clause-facts {𝓁} : pair_head_z-returns-clause-facts-goal {𝓁}
+pair_head_z-returns-clause-facts known =
+    let r = known.requires in
+    let hp = r.unnamed-1.1 in
+    let ht = r.unnamed-1.2 in
+    let hg = r.unnamed-1.3 in
+    let hh = known.h.is in
+    let oo = known.o.is in
+    let nn = known.n.is in
+    let cache = known.args.cache.now in
+    let l = known.args.l in
+    let pos = known.args.pos in
+    let g = known.args.g in
+    let q = known.args.q.now in
+    let kx = known.args.kx.now in
+    let vx = known.args.vx.now in
+    let kk = known.args.kk.now in
+    let vv = known.args.vv.now in
+    let h = known.h.result in
+    let o = known.o.result in
+    let mixed = known.args.mixed.new in
+    let uinv = known.loop-u.invariant in
+    let utest = known.loop-u-test.is in
+    let iinv = known.loop-i.invariant in
+    let itest = known.loop-i-test.is in
+    let s0 = known.loop-u.s in
+    let r1 : Float = mul binary32 known.dot-before.result eighth in
+    let r2 : Float = mul binary32 known.dot-own.result eighth in
+    let e1 : known.borrow-deref_mut-2.new ≡ set s0 pos r1 =
+      sym known.deref_mut-2.ensures.after ∙ known.end-value-2 ∙ ap (λ z. set z pos r1) known.deref_mut-2.ensures.before in
+    let sf = known.borrow-deref_mut-3.new in
+    let e2 : sf ≡ set known.borrow-deref_mut-2.new (pos + 1) r2 =
+      sym known.deref_mut-3.ensures.after ∙ known.end-value-3
+        ∙ ap (λ z. set z (pos + 1) r2) known.deref_mut-3.ensures.before in
+    let es : sf ≡ set (set s0 pos r1) (pos + 1) r2 = e2 ∙ ap (λ z. set z (pos + 1) r2) e1 in
+    let p = known.borrow-as_mut_slice-2.new in
+    let pe : p ≡ known.borrow-2.new = known.as_mut_slice-2.ensures.after ∙ known.end-value-4 in
+    let ss_is : get_or known.args.scores.new g [] ≡ sf =
+      ap (λ z. get_or z g []) known.push.ensures.value ∙ pushed_at _ sf g r.unnamed-2.0 in
+    let ps_is : get_or known.args.weights.new g [] ≡ p =
+      ap (λ z. get_or z g []) known.push-2.ensures.value ∙ pushed_at _ p g r.unnamed-2.1 in
+    let ls0 : length s0 ≡ pos + 2 = uinv.1 ∙ nn in
+    let e22 : pos + 2 ≡ pos + 1 + 1 = omega in
+    let lsf : length sf ≡ pos + 1 + 1 = ap length es ∙ length-set _ _ _ ∙ length-set _ _ _ ∙ ls0 ∙ e22 in
+    let se : known.as_slice.result.now ≡ sf = known.as_slice.ensures.value in
+    let soft : NearSoftmax (pos + 1 + 1) (vec sf) (vec p) =
+      subst (λ k. NearSoftmax k (vec sf) (vec p)) lsf
+        (subst₂ (λ a b. NearSoftmax (length a) (vec a) (vec b)) se (sym pe) known.softmax.ensures.near.1) in
+    let qf : ℕ → ℝ = λ i. vec q (o + i) in
+    let kf : ℕ → ℕ → ℝ = λ w i. row cache l w (768 + (h * 64 + i)) in
+    let all_u : known.loop-u.u ≡ pos = omega in
+    let before : (w : ℕ) → w < pos → ScoreOf qf (kf w) (get_or s0 w zero) =
+      subst (λ k. (w : ℕ) → w < k → ScoreOf qf (kf w) (get_or s0 w zero)) all_u uinv.2 in
+    let o1 = own_score q kx o known.dot-before.result omega r.own.0 r.before.0 known.dot-before.range.0
+      known.dot-before.ensures.value in
+    let o2 = own_score q kk o known.dot-own.result omega r.own.0 r.own.1 known.dot-own.range.0
+      known.dot-own.ensures.value in
+    let all_i : known.loop-i.i ≡ 64 = omega in
+    let facts : (C : List Float) → Before cache C l pos h kx vx o → Sees C C l (pos + 1) h q kk vv o
+        → HeadOn C l (pos + 1) h (get_or known.args.scores.new g []) (get_or known.args.weights.new g []) mixed o =
+      λ C bef sees.
+        let mix : MixOn C l (pos + 1) h p 64 mixed o =
+          subst₂ (λ k m. MixOn C l (pos + 1) h p k m o) all_i (sym known.end-mixed) (iinv.3 C bef sees) in
+        subst₂ (λ a b. HeadOn C l (pos + 1) h a b mixed o) (sym ss_is) (sym ps_is)
+          (head_on_z cache C kx vx q kk vv s0 sf p mixed l pos h o r1 r2 omega ls0 bef sees es before o1 o2 soft mix) in
+    let eh : h ≡ known.args.t * 2 + g = omega in
+    subst₂ (λ H O. (C : List Float) → Before cache C l pos H kx vx O → Sees C C l (pos + 1) H q kk vv O
+        → HeadOn C l (pos + 1) H (get_or known.args.scores.new g []) (get_or known.args.weights.new g []) mixed O)
+      eh oo facts
+
+-- ---- A pair of heads for both streams
+
+pub attn_pair2-dense_cols2-requires-clause-fits {𝓁} : attn_pair2-dense_cols2-requires-clause-fits-goal {𝓁}
+attn_pair2-dense_cols2-requires-clause-fits known =
+    let sh = known.requires.shaped in
+    let b = known.args.b.now in
+    dense_call_in _ _ _ known.args.x.now b.attn_w b.attn_b 768 2304 _ normed_bound
+      refl known.as_slice-ws.ensures.value known.as_slice-bs.ensures.value
+      (ap length known.as_slice-bs.ensures.value ∙ sh.3.0)
+      known.requires.input sh.2 sh.3 omega (λ i j hi hj. omega) qkv_sizes.0
+
+pub attn_pair2-dense_cols2-requires-clause-fits_z {𝓁} : attn_pair2-dense_cols2-requires-clause-fits_z-goal {𝓁}
+attn_pair2-dense_cols2-requires-clause-fits_z known =
+    let sh = known.requires.shaped in
+    let b = known.args.b.now in
+    dense_call_in _ _ _ known.args.z.now b.attn_w b.attn_b 768 2304 _ normed_bound
+      refl known.as_slice-ws.ensures.value known.as_slice-bs.ensures.value
+      (ap length known.as_slice-bs.ensures.value ∙ sh.3.0)
+      known.requires.input_z sh.2 sh.3 omega (λ i j hi hj. omega) qkv_sizes.0
+
+pub attn_pair2-dense_cols2-2-requires-clause-fits {𝓁} : attn_pair2-dense_cols2-2-requires-clause-fits-goal {𝓁}
+attn_pair2-dense_cols2-2-requires-clause-fits known =
+    let sh = known.requires.shaped in
+    let b = known.args.b.now in
+    dense_call_in _ _ _ known.args.x.now b.attn_w b.attn_b 768 2304 _ normed_bound
+      refl known.as_slice-ws.ensures.value known.as_slice-bs.ensures.value
+      (ap length known.as_slice-bs.ensures.value ∙ sh.3.0)
+      known.requires.input sh.2 sh.3 omega (λ i j hi hj. omega) qkv_sizes.0
+
+pub attn_pair2-dense_cols2-2-requires-clause-fits_z {𝓁} : attn_pair2-dense_cols2-2-requires-clause-fits_z-goal {𝓁}
+attn_pair2-dense_cols2-2-requires-clause-fits_z known =
+    let sh = known.requires.shaped in
+    let b = known.args.b.now in
+    dense_call_in _ _ _ known.args.z.now b.attn_w b.attn_b 768 2304 _ normed_bound
+      refl known.as_slice-ws.ensures.value known.as_slice-bs.ensures.value
+      (ap length known.as_slice-bs.ensures.value ∙ sh.3.0)
+      known.requires.input_z sh.2 sh.3 omega (λ i j hi hj. omega) qkv_sizes.0
+
+pub attn_pair2-dense_cols2-3-requires-clause-fits {𝓁} : attn_pair2-dense_cols2-3-requires-clause-fits-goal {𝓁}
+attn_pair2-dense_cols2-3-requires-clause-fits known =
+    let sh = known.requires.shaped in
+    let b = known.args.b.now in
+    dense_call_in _ _ _ known.args.x.now b.attn_w b.attn_b 768 2304 _ normed_bound
+      refl known.as_slice-ws.ensures.value known.as_slice-bs.ensures.value
+      (ap length known.as_slice-bs.ensures.value ∙ sh.3.0)
+      known.requires.input sh.2 sh.3 omega (λ i j hi hj. omega) qkv_sizes.0
+
+pub attn_pair2-dense_cols2-3-requires-clause-fits_z {𝓁} : attn_pair2-dense_cols2-3-requires-clause-fits_z-goal {𝓁}
+attn_pair2-dense_cols2-3-requires-clause-fits_z known =
+    let sh = known.requires.shaped in
+    let b = known.args.b.now in
+    dense_call_in _ _ _ known.args.z.now b.attn_w b.attn_b 768 2304 _ normed_bound
+      refl known.as_slice-ws.ensures.value known.as_slice-bs.ensures.value
+      (ap length known.as_slice-bs.ensures.value ∙ sh.3.0)
+      known.requires.input_z sh.2 sh.3 omega (λ i j hi hj. omega) qkv_sizes.0
+
+pub attn_pair2-pair_head-requires-clause-own {𝓁} : attn_pair2-pair_head-requires-clause-own-goal {𝓁}
+attn_pair2-pair_head-requires-clause-own known =
+    let r = known.requires in
+    let ht = r.unnamed-1.2 in
+    let sh = r.shaped in
+    let x = known.args.x.now in
+    let b = known.args.b.now in
+    let t = known.args.t in
+    let ws = known.as_slice-ws.result.now in
+    let bs = known.as_slice-bs.result.now in
+    let ew = known.as_slice-ws.ensures.value in
+    let eb = known.as_slice-bs.ensures.value in
+    let fq = qkv_fits x ws bs known.as_mut_slice.result.old known.borrow-2.new b (t * 128) ew eb
+      (ap length known.as_mut_slice.ensures.before ∙ known.vec!from_zero-qx.ensures.len)
+      known.dense_cols2.ensures.value.0 known.dense_cols2.ensures.near r.input sh omega in
+    let fk = qkv_fits x ws bs known.as_mut_slice-3.result.old known.borrow-4.new b (768 + t * 128) ew eb
+      (ap length known.as_mut_slice-3.ensures.before ∙ known.vec!from_zero-kx.ensures.len)
+      known.dense_cols2-2.ensures.value.0 known.dense_cols2-2.ensures.near r.input sh omega in
+    let fv = qkv_fits x ws bs known.as_mut_slice-5.result.old known.borrow-6.new b (1536 + t * 128) ew eb
+      (ap length known.as_mut_slice-5.ensures.before ∙ known.vec!from_zero-vx.ensures.len)
+      known.dense_cols2-3.ensures.value.0 known.dense_cols2-3.ensures.near r.input sh omega in
+    let eq : known.as_slice.result.now ≡ known.borrow-2.new =
+      known.as_slice.ensures.value ∙ known.as_mut_slice.ensures.after ∙ known.end-value-2 in
+    let ek : known.as_slice-2.result.now ≡ known.borrow-4.new =
+      known.as_slice-2.ensures.value ∙ known.as_mut_slice-3.ensures.after ∙ known.end-value-4 in
+    let ev : known.as_slice-3.result.now ≡ known.borrow-6.new =
+      known.as_slice-3.ensures.value ∙ known.as_mut_slice-5.ensures.after ∙ known.end-value-6 in
+    (subst QkvFits (sym eq) fq.1, subst QkvFits (sym ek) fk.1, subst QkvFits (sym ev) fv.1)
+
+pub attn_pair2-pair_head-2-requires-clause-own {𝓁} : attn_pair2-pair_head-2-requires-clause-own-goal {𝓁}
+attn_pair2-pair_head-2-requires-clause-own known =
+    let r = known.requires in
+    let ht = r.unnamed-1.2 in
+    let sh = r.shaped in
+    let x = known.args.x.now in
+    let b = known.args.b.now in
+    let t = known.args.t in
+    let ws = known.as_slice-ws.result.now in
+    let bs = known.as_slice-bs.result.now in
+    let ew = known.as_slice-ws.ensures.value in
+    let eb = known.as_slice-bs.ensures.value in
+    let fq = qkv_fits x ws bs known.as_mut_slice.result.old known.borrow-2.new b (t * 128) ew eb
+      (ap length known.as_mut_slice.ensures.before ∙ known.vec!from_zero-qx.ensures.len)
+      known.dense_cols2.ensures.value.0 known.dense_cols2.ensures.near r.input sh omega in
+    let fk = qkv_fits x ws bs known.as_mut_slice-3.result.old known.borrow-4.new b (768 + t * 128) ew eb
+      (ap length known.as_mut_slice-3.ensures.before ∙ known.vec!from_zero-kx.ensures.len)
+      known.dense_cols2-2.ensures.value.0 known.dense_cols2-2.ensures.near r.input sh omega in
+    let fv = qkv_fits x ws bs known.as_mut_slice-5.result.old known.borrow-6.new b (1536 + t * 128) ew eb
+      (ap length known.as_mut_slice-5.ensures.before ∙ known.vec!from_zero-vx.ensures.len)
+      known.dense_cols2-3.ensures.value.0 known.dense_cols2-3.ensures.near r.input sh omega in
+    let eq : known.as_slice-4.result.now ≡ known.borrow-2.new =
+      known.as_slice-4.ensures.value ∙ known.as_mut_slice.ensures.after ∙ known.end-value-2 in
+    let ek : known.as_slice-5.result.now ≡ known.borrow-4.new =
+      known.as_slice-5.ensures.value ∙ known.as_mut_slice-3.ensures.after ∙ known.end-value-4 in
+    let ev : known.as_slice-6.result.now ≡ known.borrow-6.new =
+      known.as_slice-6.ensures.value ∙ known.as_mut_slice-5.ensures.after ∙ known.end-value-6 in
+    (subst QkvFits (sym eq) fq.1, subst QkvFits (sym ek) fk.1, subst QkvFits (sym ev) fv.1)
+
+pub attn_pair2-pair_head_z-requires-clause-own {𝓁} : attn_pair2-pair_head_z-requires-clause-own-goal {𝓁}
+attn_pair2-pair_head_z-requires-clause-own known =
+    let r = known.requires in
+    let ht = r.unnamed-1.2 in
+    let sh = r.shaped in
+    let z = known.args.z.now in
+    let b = known.args.b.now in
+    let t = known.args.t in
+    let ws = known.as_slice-ws.result.now in
+    let bs = known.as_slice-bs.result.now in
+    let ew = known.as_slice-ws.ensures.value in
+    let eb = known.as_slice-bs.ensures.value in
+    let fq = qkv_fits z ws bs known.as_mut_slice-2.result.old known.borrow.new b (t * 128) ew eb
+      (ap length known.as_mut_slice-2.ensures.before ∙ known.vec!from_zero-qz.ensures.len)
+      known.dense_cols2.ensures.value.1 known.dense_cols2.ensures.near_z r.input_z sh omega in
+    let fk = qkv_fits z ws bs known.as_mut_slice-4.result.old known.borrow-3.new b (768 + t * 128) ew eb
+      (ap length known.as_mut_slice-4.ensures.before ∙ known.vec!from_zero-kz.ensures.len)
+      known.dense_cols2-2.ensures.value.1 known.dense_cols2-2.ensures.near_z r.input_z sh omega in
+    let fv = qkv_fits z ws bs known.as_mut_slice-6.result.old known.borrow-5.new b (1536 + t * 128) ew eb
+      (ap length known.as_mut_slice-6.ensures.before ∙ known.vec!from_zero-vz.ensures.len)
+      known.dense_cols2-3.ensures.value.1 known.dense_cols2-3.ensures.near_z r.input_z sh omega in
+    let eq : known.as_slice-7.result.now ≡ known.borrow.new =
+      known.as_slice-7.ensures.value ∙ known.as_mut_slice-2.ensures.after ∙ known.end-value in
+    let ek : known.as_slice-10.result.now ≡ known.borrow-3.new =
+      known.as_slice-10.ensures.value ∙ known.as_mut_slice-4.ensures.after ∙ known.end-value-3 in
+    let ev : known.as_slice-11.result.now ≡ known.borrow-5.new =
+      known.as_slice-11.ensures.value ∙ known.as_mut_slice-6.ensures.after ∙ known.end-value-5 in
+    (subst QkvFits (sym eq) fq.1, subst QkvFits (sym ek) fk.1, subst QkvFits (sym ev) fv.1)
+
+pub attn_pair2-pair_head_z-requires-clause-before {𝓁} : attn_pair2-pair_head_z-requires-clause-before-goal {𝓁}
+attn_pair2-pair_head_z-requires-clause-before known =
+    let r = known.requires in
+    let ht = r.unnamed-1.2 in
+    let sh = r.shaped in
+    let x = known.args.x.now in
+    let b = known.args.b.now in
+    let t = known.args.t in
+    let ws = known.as_slice-ws.result.now in
+    let bs = known.as_slice-bs.result.now in
+    let ew = known.as_slice-ws.ensures.value in
+    let eb = known.as_slice-bs.ensures.value in
+    let fk = qkv_fits x ws bs known.as_mut_slice-3.result.old known.borrow-4.new b (768 + t * 128) ew eb
+      (ap length known.as_mut_slice-3.ensures.before ∙ known.vec!from_zero-kx.ensures.len)
+      known.dense_cols2-2.ensures.value.0 known.dense_cols2-2.ensures.near r.input sh omega in
+    let fv = qkv_fits x ws bs known.as_mut_slice-5.result.old known.borrow-6.new b (1536 + t * 128) ew eb
+      (ap length known.as_mut_slice-5.ensures.before ∙ known.vec!from_zero-vx.ensures.len)
+      known.dense_cols2-3.ensures.value.0 known.dense_cols2-3.ensures.near r.input sh omega in
+    let ek : known.as_slice-8.result.now ≡ known.borrow-4.new =
+      known.as_slice-8.ensures.value ∙ known.as_mut_slice-3.ensures.after ∙ known.end-value-4 in
+    let ev : known.as_slice-9.result.now ≡ known.borrow-6.new =
+      known.as_slice-9.ensures.value ∙ known.as_mut_slice-5.ensures.after ∙ known.end-value-6 in
+    (subst QkvFits (sym ek) fk.1, subst QkvFits (sym ev) fv.1)
+
+pub attn_pair2-pair_head_z-2-requires-clause-own {𝓁} : attn_pair2-pair_head_z-2-requires-clause-own-goal {𝓁}
+attn_pair2-pair_head_z-2-requires-clause-own known =
+    let r = known.requires in
+    let ht = r.unnamed-1.2 in
+    let sh = r.shaped in
+    let z = known.args.z.now in
+    let b = known.args.b.now in
+    let t = known.args.t in
+    let ws = known.as_slice-ws.result.now in
+    let bs = known.as_slice-bs.result.now in
+    let ew = known.as_slice-ws.ensures.value in
+    let eb = known.as_slice-bs.ensures.value in
+    let fq = qkv_fits z ws bs known.as_mut_slice-2.result.old known.borrow.new b (t * 128) ew eb
+      (ap length known.as_mut_slice-2.ensures.before ∙ known.vec!from_zero-qz.ensures.len)
+      known.dense_cols2.ensures.value.1 known.dense_cols2.ensures.near_z r.input_z sh omega in
+    let fk = qkv_fits z ws bs known.as_mut_slice-4.result.old known.borrow-3.new b (768 + t * 128) ew eb
+      (ap length known.as_mut_slice-4.ensures.before ∙ known.vec!from_zero-kz.ensures.len)
+      known.dense_cols2-2.ensures.value.1 known.dense_cols2-2.ensures.near_z r.input_z sh omega in
+    let fv = qkv_fits z ws bs known.as_mut_slice-6.result.old known.borrow-5.new b (1536 + t * 128) ew eb
+      (ap length known.as_mut_slice-6.ensures.before ∙ known.vec!from_zero-vz.ensures.len)
+      known.dense_cols2-3.ensures.value.1 known.dense_cols2-3.ensures.near_z r.input_z sh omega in
+    let eq : known.as_slice-12.result.now ≡ known.borrow.new =
+      known.as_slice-12.ensures.value ∙ known.as_mut_slice-2.ensures.after ∙ known.end-value in
+    let ek : known.as_slice-15.result.now ≡ known.borrow-3.new =
+      known.as_slice-15.ensures.value ∙ known.as_mut_slice-4.ensures.after ∙ known.end-value-3 in
+    let ev : known.as_slice-16.result.now ≡ known.borrow-5.new =
+      known.as_slice-16.ensures.value ∙ known.as_mut_slice-6.ensures.after ∙ known.end-value-5 in
+    (subst QkvFits (sym eq) fq.1, subst QkvFits (sym ek) fk.1, subst QkvFits (sym ev) fv.1)
+
+pub attn_pair2-pair_head_z-2-requires-clause-before {𝓁} : attn_pair2-pair_head_z-2-requires-clause-before-goal {𝓁}
+attn_pair2-pair_head_z-2-requires-clause-before known =
+    let r = known.requires in
+    let ht = r.unnamed-1.2 in
+    let sh = r.shaped in
+    let x = known.args.x.now in
+    let b = known.args.b.now in
+    let t = known.args.t in
+    let ws = known.as_slice-ws.result.now in
+    let bs = known.as_slice-bs.result.now in
+    let ew = known.as_slice-ws.ensures.value in
+    let eb = known.as_slice-bs.ensures.value in
+    let fk = qkv_fits x ws bs known.as_mut_slice-3.result.old known.borrow-4.new b (768 + t * 128) ew eb
+      (ap length known.as_mut_slice-3.ensures.before ∙ known.vec!from_zero-kx.ensures.len)
+      known.dense_cols2-2.ensures.value.0 known.dense_cols2-2.ensures.near r.input sh omega in
+    let fv = qkv_fits x ws bs known.as_mut_slice-5.result.old known.borrow-6.new b (1536 + t * 128) ew eb
+      (ap length known.as_mut_slice-5.ensures.before ∙ known.vec!from_zero-vx.ensures.len)
+      known.dense_cols2-3.ensures.value.0 known.dense_cols2-3.ensures.near r.input sh omega in
+    let ek : known.as_slice-13.result.now ≡ known.borrow-4.new =
+      known.as_slice-13.ensures.value ∙ known.as_mut_slice-3.ensures.after ∙ known.end-value-4 in
+    let ev : known.as_slice-14.result.now ≡ known.borrow-6.new =
+      known.as_slice-14.ensures.value ∙ known.as_mut_slice-5.ensures.after ∙ known.end-value-6 in
+    (subst QkvFits (sym ek) fk.1, subst QkvFits (sym ev) fv.1)
+
+pub attn_pair2-dense_rows2-requires-clause-fits {𝓁} : attn_pair2-dense_rows2-requires-clause-fits-goal {𝓁}
+attn_pair2-dense_rows2-requires-clause-fits known =
+    let r = known.requires in
+    let ht = r.unnamed-1.2 in
+    let sh = r.shaped in
+    let b = known.args.b.now in
+    let t = known.args.t in
+    let m2 = known.borrow-8.new in
+    let fm = mixed_fits128 m2 known.pair_head-2.ensures.value.0 known.pair_head-2.ensures.done in
+    let ex : known.as_slice-17.result.now ≡ m2 =
+      known.as_slice-17.ensures.value ∙ known.as_mut_slice-8.ensures.after ∙ known.end-value-8 in
+    let lp : length known.as_mut_slice-11.result.old ≡ 768 =
+      ap length known.as_mut_slice-11.ensures.before ∙ known.vec!from_zero-px.ensures.len in
+    seg_fits_back m2 known.as_slice-17.result.now b.proj_w known.as_slice-19.result.now 768
+      (length known.as_mut_slice-11.result.old) (t * 128) ex known.as_slice-19.ensures.value lp
+      (seg_fits_proj m2 b.proj_w (t * 128) 128 fm sh.4 omega)
+
+pub attn_pair2-dense_rows2-requires-clause-fits_z {𝓁} : attn_pair2-dense_rows2-requires-clause-fits_z-goal {𝓁}
+attn_pair2-dense_rows2-requires-clause-fits_z known =
+    let r = known.requires in
+    let ht = r.unnamed-1.2 in
+    let sh = r.shaped in
+    let b = known.args.b.now in
+    let t = known.args.t in
+    let m2 = known.borrow-10.new in
+    let fm = mixed_fits128 m2 known.pair_head_z-2.ensures.value.0 known.pair_head_z-2.ensures.done in
+    let ex : known.as_slice-18.result.now ≡ m2 =
+      known.as_slice-18.ensures.value ∙ known.as_mut_slice-10.ensures.after ∙ known.end-value-10 in
+    let lp : length known.as_mut_slice-11.result.old ≡ 768 =
+      ap length known.as_mut_slice-11.ensures.before ∙ known.vec!from_zero-px.ensures.len in
+    seg_fits_back m2 known.as_slice-18.result.now b.proj_w known.as_slice-19.result.now 768
+      (length known.as_mut_slice-11.result.old) (t * 128) ex known.as_slice-19.ensures.value lp
+      (seg_fits_proj m2 b.proj_w (t * 128) 128 fm sh.4 omega)
+
+-- ---- The second stream's pairs glued
+
+pub attn_glue_z-seg_join-requires-clause-fits {𝓁} : attn_glue_z-seg_join-requires-clause-fits-goal {𝓁}
+attn_glue_z-seg_join-requires-clause-fits known =
+    let r = known.requires in
+    let ht = r.unnamed-1 in
+    let sh = r.shaped in
+    let lo = r.near_lo in
+    let hi = r.near_hi in
+    let b = known.args.b.now in
+    let t = known.args.t in
+    let L = known.args.lo in
+    let H = known.args.hi in
+    let nn : known.n.result ≡ length L.0 + length H.0 =
+      known.n.is ∙ ap₂ (λ p q. p + q) known.len.ensures.value known.len-2.ensures.value in
+    let nm : known.n.result ≡ length L.5 + length H.5 = nn ∙ ap₂ (λ p q. p + q) (lo.0 ∙ sym lo.8) (hi.0 ∙ sym hi.8) in
+    let M = known.borrow-as_mut_slice-8.new in
+    let jm : Joined L.5 H.5 M =
+      joined_of_puts known.as_mut_slice-7.result.old known.borrow-7.new known.as_mut_slice-8.result.old
+        known.borrow-8.new M
+        L.5 known.as_slice-7.result.now H.5 known.as_slice-8.result.now known.len-6.result
+        known.put_all-7.ensures.value
+        (ap length known.as_mut_slice-7.ensures.before ∙ known.vec!from_zero-mixed.ensures.len ∙ nm)
+        (known.as_mut_slice-8.ensures.before ∙ known.as_mut_slice-7.ensures.after ∙ known.end-value-7)
+        known.put_all-8.ensures.value (known.as_mut_slice-8.ensures.after ∙ known.end-value-8)
+        known.as_slice-7.ensures.value known.as_slice-8.ensures.value known.len-6.ensures.value
+        known.put_all-7.ensures.put known.put_all-8.ensures.put known.put_all-8.ensures.kept in
+    let cnt = 1 * 128 + (5 - t) * 128 in
+    let um = glue_mixed L.5 H.5 M (1 * 128) ((5 - t) * 128) lo.8 hi.8 jm lo.10 hi.10 in
+    let a8 = lo.8 in
+    let b8 = hi.8 in
+    let m0 = jm.0 in
+    let fm = fits_of_mixed M cnt omega um in
+    let lp : length known.as_mut_slice-9.result.old ≡ 768 =
+      ap length known.as_mut_slice-9.ensures.before ∙ known.vec!from_zero-part.ensures.len in
+    seg_fits_back M known.as_slice-11.result.now b.proj_w known.as_slice-12.result.now 768
+      (length known.as_mut_slice-9.result.old) (t * 128) known.as_slice-11.ensures.value known.as_slice-12.ensures.value lp
+      (seg_fits_proj M b.proj_w (t * 128) cnt fm sh.4 omega)
+
+pub attn_glue_z-returns {𝓁} : attn_glue_z-returns-goal {𝓁}
+attn_glue_z-returns known =
+    let r = known.requires in
+    let ht = r.unnamed-1 in
+    let lo = r.near_lo in
+    let hi = r.near_hi in
+    let x = known.args.x.now in
+    let b = known.args.b.now in
+    let cache = known.args.cache.now in
+    let l = known.args.l in
+    let pos = known.args.pos in
+    let t = known.args.t in
+    let L = known.args.lo in
+    let H = known.args.hi in
+    let nn : known.n.result ≡ length L.0 + length H.0 =
+      known.n.is ∙ ap₂ (λ p q. p + q) known.len.ensures.value known.len-2.ensures.value in
+    let nk : known.n.result ≡ length L.1 + length H.1 = nn ∙ ap₂ (λ p q. p + q) (lo.0 ∙ sym lo.1) (hi.0 ∙ sym hi.1) in
+    let nv : known.n.result ≡ length L.2 + length H.2 = nn ∙ ap₂ (λ p q. p + q) (lo.0 ∙ sym lo.2) (hi.0 ∙ sym hi.2) in
+    let nm : known.n.result ≡ length L.5 + length H.5 = nn ∙ ap₂ (λ p q. p + q) (lo.0 ∙ sym lo.8) (hi.0 ∙ sym hi.8) in
+    let Q = known.borrow-as_mut_slice-2.new in
+    let jq : Joined L.0 H.0 Q =
+      joined_of_puts known.as_mut_slice.result.old known.borrow.new known.as_mut_slice-2.result.old
+        known.borrow-2.new Q
+        L.0 known.as_slice.result.now H.0 known.as_slice-2.result.now known.len-3.result
+        known.put_all.ensures.value
+        (ap length known.as_mut_slice.ensures.before ∙ known.vec!from_zero-q.ensures.len ∙ nn)
+        (known.as_mut_slice-2.ensures.before ∙ known.as_mut_slice.ensures.after ∙ known.end-value)
+        known.put_all-2.ensures.value (known.as_mut_slice-2.ensures.after ∙ known.end-value-2)
+        known.as_slice.ensures.value known.as_slice-2.ensures.value known.len-3.ensures.value
+        known.put_all.ensures.put known.put_all-2.ensures.put known.put_all-2.ensures.kept in
+    let K = known.borrow-as_mut_slice-4.new in
+    let jk : Joined L.1 H.1 K =
+      joined_of_puts known.as_mut_slice-3.result.old known.borrow-3.new known.as_mut_slice-4.result.old
+        known.borrow-4.new K
+        L.1 known.as_slice-3.result.now H.1 known.as_slice-4.result.now known.len-4.result
+        known.put_all-3.ensures.value
+        (ap length known.as_mut_slice-3.ensures.before ∙ known.vec!from_zero-kk.ensures.len ∙ nk)
+        (known.as_mut_slice-4.ensures.before ∙ known.as_mut_slice-3.ensures.after ∙ known.end-value-3)
+        known.put_all-4.ensures.value (known.as_mut_slice-4.ensures.after ∙ known.end-value-4)
+        known.as_slice-3.ensures.value known.as_slice-4.ensures.value known.len-4.ensures.value
+        known.put_all-3.ensures.put known.put_all-4.ensures.put known.put_all-4.ensures.kept in
+    let V = known.borrow-as_mut_slice-6.new in
+    let jv : Joined L.2 H.2 V =
+      joined_of_puts known.as_mut_slice-5.result.old known.borrow-5.new known.as_mut_slice-6.result.old
+        known.borrow-6.new V
+        L.2 known.as_slice-5.result.now H.2 known.as_slice-6.result.now known.len-5.result
+        known.put_all-5.ensures.value
+        (ap length known.as_mut_slice-5.ensures.before ∙ known.vec!from_zero-vv.ensures.len ∙ nv)
+        (known.as_mut_slice-6.ensures.before ∙ known.as_mut_slice-5.ensures.after ∙ known.end-value-5)
+        known.put_all-6.ensures.value (known.as_mut_slice-6.ensures.after ∙ known.end-value-6)
+        known.as_slice-5.ensures.value known.as_slice-6.ensures.value known.len-5.ensures.value
+        known.put_all-5.ensures.put known.put_all-6.ensures.put known.put_all-6.ensures.kept in
+    let M = known.borrow-as_mut_slice-8.new in
+    let jm : Joined L.5 H.5 M =
+      joined_of_puts known.as_mut_slice-7.result.old known.borrow-7.new known.as_mut_slice-8.result.old
+        known.borrow-8.new M
+        L.5 known.as_slice-7.result.now H.5 known.as_slice-8.result.now known.len-6.result
+        known.put_all-7.ensures.value
+        (ap length known.as_mut_slice-7.ensures.before ∙ known.vec!from_zero-mixed.ensures.len ∙ nm)
+        (known.as_mut_slice-8.ensures.before ∙ known.as_mut_slice-7.ensures.after ∙ known.end-value-7)
+        known.put_all-8.ensures.value (known.as_mut_slice-8.ensures.after ∙ known.end-value-8)
+        known.as_slice-7.ensures.value known.as_slice-8.ensures.value known.len-6.ensures.value
+        known.put_all-7.ensures.put known.put_all-8.ensures.put known.put_all-8.ensures.kept in
+    let P = known.borrow-as_mut_slice-9.new in
+    let ep : P ≡ known.borrow-9.new = known.as_mut_slice-9.ensures.after ∙ known.end-value-9 in
+    let lp : length known.as_mut_slice-9.result.old ≡ 768 =
+      ap length known.as_mut_slice-9.ensures.before ∙ known.vec!from_zero-part.ensures.len in
+    let ed : 0 + (4 - t) + 1 ≡ (4 - t) + 1 = omega in
+    let seg0 = seg_along known.as_slice-11.result.now M known.as_slice-12.result.now b.proj_w known.borrow-9.new P
+      (length known.as_mut_slice-9.result.old) 768 (t * 128) (0 + (4 - t) + 1)
+      known.as_slice-11.ensures.value known.as_slice-12.ensures.value lp (sym ep) known.seg_join.ensures.near in
+    let seg : NearSeg M b.proj_w 768 (t * 128) (length M) ((4 - t) + 1) P =
+      subst (λ d. NearSeg M b.proj_w 768 (t * 128) (length M) d P) ed seg0 in
+    let lP : length P ≡ 768 = ap length ep ∙ known.seg_join.ensures.value ∙ lp in
+    let e1 : (5 - t) + 1 ≡ 6 - t = omega in
+    let e2 : (4 - t) + 1 ≡ 5 - t = omega in
+    λ KX VX jkx jvx.
+      let res = glue_attn_z x b cache l pos t (5 - t) (4 - t) known.args.lkx.now known.args.lvx.now known.args.hkx.now
+        known.args.hvx.now KX VX L.0 L.1 L.2 L.3 L.4 L.5 L.6 H.0 H.1 H.2 H.3 H.4 H.5 H.6
+        Q K V known.borrow-append-2.new known.borrow-append-4.new M P lo hi jq jk jv jm jkx jvx
+        known.append.ensures.elements known.append-2.ensures.elements lP seg in
+      subst₂ (λ c d. AttnShareZ x b cache l pos t c d KX VX Q K V known.borrow-append-2.new known.borrow-append-4.new M P)
+        e1 e2 res
+
+-- ---- Both streams' pairs, glued
+
+pub attn_span2-returns-clause-share_z {𝓁} : attn_span2-returns-clause-share_z-goal {𝓁}
+attn_span2-returns-clause-share_z known =
+    let gz = known.attn_glue_z-gz.ensures.value in
+    let jn = known.attn_glue-gx.ensures.joined in
+    let G = known.attn_glue-gx.result in
+    let j1 : Joined known.as_slice.result.now known.as_slice-3.result.now G.1 =
+      subst₂ (λ a c. Joined a c G.1) (sym known.as_slice.ensures.value) (sym known.as_slice-3.ensures.value) jn.0 in
+    let j2 : Joined known.as_slice-2.result.now known.as_slice-4.result.now G.2 =
+      subst₂ (λ a c. Joined a c G.2) (sym known.as_slice-2.ensures.value) (sym known.as_slice-4.ensures.value) jn.1 in
+    gz G.1 G.2 j1 j2
+
+-- ---- Both streams' attention
+
+pub attention2-seg_finish-requires-clause-fits {𝓁} : attention2-seg_finish-requires-clause-fits-goal {𝓁}
+attention2-seg_finish-requires-clause-fits known =
+    let sh = known.requires.shaped in
+    let b = known.args.b.now in
+    let A = known.attn_span2-sx.result.0 in
+    let s = known.attn_span2-sx.ensures.value in
+    let fm = fits_of_mixed A.5 768 s.8 s.10 in
+    dense_call_in _ _ _ A.5 b.proj_w b.proj_b 768 768 _ mixed_bound
+      known.as_slice-4.ensures.value known.as_slice-5.ensures.value known.as_slice-6.ensures.value
+      (ap length known.as_mut_slice-4.ensures.before ∙ known.vec!from_zero-attended.ensures.len)
+      fm sh.4 sh.5 omega (λ i j hi hj. omega) attended_sizes.0
+
+pub attention2-seg_finish-2-requires-clause-fits {𝓁} : attention2-seg_finish-2-requires-clause-fits-goal {𝓁}
+attention2-seg_finish-2-requires-clause-fits known =
+    let sh = known.requires.shaped in
+    let b = known.args.b.now in
+    let Z = known.attn_span2-sx.result.1 in
+    let s = known.attn_span2-sx.ensures.share_z in
+    let fm = fits_of_mixed Z.5 768 s.8 s.10 in
+    dense_call_in _ _ _ Z.5 b.proj_w b.proj_b 768 768 _ mixed_bound
+      known.as_slice-11.ensures.value known.as_slice-12.ensures.value known.as_slice-13.ensures.value
+      (ap length known.as_mut_slice-8.ensures.before ∙ known.vec!from_zero-attended2.ensures.len)
+      fm sh.4 sh.5 omega (λ i j hi hj. omega) attended_sizes.0
+
+pub attention2-returns {𝓁} : attention2-returns-goal {𝓁}
+attention2-returns known =
+    let x = known.args.x.now in
+    let b = known.args.b.now in
+    let cache = known.args.cache.now in
+    let l = known.args.l in
+    let pos = known.args.pos in
+    let A = known.attn_span2-sx.result.0 in
+    let s = known.attn_span2-sx.ensures.value in
+    let e1 : known.as_mut_slice-2.result.old ≡ known.borrow.new =
+      known.as_mut_slice-2.ensures.before ∙ known.as_mut_slice.ensures.after ∙ known.end-value in
+    let e2 : known.as_mut_slice-3.result.old ≡ known.borrow-2.new =
+      known.as_mut_slice-3.ensures.before ∙ known.as_mut_slice-2.ensures.after ∙ known.end-value-2 in
+    let l3 : length known.borrow-3.new ≡ 2304 =
+      known.put_all-3.ensures.value ∙ ap length e2 ∙ known.put_all-2.ensures.value ∙ ap length e1
+        ∙ known.put_all.ensures.value ∙ ap length known.as_mut_slice.ensures.before ∙ known.vec!from_zero-qkv.ensures.len in
+    let rows = qkv_rows known.borrow.new known.as_mut_slice-2.result.old known.borrow-2.new known.as_mut_slice-3.result.old
+      known.borrow-3.new A.0 A.1 A.2 s.0 s.1 s.2 e1 e2
+      (subst (λ p. PutAt known.borrow.new 0 p) known.as_slice.ensures.value known.put_all.ensures.put)
+      (subst (λ p. PutAt known.borrow-2.new 768 p) known.as_slice-2.ensures.value known.put_all-2.ensures.put)
+      known.put_all-2.ensures.kept
+      (subst (λ p. PutAt known.borrow-3.new 1536 p) known.as_slice-3.ensures.value known.put_all-3.ensures.put)
+      known.put_all-3.ensures.kept in
+    let lm : length known.as_mut_slice-4.result.old ≡ 768 =
+      ap length known.as_mut_slice-4.ensures.before ∙ known.vec!from_zero-attended.ensures.len in
+    let la : length known.borrow-4.new ≡ 768 = known.seg_finish.ensures.value ∙ lm in
+    let n0 = known.seg_finish.ensures.near in
+    let n1 = subst (λ m. NearDenseAll known.as_slice-4.result.now known.as_slice-5.result.now known.as_slice-6.result.now m
+      known.borrow-4.new) lm n0 in
+    let n2 = subst (λ p. NearDenseAll p known.as_slice-5.result.now known.as_slice-6.result.now 768 known.borrow-4.new)
+      known.as_slice-4.ensures.value n1 in
+    let n3 = subst (λ p. NearDenseAll A.5 p known.as_slice-6.result.now 768 known.borrow-4.new) known.as_slice-5.ensures.value n2 in
+    let n4 = subst (λ p. NearDenseAll A.5 b.proj_w p 768 known.borrow-4.new) known.as_slice-6.ensures.value n3 in
+    let done = attn_done x b cache l pos A.0 A.1 A.2 A.3 A.4 A.5 A.6 known.borrow-3.new known.borrow-4.new s l3
+      rows.0 rows.1 rows.2 la n4 in
+    let eq : known.borrow-as_mut_slice-3.new ≡ known.borrow-3.new = known.as_mut_slice-3.ensures.after ∙ known.end-value-3 in
+    let ea : known.borrow-as_mut_slice-4.new ≡ known.borrow-4.new = known.as_mut_slice-4.ensures.after ∙ known.end-value-4 in
+    subst₂ (λ Q T. AttnDone x b cache l pos Q A.5 T A.3 A.4) (sym eq) (sym ea) done
+
+pub attention2-returns-clause-done_z {𝓁} : attention2-returns-clause-done_z-goal {𝓁}
+attention2-returns-clause-done_z known =
+    let z = known.args.z.now in
+    let b = known.args.b.now in
+    let cache = known.args.cache.now in
+    let l = known.args.l in
+    let pos = known.args.pos in
+    let A = known.attn_span2-sx.result.0 in
+    let Z = known.attn_span2-sx.result.1 in
+    let s = known.attn_span2-sx.ensures.value in
+    let sz = known.attn_span2-sx.ensures.share_z in
+    let e1 : known.as_mut_slice-2.result.old ≡ known.borrow.new =
+      known.as_mut_slice-2.ensures.before ∙ known.as_mut_slice.ensures.after ∙ known.end-value in
+    let e2 : known.as_mut_slice-3.result.old ≡ known.borrow-2.new =
+      known.as_mut_slice-3.ensures.before ∙ known.as_mut_slice-2.ensures.after ∙ known.end-value-2 in
+    let rows = qkv_rows known.borrow.new known.as_mut_slice-2.result.old known.borrow-2.new known.as_mut_slice-3.result.old
+      known.borrow-3.new A.0 A.1 A.2 s.0 s.1 s.2 e1 e2
+      (subst (λ p. PutAt known.borrow.new 0 p) known.as_slice.ensures.value known.put_all.ensures.put)
+      (subst (λ p. PutAt known.borrow-2.new 768 p) known.as_slice-2.ensures.value known.put_all-2.ensures.put)
+      known.put_all-2.ensures.kept
+      (subst (λ p. PutAt known.borrow-3.new 1536 p) known.as_slice-3.ensures.value known.put_all-3.ensures.put)
+      known.put_all-3.ensures.kept in
+    let e5 : known.as_mut_slice-6.result.old ≡ known.borrow-5.new =
+      known.as_mut_slice-6.ensures.before ∙ known.as_mut_slice-5.ensures.after ∙ known.end-value-5 in
+    let e6 : known.as_mut_slice-7.result.old ≡ known.borrow-6.new =
+      known.as_mut_slice-7.ensures.before ∙ known.as_mut_slice-6.ensures.after ∙ known.end-value-6 in
+    let l7 : length known.borrow-7.new ≡ 2304 =
+      known.put_all-6.ensures.value ∙ ap length e6 ∙ known.put_all-5.ensures.value ∙ ap length e5
+        ∙ known.put_all-4.ensures.value ∙ ap length known.as_mut_slice-5.ensures.before
+        ∙ known.vec!from_zero-qkv2.ensures.len in
+    let rowsz = qkv_rows known.borrow-5.new known.as_mut_slice-6.result.old known.borrow-6.new
+      known.as_mut_slice-7.result.old known.borrow-7.new Z.0 Z.1 Z.2 sz.0 sz.1 sz.2 e5 e6
+      (subst (λ p. PutAt known.borrow-5.new 0 p) known.as_slice-8.ensures.value known.put_all-4.ensures.put)
+      (subst (λ p. PutAt known.borrow-6.new 768 p) known.as_slice-9.ensures.value known.put_all-5.ensures.put)
+      known.put_all-5.ensures.kept
+      (subst (λ p. PutAt known.borrow-7.new 1536 p) known.as_slice-10.ensures.value known.put_all-6.ensures.put)
+      known.put_all-6.ensures.kept in
+    let lm : length known.as_mut_slice-8.result.old ≡ 768 =
+      ap length known.as_mut_slice-8.ensures.before ∙ known.vec!from_zero-attended2.ensures.len in
+    let la : length known.borrow-8.new ≡ 768 = known.seg_finish-2.ensures.value ∙ lm in
+    let n0 = known.seg_finish-2.ensures.near in
+    let n1 = subst (λ m. NearDenseAll known.as_slice-11.result.now known.as_slice-12.result.now known.as_slice-13.result.now m
+      known.borrow-8.new) lm n0 in
+    let n2 = subst (λ p. NearDenseAll p known.as_slice-12.result.now known.as_slice-13.result.now 768 known.borrow-8.new)
+      known.as_slice-11.ensures.value n1 in
+    let n3 = subst (λ p. NearDenseAll Z.5 p known.as_slice-13.result.now 768 known.borrow-8.new) known.as_slice-12.ensures.value n2 in
+    let n4 = subst (λ p. NearDenseAll Z.5 b.proj_w p 768 known.borrow-8.new) known.as_slice-13.ensures.value n3 in
+    let done = attn_done_z z b cache l pos A.1 A.2 known.borrow-3.new Z.0 Z.1 Z.2 Z.3 Z.4 Z.5 Z.6 known.borrow-7.new
+      known.borrow-8.new sz rows.1 rows.2 l7 rowsz.0 rowsz.1 rowsz.2 la n4 in
+    let eq : known.borrow-as_mut_slice-3.new ≡ known.borrow-3.new = known.as_mut_slice-3.ensures.after ∙ known.end-value-3 in
+    let eqz : known.borrow-as_mut_slice-7.new ≡ known.borrow-7.new = known.as_mut_slice-7.ensures.after ∙ known.end-value-7 in
+    let ea : known.borrow-as_mut_slice-8.new ≡ known.borrow-8.new = known.as_mut_slice-8.ensures.after ∙ known.end-value-8 in
+    subst (λ X. AttnDoneZ z b cache l pos X known.borrow-as_mut_slice-7.new Z.5 known.borrow-as_mut_slice-8.new Z.3 Z.4) (sym eq)
+      (subst₂ (λ Q T. AttnDoneZ z b cache l pos known.borrow-3.new Q Z.5 T Z.3 Z.4) (sym eqz) (sym ea) done)
+
+-- ---- A row into the cache
+
+pub put_row-loop-j-preserved {𝓁} : put_row-loop-j-preserved-goal {𝓁}
+put_row-loop-j-preserved known =
+    let r = known.requires in
+    let inv = known.loop-j.invariant in
+    let test = known.loop-j-test.is in
+    let jj = known.j.is in
+    let row = known.row.is in
+    let lo = r.cache.0.0 in
+    let lc = inv.1.0.0 in
+    let hl = r.unnamed-1.0 in
+    let hp = r.unnamed-1.1 in
+    let j = known.loop-j.j in
+    let v = known.element-qkv.value in
+    let qkv = known.args.qkv.now in
+    let lq : length qkv ≡ 2304 = r.row.0 in
+    let ev : get_or qkv j zero ≡ v = elem_is qkv j v omega known.element-qkv.is in
+    let fv : IsFinite v = subst IsFinite ev (r.row.1 j omega) in
+    let k = known.row.result + j in
+    let step = copy_step known.args.cache.old known.loop-j.cache qkv known.args.l known.args.pos j k v
+      test inv.1 omega omega fv ev in
+    (omega, subst (λ i. CopiedUpto known.args.cache.old (set known.loop-j.cache k v) qkv known.args.l known.args.pos i)
+      (sym jj) step)
+
+pub put_row-returns-clause-cache {𝓁} : put_row-returns-clause-cache-goal {𝓁}
+put_row-returns-clause-cache known =
+    let r = known.requires in
+    let l = known.args.l in
+    let pos = known.args.pos in
+    let hl = r.unnamed-1.0 in
+    let qkv = known.args.qkv.now in
+    let inv = known.loop-j.invariant in
+    let test = known.loop-j-test.is in
+    let all : known.loop-j.j ≡ 2304 = omega in
+    let copied = subst (λ i. CopiedUpto known.args.cache.old known.loop-j.cache qkv l pos i) all inv.1 in
+    let fit = copied_fit known.args.cache.old known.loop-j.cache qkv l pos hl r.unnamed-1.1 copied r.cache r.row in
+    (subst (λ z. RowsFit z l (pos + 1)) (sym known.end-cache) fit,
+      subst (λ z. OnlyRow known.args.cache.old z l pos) (sym known.end-cache) copied.0)
+
+-- ---- Both streams' attention half
+
+pub attn_half2-layer_norm-requires-clause-fits {𝓁} : attn_half2-layer_norm-requires-clause-fits-goal {𝓁}
+attn_half2-layer_norm-requires-clause-fits known =
+    let r = known.requires in
+    let sh = r.shaped in
+    norm_call_in _ _ _ known.args.x.now known.args.b.now.ln_1_g known.args.b.now.ln_1_b (stream_bound known.args.l)
+      refl known.as_slice.ensures.value known.as_slice-2.ensures.value
+      r.input (stream_small known.args.l r.unnamed-1.0).0 sh.0 sh.1
+
+pub attn_half2-layer_norm-2-requires-clause-fits {𝓁} : attn_half2-layer_norm-2-requires-clause-fits-goal {𝓁}
+attn_half2-layer_norm-2-requires-clause-fits known =
+    let r = known.requires in
+    let sh = r.shaped in
+    norm_call_in _ _ _ known.args.z.now known.args.b.now.ln_1_g known.args.b.now.ln_1_b (stream_bound known.args.l)
+      refl known.as_slice-3.ensures.value known.as_slice-4.ensures.value
+      r.input_z (stream_small known.args.l r.unnamed-1.0).0 sh.0 sh.1
+
+pub attn_half2-attention2-ax-requires-clause-input {𝓁} : attn_half2-attention2-ax-requires-clause-input-goal {𝓁}
+attn_half2-attention2-ax-requires-clause-input known =
+    let r = known.requires in
+    let sh = r.shaped in
+    let b = known.args.b.now in
+    let len1 : length known.borrow.new ≡ 768 =
+      known.layer_norm.ensures.value ∙ ap length known.as_mut_slice.ensures.before ∙ known.vec!from_zero-nx.ensures.len in
+    let (fn, n1) = norm_call_out _ _ _ _ known.args.x.now b.ln_1_g b.ln_1_b known.borrow-as_mut_slice.new
+      refl known.as_slice.ensures.value known.as_slice-2.ensures.value
+      (known.as_mut_slice.ensures.after ∙ known.end-value) len1
+      known.layer_norm.ensures.near known.layer_norm.ensures.bounded sh.0 sh.1 in
+    subst NormedFits (sym known.as_slice-5.ensures.value) fn
+
+pub attn_half2-attention2-ax-requires-clause-input_z {𝓁} : attn_half2-attention2-ax-requires-clause-input_z-goal {𝓁}
+attn_half2-attention2-ax-requires-clause-input_z known =
+    let r = known.requires in
+    let sh = r.shaped in
+    let b = known.args.b.now in
+    let len2 : length known.borrow-2.new ≡ 768 =
+      known.layer_norm-2.ensures.value ∙ ap length known.as_mut_slice-2.ensures.before ∙ known.vec!from_zero-nz.ensures.len in
+    let (fnz, n1z) = norm_call_out _ _ _ _ known.args.z.now b.ln_1_g b.ln_1_b known.borrow-as_mut_slice-2.new
+      refl known.as_slice-3.ensures.value known.as_slice-4.ensures.value
+      (known.as_mut_slice-2.ensures.after ∙ known.end-value-2) len2
+      known.layer_norm-2.ensures.near known.layer_norm-2.ensures.bounded sh.0 sh.1 in
+    subst NormedFits (sym known.as_slice-6.ensures.value) fnz
+
+pub attn_half2-put_row-requires-clause-row {𝓁} : attn_half2-put_row-requires-clause-row-goal {𝓁}
+attn_half2-put_row-requires-clause-row known =
+    let r = known.requires in
+    let sh = r.shaped in
+    let b = known.args.b.now in
+    let l = known.args.l in
+    let pos = known.args.pos in
+    let len1 : length known.borrow.new ≡ 768 =
+      known.layer_norm.ensures.value ∙ ap length known.as_mut_slice.ensures.before ∙ known.vec!from_zero-nx.ensures.len in
+    let normed = known.borrow-as_mut_slice.new in
+    let (fn, n1) = norm_call_out _ _ _ _ known.args.x.now b.ln_1_g b.ln_1_b normed
+      refl known.as_slice.ensures.value known.as_slice-2.ensures.value
+      (known.as_mut_slice.ensures.after ∙ known.end-value) len1
+      known.layer_norm.ensures.near known.layer_norm.ensures.bounded sh.0 sh.1 in
+    let A = known.attention2-ax.result.0 in
+    let ad : AttnDone normed b known.args.cache.old l pos A.0 A.1 A.2 A.3 A.4 =
+      subst (λ p. AttnDone p b known.args.cache.old l pos A.0 A.1 A.2 A.3 A.4) known.as_slice-5.ensures.value
+        known.attention2-ax.ensures.value in
+    let (fq, d1) = dense_call_out normed b.attn_w b.attn_b A.0 normed b.attn_w b.attn_b A.0 768 2304 2304 normed_bound
+      qkv_bound refl refl refl refl refl ad.0 ad.1 fn sh.2 sh.3 (λ i j hi hj. omega) qkv_sizes.1 in
+    subst RowFits (sym known.as_slice-7.ensures.value) fq
+
+pub attn_half2-put_row-2-requires-clause-row {𝓁} : attn_half2-put_row-2-requires-clause-row-goal {𝓁}
+attn_half2-put_row-2-requires-clause-row known =
+    let r = known.requires in
+    let sh = r.shaped in
+    let b = known.args.b.now in
+    let l = known.args.l in
+    let pos = known.args.pos in
+    let len2 : length known.borrow-2.new ≡ 768 =
+      known.layer_norm-2.ensures.value ∙ ap length known.as_mut_slice-2.ensures.before ∙ known.vec!from_zero-nz.ensures.len in
+    let nz = known.borrow-as_mut_slice-2.new in
+    let (fnz, n1z) = norm_call_out _ _ _ _ known.args.z.now b.ln_1_g b.ln_1_b nz
+      refl known.as_slice-3.ensures.value known.as_slice-4.ensures.value
+      (known.as_mut_slice-2.ensures.after ∙ known.end-value-2) len2
+      known.layer_norm-2.ensures.near known.layer_norm-2.ensures.bounded sh.0 sh.1 in
+    let A = known.attention2-ax.result.0 in
+    let Z = known.attention2-ax.result.1 in
+    let dz : AttnDoneZ nz b known.args.cache.old l pos A.0 Z.0 Z.1 Z.2 Z.3 Z.4 =
+      subst (λ p. AttnDoneZ p b known.args.cache.old l pos A.0 Z.0 Z.1 Z.2 Z.3 Z.4) known.as_slice-6.ensures.value
+        known.attention2-ax.ensures.done_z in
+    let (fq, d1) = dense_call_out nz b.attn_w b.attn_b Z.0 nz b.attn_w b.attn_b Z.0 768 2304 2304 normed_bound
+      qkv_bound refl refl refl refl refl dz.0 dz.1 fnz sh.2 sh.3 (λ i j hi hj. omega) qkv_sizes.1 in
+    subst RowFits (sym known.as_slice-8.ensures.value) fq
+
+pub attn_half2-add-requires-clause-fits {𝓁} : attn_half2-add-requires-clause-fits-goal {𝓁}
+attn_half2-add-requires-clause-fits known =
+    let r = known.requires in
+    let sh = r.shaped in
+    let b = known.args.b.now in
+    let l = known.args.l in
+    let pos = known.args.pos in
+    let hl = r.unnamed-1.0 in
+    let fx : Fits (stream_bound l) 768 known.args.x.now = r.input in
+    let len1 : length known.borrow.new ≡ 768 =
+      known.layer_norm.ensures.value ∙ ap length known.as_mut_slice.ensures.before ∙ known.vec!from_zero-nx.ensures.len in
+    let normed = known.borrow-as_mut_slice.new in
+    let A = known.attention2-ax.result.0 in
+    let ad : AttnDone normed b known.args.cache.old l pos A.0 A.1 A.2 A.3 A.4 =
+      subst (λ p. AttnDone p b known.args.cache.old l pos A.0 A.1 A.2 A.3 A.4) known.as_slice-5.ensures.value
+        known.attention2-ax.ensures.value in
+    let mixed = A.1 in
+    let att = A.2 in
+    let fm : Fits mixed_bound 768 mixed = fits_of_mixed mixed 768 ad.2 ad.3 in
+    let (fa, d2) = dense_call_out mixed b.proj_w b.proj_b att mixed b.proj_w b.proj_b att 768 768 768 mixed_bound
+      attended_bound refl refl refl refl refl ad.4 ad.5 fm sh.4 sh.5 (λ i j hi hj. omega) attended_sizes.1 in
+    add_call_in _ _ known.args.x.now att 768 _ (stream_bound l) attended_bound
+      refl known.as_slice-9.ensures.value
+      (ap length known.as_mut_slice-3.ensures.before ∙ known.vec!from_zero-mid_x.ensures.len)
+      fx fa (stream_small l hl).1 (middle_sizes l hl).0
+
+pub attn_half2-add-2-requires-clause-fits {𝓁} : attn_half2-add-2-requires-clause-fits-goal {𝓁}
+attn_half2-add-2-requires-clause-fits known =
+    let r = known.requires in
+    let sh = r.shaped in
+    let b = known.args.b.now in
+    let l = known.args.l in
+    let pos = known.args.pos in
+    let hl = r.unnamed-1.0 in
+    let fz : Fits (stream_bound l) 768 known.args.z.now = r.input_z in
+    let nz = known.borrow-as_mut_slice-2.new in
+    let A = known.attention2-ax.result.0 in
+    let Z = known.attention2-ax.result.1 in
+    let dz : AttnDoneZ nz b known.args.cache.old l pos A.0 Z.0 Z.1 Z.2 Z.3 Z.4 =
+      subst (λ p. AttnDoneZ p b known.args.cache.old l pos A.0 Z.0 Z.1 Z.2 Z.3 Z.4) known.as_slice-6.ensures.value
+        known.attention2-ax.ensures.done_z in
+    let mixed = Z.1 in
+    let att = Z.2 in
+    let fm : Fits mixed_bound 768 mixed = fits_of_mixed mixed 768 dz.2 dz.3 in
+    let (fa, d2) = dense_call_out mixed b.proj_w b.proj_b att mixed b.proj_w b.proj_b att 768 768 768 mixed_bound
+      attended_bound refl refl refl refl refl dz.4 dz.5 fm sh.4 sh.5 (λ i j hi hj. omega) attended_sizes.1 in
+    add_call_in _ _ known.args.z.now att 768 _ (stream_bound l) attended_bound
+      refl known.as_slice-10.ensures.value
+      (ap length known.as_mut_slice-4.ensures.before ∙ known.vec!from_zero-mid_z.ensures.len)
+      fz fa (stream_small l hl).1 (middle_sizes l hl).0
+
+pub attn_half2-returns-clause-facts {𝓁} : attn_half2-returns-clause-facts-goal {𝓁}
+attn_half2-returns-clause-facts known =
+    let r = known.requires in
+    let sh = r.shaped in
+    let b = known.args.b.now in
+    let l = known.args.l in
+    let pos = known.args.pos in
+    let hl = r.unnamed-1.0 in
+    let hp = r.unnamed-1.1 in
+    let fx : Fits (stream_bound l) 768 known.args.x.now = r.input in
+    let len1 : length known.borrow.new ≡ 768 =
+      known.layer_norm.ensures.value ∙ ap length known.as_mut_slice.ensures.before ∙ known.vec!from_zero-nx.ensures.len in
+    let normed = known.borrow-as_mut_slice.new in
+    let (fn, n1) = norm_call_out _ _ _ _ known.args.x.now b.ln_1_g b.ln_1_b normed
+      refl known.as_slice.ensures.value known.as_slice-2.ensures.value
+      (known.as_mut_slice.ensures.after ∙ known.end-value) len1
+      known.layer_norm.ensures.near known.layer_norm.ensures.bounded sh.0 sh.1 in
+    let A = known.attention2-ax.result.0 in
+    let ad : AttnDone normed b known.args.cache.old l pos A.0 A.1 A.2 A.3 A.4 =
+      subst (λ p. AttnDone p b known.args.cache.old l pos A.0 A.1 A.2 A.3 A.4) known.as_slice-5.ensures.value
+        known.attention2-ax.ensures.value in
+    let mixed = A.1 in
+    let att = A.2 in
+    let fm : Fits mixed_bound 768 mixed = fits_of_mixed mixed 768 ad.2 ad.3 in
+    let (fa, d2) = dense_call_out mixed b.proj_w b.proj_b att mixed b.proj_w b.proj_b att 768 768 768 mixed_bound
+      attended_bound refl refl refl refl refl ad.4 ad.5 fm sh.4 sh.5 (λ i j hi hj. omega) attended_sizes.1 in
+    let ms = middle_sizes l hl in
+    let mid = known.borrow-as_mut_slice-3.new in
+    let mm3 : length known.as_mut_slice-3.result.old ≡ 768 =
+      ap length known.as_mut_slice-3.ensures.before ∙ known.vec!from_zero-mid_x.ensures.len in
+    let (fmid, a1) = add_call_out _ _ _ known.args.x.now att mid 768 (stream_bound l) attended_bound (middle_bound l)
+      refl known.as_slice-9.ensures.value
+      (known.as_mut_slice-3.ensures.after ∙ known.end-value-3) (known.add.ensures.value ∙ mm3)
+      known.add.ensures.near fx fa ms.1 in
+    let N1 = known.borrow-put_row.new in
+    let N2 = known.borrow-put_row-2.new in
+    let c1 = known.put_row.ensures.cache in
+    let c2 = known.put_row-2.ensures.cache in
+    let ln1 : length N1 ≡ cache_size = c1.0.0.0 in
+    let rowx1 : RowIs N1 l pos A.0 = subst (λ q. RowIs N1 l pos q) known.as_slice-7.ensures.value known.put_row.ensures.row in
+    let rowx2 : RowIs N2 l pos A.0 = row_kept N1 N2 A.0 l pos hl hp ln1 c2.1 rowx1 in
+    (fn.0, n1, ad, subst (λ c. RowIs c l pos A.0) (sym known.end-cache) rowx2, a1, fmid)
+
+pub attn_half2-returns-clause-facts_z {𝓁} : attn_half2-returns-clause-facts_z-goal {𝓁}
+attn_half2-returns-clause-facts_z known =
+    let r = known.requires in
+    let sh = r.shaped in
+    let b = known.args.b.now in
+    let l = known.args.l in
+    let pos = known.args.pos in
+    let hl = r.unnamed-1.0 in
+    let hp = r.unnamed-1.1 in
+    let fz : Fits (stream_bound l) 768 known.args.z.now = r.input_z in
+    let len2 : length known.borrow-2.new ≡ 768 =
+      known.layer_norm-2.ensures.value ∙ ap length known.as_mut_slice-2.ensures.before ∙ known.vec!from_zero-nz.ensures.len in
+    let nz = known.borrow-as_mut_slice-2.new in
+    let (fnz, n1z) = norm_call_out _ _ _ _ known.args.z.now b.ln_1_g b.ln_1_b nz
+      refl known.as_slice-3.ensures.value known.as_slice-4.ensures.value
+      (known.as_mut_slice-2.ensures.after ∙ known.end-value-2) len2
+      known.layer_norm-2.ensures.near known.layer_norm-2.ensures.bounded sh.0 sh.1 in
+    let A = known.attention2-ax.result.0 in
+    let Z = known.attention2-ax.result.1 in
+    let dz : AttnDoneZ nz b known.args.cache.old l pos A.0 Z.0 Z.1 Z.2 Z.3 Z.4 =
+      subst (λ p. AttnDoneZ p b known.args.cache.old l pos A.0 Z.0 Z.1 Z.2 Z.3 Z.4) known.as_slice-6.ensures.value
+        known.attention2-ax.ensures.done_z in
+    let mixed = Z.1 in
+    let att = Z.2 in
+    let fm : Fits mixed_bound 768 mixed = fits_of_mixed mixed 768 dz.2 dz.3 in
+    let (fa, d2) = dense_call_out mixed b.proj_w b.proj_b att mixed b.proj_w b.proj_b att 768 768 768 mixed_bound
+      attended_bound refl refl refl refl refl dz.4 dz.5 fm sh.4 sh.5 (λ i j hi hj. omega) attended_sizes.1 in
+    let ms = middle_sizes l hl in
+    let mid = known.borrow-as_mut_slice-4.new in
+    let mm4 : length known.as_mut_slice-4.result.old ≡ 768 =
+      ap length known.as_mut_slice-4.ensures.before ∙ known.vec!from_zero-mid_z.ensures.len in
+    let (fmid, a1) = add_call_out _ _ _ known.args.z.now att mid 768 (stream_bound l) attended_bound (middle_bound l)
+      refl known.as_slice-10.ensures.value
+      (known.as_mut_slice-4.ensures.after ∙ known.end-value-4) (known.add-2.ensures.value ∙ mm4)
+      known.add-2.ensures.near fz fa ms.1 in
+    let N1 = known.borrow-put_row.new in
+    let N2 = known.borrow-put_row-2.new in
+    let c1 = known.put_row.ensures.cache in
+    let c2 = known.put_row-2.ensures.cache in
+    let lo : length known.args.cache.old ≡ cache_size = r.cache.0.0 in
+    let ln1 : length N1 ≡ cache_size = c1.0.0.0 in
+    let below = below_two known.args.cache.old N1 N2 l pos hl hp lo ln1 c1.1 c2.1 in
+    let rowx1 : RowIs N1 l pos A.0 = subst (λ q. RowIs N1 l pos q) known.as_slice-7.ensures.value known.put_row.ensures.row in
+    let rowx2 : RowIs N2 l pos A.0 = row_kept N1 N2 A.0 l pos hl hp ln1 c2.1 rowx1 in
+    let rowz2 : RowIs N2 l (pos + 1) Z.0 =
+      subst (λ q. RowIs N2 l (pos + 1) q) known.as_slice-8.ensures.value known.put_row-2.ensures.row in
+    let ad = done_of_z nz b known.args.cache.old N2 l pos A.0 Z.0 Z.1 Z.2 Z.3 Z.4 below rowx2 dz in
+    subst (λ c. AttnHalf b c c l (pos + 1) known.args.z.now nz Z.0 Z.1 Z.2 mid Z.3 Z.4) (sym known.end-cache)
+      (fnz.0, n1z, ad, rowz2, a1, fmid)
+
+-- ---- Two positions at once
+
 pub block2-returns-clause-facts {𝓁} : block2-returns-clause-facts-goal {𝓁}
 block2-returns-clause-facts known =
     let r = known.requires in
@@ -1805,23 +2810,22 @@ block2-returns-clause-facts known =
     let pos = known.args.pos in
     let hl = r.unnamed-1.0 in
     let hp = r.unnamed-1.1 in
-    let cx = known.attn_half-hx.ensures.cache in
-    let cz = known.attn_half-hz.ensures.cache in
-    let ax = known.attn_half-hx.ensures.facts in
-    let N = known.borrow-attn_half.new in
-    let C = known.borrow-attn_half-2.new in
-    let hx = known.attn_half-hx.result in
+    let c2 = known.attn_half2-hx.ensures.cache in
+    let ax = known.attn_half2-hx.ensures.facts in
+    let N = known.borrow-attn_half2.new in
+    let hx = known.attn_half2-hx.result.0 in
     let m = known.mlp_half2-m.result in
     let lo : length known.args.cache.old ≡ cache_size = r.cache.0.0 in
-    let ln : length N ≡ cache_size = cx.0.0.0 in
-    let fit : RowsFit C l (pos + 1) = fit_less C l (pos + 1) cz.0 in
-    let below = below_two known.args.cache.old N C l pos hl hp lo ln cx.1 cz.1 in
-    let rowq = row_kept N C hx.1 l pos hl hp ln cz.1 ax.3 in
+    let e22 : pos + 2 ≡ pos + 1 + 1 = omega in
+    let fit : RowsFit N l (pos + 1) = fit_less N l (pos + 1) (subst (λ n. RowsFit N l n) e22 c2.0) in
+    let below : (u j : ℕ) → u < pos → j < 2304
+        → get_or N ((l * 1024 + u) * 2304 + j) zero ≡ get_or known.args.cache.old ((l * 1024 + u) * 2304 + j) zero =
+      λ u j hu hj. c2.1.1 ((l * 1024 + u) * 2304 + j) omega (inl omega) in
     subst (λ c. BlockDone b c l pos known.args.x.old known.args.x.new) (sym known.end-cache)
-      (half_done b known.args.cache.old N C known.args.x.old known.as_slice.result.now known.args.x.new
+      (half_done b known.args.cache.old N N known.args.x.old known.as_slice.result.now known.args.x.new
         hx.0 hx.1 hx.2 hx.3 hx.4 known.as_slice-3.result.now m.0 m.1 m.2 m.3 hx.5 hx.6 l pos
         known.as_slice.ensures.value known.as_slice-3.ensures.value r.input.0 ax known.mlp_half2-m.ensures.value
-        fit below rowq)
+        fit below ax.3)
 
 pub block2-returns-clause-facts_z {𝓁} : block2-returns-clause-facts_z-goal {𝓁}
 block2-returns-clause-facts_z known =
@@ -1829,18 +2833,15 @@ block2-returns-clause-facts_z known =
     let b = known.args.b.now in
     let l = known.args.l in
     let pos = known.args.pos in
-    let hl = r.unnamed-1.0 in
-    let hp = r.unnamed-1.1 in
-    let cx = known.attn_half-hx.ensures.cache in
-    let cz = known.attn_half-hz.ensures.cache in
-    let az = known.attn_half-hz.ensures.facts in
-    let N = known.borrow-attn_half.new in
-    let C = known.borrow-attn_half-2.new in
-    let hz = known.attn_half-hz.result in
+    let c2 = known.attn_half2-hx.ensures.cache in
+    let az = known.attn_half2-hx.ensures.facts_z in
+    let N = known.borrow-attn_half2.new in
+    let hz = known.attn_half2-hx.result.1 in
     let m = known.mlp_half2-m.result in
-    let ln : length N ≡ cache_size = cx.0.0.0 in
+    let e22 : pos + 2 ≡ pos + 1 + 1 = omega in
+    let fit : RowsFit N l (pos + 1 + 1) = subst (λ n. RowsFit N l n) e22 c2.0 in
     subst (λ c. BlockDone b c l (pos + 1) known.args.z.old known.args.z.new) (sym known.end-cache)
-      (half_done b N C C known.args.z.old known.as_slice-2.result.now known.args.z.new
+      (half_done b N N N known.args.z.old known.as_slice-2.result.now known.args.z.new
         hz.0 hz.1 hz.2 hz.3 hz.4 known.as_slice-4.result.now m.4 m.5 m.6 m.7 hz.5 hz.6 l (pos + 1)
         known.as_slice-2.ensures.value known.as_slice-4.ensures.value r.input_z.0 az known.mlp_half2-m.ensures.facts_z
-        cz.0 (rows_below N C l (pos + 1) hl hp ln cz.1) az.3)
+        fit (λ u j hu hj. refl) az.3)

@@ -3,9 +3,9 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌-◌, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
 from native.List use get_or, length
-from Rattle.blocks.crate.given use pair_head-given, block-given, attn_half-given
-from Rattle.blocks.crate.closures use mlp_span2-closure-2-Value
-from Rattle.blocks.specs use CopiedUpto, MixedUpto, MixOn, SameOutside, ScoreOf, Sees, row
+from Rattle.blocks.crate.given use pair_head-given, block-given, put_row-given, pair_head_z-given
+from Rattle.blocks.crate.closures use mlp_span2-closure-2-Value, attn_span2-closure-2-Value
+from Rattle.blocks.specs use Before, CopiedUpto, MixedUpto, MixOn, SameOutside, ScoreOf, Sees, row
 from Rattle.kernels.specs use vec, zero
 from std.Path use ◌≡◌
 from Rattle.blocks.crate.closures use attn_span-closure-2-Value, mlp_span-closure-2-Value
@@ -78,9 +78,43 @@ abbrev pub mlp_span2-closure-2-FnOnce-call_once-size {𝓁}
 mlp_span2-closure-2-FnOnce-call_once-size _ it _ = 2 * it.ways.now
 
 -- Loop j: the first j entries of the row are copied.
-abbrev pub attn_half {𝓁} : attn_half-given {𝓁, _}
-attn_half = record {
+abbrev pub put_row {𝓁} : put_row-given {𝓁, _}
+put_row = record {
   loop-j = λ now.
-    (now.j ≤ 2304) × CopiedUpto now.args.cache.old now.cache.old now.qkv now.l now.pos now.j;
+    (now.j ≤ 2304) × CopiedUpto now.args.cache.old now.cache.old now.qkv.now now.l now.pos now.j;
   loop-j-measure = λ now. 2304 - now.j;
 }
+
+-- As pair_head's, with the mix stated in every cache that holds what the head read below pos + 1
+-- and at pos + 1.
+abbrev pub pair_head_z {𝓁} : pair_head_z-given {𝓁, _}
+pair_head_z = record {
+  loop-u = λ now.
+    (now.u ≤ now.pos) × (length now.s ≡ now.n)
+      × ((w : ℕ) → w < now.u
+          → ScoreOf (λ i. vec now.q.now (now.o + i)) (λ i. row now.cache.now now.l w (768 + (now.h * 64 + i)))
+              (get_or now.s w zero));
+  loop-u-measure = λ now. now.pos - now.u;
+  loop-w = λ now.
+    (now.w ≤ now.pos) × (length now.pp ≡ now.pos)
+      × ((z : ℕ) → z < now.w → get_or now.pp z zero ≡ get_or now.p z zero);
+  loop-w-measure = λ now. now.pos - now.w;
+  loop-i = λ now.
+    (now.i ≤ 64) × SameOutside now.args.mixed.old now.mixed.old now.o 64
+      × MixedUpto now.mixed.old (now.o + now.i)
+      × ((C : List Float) → Before now.cache.now C now.l now.pos now.h now.kx.now now.vx.now now.o
+          → Sees C C now.l (now.pos + 1) now.h now.q.now now.kk.now now.vv.now now.o
+          → MixOn C now.l (now.pos + 1) now.h now.p now.i now.mixed.old now.o);
+  loop-i-measure = λ now. 64 - now.i;
+}
+
+-- attn_span2 calls itself through its second closure with the next pair, so each call is smaller.
+abbrev pub attn_span2-size {𝓁}
+    : RefValue (List Float) → RefValue (List Float) → RefValue Block → RefValue (List Float) → ℕ → ℕ → ℕ → ℕ
+attn_span2-size _ _ _ _ _ _ t = 2 * (6 - t) + 1
+
+abbrev pub attn_span2-closure-2-FnOnce-call_once-size {𝓁}
+    : {X Z B C : Type 0} → Unit {𝓁}
+    → attn_span2-closure-2-Value X Z B C (RefValue ℕ) (RefValue ℕ) (RefValue ℕ)
+    → Unit {0} → ℕ
+attn_span2-closure-2-FnOnce-call_once-size _ it _ = 2 * (6 - it.t.now)
