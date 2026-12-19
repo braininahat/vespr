@@ -1,0 +1,42 @@
+{
+ "commit": "96eb2a28bd0dba9a05f195af18c5ced17161cd62",
+ "parent": "04d6e16586b7134ca04cd56bb34f35ad2d456f3a",
+ "subject": "model: passes of up to four positions, drafting from the earlier text; blocks: block_n and dots_n",
+ "time_utc": "2026-12-19T11:38:41Z",
+ "tokens_per_second": 264.731,
+ "first_token_seconds": 0.602,
+ "threads": 7,
+ "tokens": 128,
+ "bench_raw": {
+  "threads": 7,
+  "runs": 5,
+  "tokens": 128,
+  "first_token_seconds": 0.602,
+  "tokens_per_second": 264.731,
+  "output_bytes": 550,
+  "pairs_base_candidate": [
+   [
+    0.072,
+    261.066
+   ],
+   [
+    0.072,
+    268.396
+   ]
+  ]
+ },
+ "build_seconds": 4.507497839,
+ "open_goals": 0,
+ "axioms": [],
+ "proof_lines": 28972,
+ "proof_files": 147,
+ "code_lines": 5796,
+ "spec_hash": "ef84d10291f26df4cbf7cdea6d9c3dd6fb1d9d26",
+ "contract_hash": "dc8cf0021f20fc58f09c0cb859341014895793a1873c32e07422fb226dc3104d",
+ "notes": [
+  "prompt 5: base 0.074, candidate 131.993 tok/s",
+  "prompt 10: base 0.073, candidate 104.902 tok/s"
+ ],
+ "binary_sha256": "a4c63c531e0b249533a2074c0bf76e7c0fe8cf90678f11ee39d8a5f1bd3b3585",
+ "gate_version": 2
+}
