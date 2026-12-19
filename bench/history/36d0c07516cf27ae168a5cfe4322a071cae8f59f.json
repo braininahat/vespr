@@ -1,0 +1,42 @@
+{
+ "commit": "36d0c07516cf27ae168a5cfe4322a071cae8f59f",
+ "parent": "7615aa5dacda93d2bc1420cee0fab82f3ead662e",
+ "subject": "model: drafts from the longest earlier match, narrow passes may guess, wide passes up to 128; blocks: 7-way n-stream MLP; kernels: cols8x2 and segs8x2 for two positions per weight read",
+ "time_utc": "2026-12-19T18:52:17Z",
+ "tokens_per_second": 788.563,
+ "first_token_seconds": 0.5739,
+ "threads": 7,
+ "tokens": 128,
+ "bench_raw": {
+  "threads": 7,
+  "runs": 5,
+  "tokens": 128,
+  "first_token_seconds": 0.5739,
+  "tokens_per_second": 788.563,
+  "output_bytes": 550,
+  "pairs_base_candidate": [
+   [
+    746.119,
+    772.966
+   ],
+   [
+    698.599,
+    804.161
+   ]
+  ]
+ },
+ "build_seconds": 2.909395086,
+ "open_goals": 0,
+ "axioms": [],
+ "proof_lines": 32611,
+ "proof_files": 163,
+ "code_lines": 6212,
+ "spec_hash": "9dda9f4ef9475c3cd06d64fde116d1fb1f3104ec",
+ "contract_hash": "1540032d42444d3a3219177ed20e881ca40bc4fec1f1b162ff7a7b0a0dd5901c",
+ "notes": [
+  "prompt 5: base 143.734, candidate 142.912 tok/s",
+  "prompt 10: base 212.164, candidate 216.517 tok/s"
+ ],
+ "binary_sha256": "27c273a55a30a366bbc465378aa84b54f3949a3419772dc0e29b316af8b4368f",
+ "gate_version": 2
+}
