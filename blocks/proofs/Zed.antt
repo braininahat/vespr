@@ -1,0 +1,303 @@
+-- The second stream's heads, at pos + 1, before the cache holds the rows at pos and pos + 1: a head
+-- reads the cache's rows below pos, the first stream's key and value at pos (Before) and its own at
+-- pos + 1 (Sees). Its scores take two more entries, and its mix two more fused multiply-adds.
+from Prim.Native.Nat use ℕ, suc, ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌, ◌^◌ as ◌^ℕ◌
+from Rattle.lemmas.specs.Prelude use
+    Float, abs, abs-≤, atom, binary32, follows, inl, inr, linear, ap, refl, subst, sym, whole, ℝ,
+    ℝ_field, 𝟘, 𝟙, ◌&◌, ◌*◌, ◌+◌, ◌-◌, ◌∙◌, ◌≡◌, subst₂, ◌≤±◌, ◌≤◌, of_≡, rat, ≤±-abs, ◌⊎◌, List, false
+from std.Path use ap₂
+from native.List use get_or, length, set, get_or-set_same, get_or-set-ne, length-set
+from native.Rat use ◌//◌
+from reals.Field.Sum use sum
+from vespr.Faithful use Near, NearSoftmax, sum_tol
+from Rattle.kernels.specs use AllFinite, DotFits, IsFinite, NearDot, at, dot_size, dot_upto, limit, real, tol1, vec, zero
+from Rattle.blocks.specs use
+    Before, HeadOn, MixedUpto, MixOn, QkvFits, RowsFit, SameOutside, ScoreOf, Sees, row, qkv_bound, mixed_bound
+from Rattle.softmax.specs use SoftmaxFits
+from compose.Bounds use prod_le, abs_nonneg
+from RattleIeee.Arithmetic use mul_add
+from RattleIeee.Float use is_nan
+from Rattle.blocks.crate.proofs.Heads use entry_le, mix_close
+from Rattle.blocks.crate.proofs.Fma use dot_within, fma_step
+from Rattle.blocks.crate.proofs.Attn use col_size, mix_in, score_congr
+
+-- ---- Scores
+
+-- The scores after the last two, at pos and pos + 1, can go to softmax.
+pub fits_last2 : (s : List Float) (pos : ℕ) (r1 r2 : Float) (qf : ℕ → ℝ) (kf : ℕ → ℕ → ℝ) (q1 k1 q2 k2 : ℕ → ℝ)
+    → length s ≡ pos +ℕ 2 → pos +ℕ 1 <ℕ 1024
+    → ((w : ℕ) → w <ℕ pos → ScoreOf qf (kf w) (get_or s w zero))
+    → ScoreOf q1 k1 r1 → ScoreOf q2 k2 r2
+    → SoftmaxFits (set (set s pos r1) (pos +ℕ 1) r2)
+fits_last2 s pos r1 r2 qf kf q1 k1 q2 k2 len hp before last1 last2 =
+    let s1 : List Float = set s pos r1 in
+    let s2 : List Float = set s1 (pos +ℕ 1) r2 in
+    let l1 : length s1 ≡ length s = length-set s pos r1 in
+    let l2 : length s2 ≡ length s1 = length-set s1 (pos +ℕ 1) r2 in
+    let entry : (w : ℕ) → w <ℕ pos +ℕ 2
+        → IsFinite (get_or s2 w zero) × (abs (vec s2 w) ≤ whole (2 ^ℕ 64)) = λ w hw.
+      let cases : (w <ℕ pos) ⊎ ((w ≡ pos) ⊎ (w ≡ pos +ℕ 1)) = omega in
+      elim cases [
+        | inl lo ↦
+            let e : get_or s2 w zero ≡ get_or s w zero =
+              get_or-set-ne s1 (pos +ℕ 1) w r2 zero (λ x. absurd omega) ∙ get_or-set-ne s pos w r1 zero (λ x. absurd omega) in
+            let sc = before w lo in
+            (subst IsFinite (sym e) sc.0, subst (λ x. abs (real x) ≤ whole (2 ^ℕ 64)) (sym e) sc.2)
+        | inr rest ↦
+            elim rest [
+              | inl same ↦
+                  let e : get_or s2 w zero ≡ r1 =
+                    get_or-set-ne s1 (pos +ℕ 1) w r2 zero (λ x. absurd omega)
+                      ∙ ap (λ m. get_or s1 m zero) same ∙ get_or-set_same s pos r1 zero omega in
+                  (subst IsFinite (sym e) last1.0, subst (λ x. abs (real x) ≤ whole (2 ^ℕ 64)) (sym e) last1.2)
+              | inr next ↦
+                  let e : get_or s2 w zero ≡ r2 =
+                    ap (λ m. get_or s2 m zero) next ∙ get_or-set_same s1 (pos +ℕ 1) r2 zero omega in
+                  (subst IsFinite (sym e) last2.0, subst (λ x. abs (real x) ≤ whole (2 ^ℕ 64)) (sym e) last2.2)
+            ]
+      ] in
+    (λ k hk. (entry k omega).0, omega, omega, λ k hk. (entry k omega).1)
+
+-- ---- The mix
+
+mod _ where
+  unfolding follows
+
+  -- The weights below pos, and the two after them, add up to at most 1 + 2⁻¹⁰.
+  pub weights_split2 : (p : List Float) (pos : ℕ) → length p ≡ pos +ℕ 2
+      → sum (vec p) (length p) ≤ 𝟙 + rat (1 // 1024)
+      → sum (vec p) pos + vec p pos + vec p (pos +ℕ 1) ≤ 𝟙 + rat (1 // 1024)
+  unfolding sum
+  weights_split2 p pos len total =
+      let e : length p ≡ suc (suc pos) = len ∙ omega in
+      let t2 = subst (λ k. sum (vec p) k ≤ 𝟙 + rat (1 // 1024)) e total in
+      let e1 : suc pos ≡ pos +ℕ 1 = omega in
+      subst (λ k. sum (vec p) pos + vec p pos + vec p k ≤ 𝟙 + rat (1 // 1024)) e1 t2
+
+  -- The first pos of pos + 2 weights against a column of the cache can be computed.
+  pub col_fits2 : (pp p cache : List Float) (bo pos : ℕ) → pos <ℕ 1024 → length pp ≡ pos → length p ≡ pos +ℕ 2
+      → ((z : ℕ) → z <ℕ pos → get_or pp z zero ≡ get_or p z zero)
+      → AllFinite p → ((k : ℕ) → k <ℕ length p → 𝟘 ≤ vec p k) → sum (vec p) (length p) ≤ 𝟙 + rat (1 // 1024)
+      → AllFinite cache → ((u : ℕ) → u <ℕ pos → bo +ℕ u *ℕ 2304 <ℕ length cache)
+      → ((u : ℕ) → u <ℕ pos → abs (at cache bo 2304 u) ≤ qkv_bound)
+      → DotFits pp 0 1 cache bo 2304 pos
+  col_fits2 pp p cache bo pos hp lpp lp same fp nonneg total fc inside small =
+      let size = col_size pp p cache bo pos same (λ k hk. nonneg k omega) small in
+      let split = weights_split2 p pos lp total in
+      let n1 = nonneg pos omega in
+      let n2 = nonneg (pos +ℕ 1) omega in
+      let fpp : AllFinite pp = λ k hk. subst IsFinite (sym (same k omega)) (fp k omega) in
+      (fpp, fc, linear (size & split & n1 & n2) (reify atom), omega, λ i hi. (omega, inside i omega))
+
+  -- Entry i of the second stream's mix: the first pos weights against the cache's column, which
+  -- dot_cols summed into acc, then the weight pb at pos times the first stream's value xi, into mid,
+  -- then the weight last at pos + 1 times the stream's own value vi.
+  pub mix_entry_z : (pp p cache : List Float) (bo pos : ℕ) (pb last xi vi acc mid r : Float)
+      → pos +ℕ 1 <ℕ 1024 → length p ≡ pos +ℕ 2
+      → ((z : ℕ) → z <ℕ pos → get_or pp z zero ≡ get_or p z zero)
+      → get_or p pos zero ≡ pb → get_or p (pos +ℕ 1) zero ≡ last → IsFinite pb → IsFinite last
+      → ((k : ℕ) → k <ℕ length p → 𝟘 ≤ vec p k) → sum (vec p) (length p) ≤ 𝟙 + rat (1 // 1024)
+      → ((u : ℕ) → u <ℕ pos → abs (at cache bo 2304 u) ≤ qkv_bound)
+      → IsFinite xi → abs (real xi) ≤ qkv_bound
+      → IsFinite vi → abs (real vi) ≤ qkv_bound
+      → NearDot pp 0 1 cache bo 2304 pos acc
+      → (is_nan (mul_add binary32 pb xi acc) ≡ false → mid ≡ mul_add binary32 pb xi acc)
+      → (is_nan (mul_add binary32 last vi mid) ≡ false → r ≡ mul_add binary32 last vi mid)
+      → IsFinite r
+        × (real r - (dot_upto pp 0 1 cache bo 2304 pos + real pb * real xi + real last * real vi)
+            ≤± sum_tol (pos +ℕ 1 +ℕ 1)
+                (dot_size pp 0 1 cache bo 2304 pos + abs (real pb * real xi) + abs (real last * real vi)))
+        × (abs (real r) ≤ mixed_bound)
+  mix_entry_z pp p cache bo pos pb last xi vi acc mid r hp len same e1 e2 fpb flast nonneg total small fxi sxi fvi svi
+      near rmid rr =
+      let S0 : ℝ = dot_size pp 0 1 cache bo 2304 pos in
+      let D0 : ℝ = dot_upto pp 0 1 cache bo 2304 pos in
+      let z1 : ℝ = real pb * real xi in
+      let z2 : ℝ = real last * real vi in
+      let size0 = col_size pp p cache bo pos same (λ k hk. nonneg k omega) small in
+      let split = weights_split2 p pos len total in
+      let n1 = nonneg pos omega in
+      let n2 = nonneg (pos +ℕ 1) omega in
+      let v1 : vec p pos ≡ real pb = ap real e1 in
+      let v2 : vec p (pos +ℕ 1) ≡ real last = ap real e2 in
+      let a1 : abs (real pb) ≤ real pb =
+        abs-≤ _ _ (linear (n1 & of_≡ v1) (reify atom), linear (n1 & of_≡ v1) (reify atom)) in
+      let a2 : abs (real last) ≤ real last =
+        abs-≤ _ _ (linear (n2 & of_≡ v2) (reify atom), linear (n2 & of_≡ v2) (reify atom)) in
+      let zb1 = prod_le _ _ _ _ a1 sxi in
+      let zb2 = prod_le _ _ _ _ a2 svi in
+      let p1 = abs_nonneg z1 in
+      let p2 = abs_nonneg z2 in
+      let size : S0 + abs z1 + abs z2 ≤ qkv_bound * (𝟙 + rat (1 // 1024)) =
+        linear (size0 & split & zb1 & zb2 & of_≡ v1 & of_≡ v2) (reify atom) in
+      let within0 = dot_within pp 0 1 cache bo 2304 pos in
+      let lim1 : S0 + abs z1 ≤ limit = linear (size & p2) (reify atom) in
+      let step1 = fma_step pos pb xi acc mid D0 S0 (S0 + abs z1) fpb fxi near.0 omega within0 refl lim1 near.1 rmid in
+      let zr1 = ≤±-abs z1 in
+      let w1 = within0.0 & within0.1 & zr1.0 & zr1.1 in
+      let within1 : D0 + z1 ≤± S0 + abs z1 = (linear w1 (reify atom), linear w1 (reify atom)) in
+      let lim2 : S0 + abs z1 + abs z2 ≤ limit = linear size (reify atom) in
+      let step2 = fma_step (suc pos) last vi mid r (D0 + z1) (S0 + abs z1) (S0 + abs z1 + abs z2) flast fvi step1.0 omega
+        within1 refl lim2 step1.1 rr in
+      let e : suc (suc pos) ≡ pos +ℕ 1 +ℕ 1 = omega in
+      let close : real r - (D0 + z1 + z2) ≤± tol1 (pos +ℕ 1 +ℕ 1) (S0 + abs z1 + abs z2) =
+        subst (λ k. real r - (D0 + z1 + z2) ≤± tol1 k (S0 + abs z1 + abs z2)) e step2.1 in
+      let zr2 = ≤±-abs z2 in
+      let w2 = within1.0 & within1.1 & zr2.0 & zr2.1 in
+      let within2 : abs (D0 + z1 + z2) ≤ S0 + abs z1 + abs z2 =
+        abs-≤ _ _ (linear w2 (reify atom), linear w2 (reify atom)) in
+      let res = mix_close (pos +ℕ 1 +ℕ 1) (real r) (D0 + z1 + z2) (S0 + abs z1 + abs z2) omega within2 size close in
+      (step2.0, res.0, res.1)
+
+  -- The weights below pos against column q of the head's values can be computed.
+  pub head_col_fits2 : (pp p cache : List Float) (l pos h q bo : ℕ) → l <ℕ 12 → pos <ℕ 1024 → h <ℕ 12 → q <ℕ 64
+      → bo ≡ l *ℕ 2359296 +ℕ 1536 +ℕ h *ℕ 64 +ℕ q
+      → RowsFit cache l pos → length pp ≡ pos → length p ≡ pos +ℕ 2
+      → ((z : ℕ) → z <ℕ pos → get_or pp z zero ≡ get_or p z zero)
+      → AllFinite p → ((k : ℕ) → k <ℕ length p → 𝟘 ≤ vec p k) → sum (vec p) (length p) ≤ 𝟙 + rat (1 // 1024)
+      → DotFits pp 0 1 cache bo 2304 pos
+  head_col_fits2 pp p cache l pos h q bo hl hp hh hq eb fit lpp lp same fp nonneg total =
+      let lenc = fit.0.0 in
+      col_fits2 pp p cache bo pos hp lpp lp same fp nonneg total fit.0.1
+        (λ u hu. omega)
+        (λ u hu. entry_le cache l pos u (1536 +ℕ (h *ℕ 64 +ℕ q)) (bo +ℕ u *ℕ 2304) fit hu omega omega)
+
+-- The mix's sum, read in a cache C that has the cache's rows below pos, the value xi at pos and vi at
+-- pos + 1.
+pub mix_in_z : (pp p cache C : List Float) (l pos h i bo : ℕ) (pb last xi vi : Float)
+    → bo ≡ l *ℕ 2359296 +ℕ 1536 +ℕ h *ℕ 64 +ℕ i → h <ℕ 12 → i <ℕ 64
+    → ((z : ℕ) → z <ℕ pos → get_or pp z zero ≡ get_or p z zero)
+    → get_or p pos zero ≡ pb → get_or p (pos +ℕ 1) zero ≡ last
+    → ((u j : ℕ) → u <ℕ pos → j <ℕ 2304
+        → get_or C ((l *ℕ 1024 +ℕ u) *ℕ 2304 +ℕ j) zero ≡ get_or cache ((l *ℕ 1024 +ℕ u) *ℕ 2304 +ℕ j) zero)
+    → get_or C ((l *ℕ 1024 +ℕ pos) *ℕ 2304 +ℕ (2 *ℕ 768 +ℕ (h *ℕ 64 +ℕ i))) zero ≡ xi
+    → get_or C ((l *ℕ 1024 +ℕ (pos +ℕ 1)) *ℕ 2304 +ℕ (2 *ℕ 768 +ℕ (h *ℕ 64 +ℕ i))) zero ≡ vi
+    → let value : ℕ → ℝ = λ u. row C l u (2 *ℕ 768 +ℕ (h *ℕ 64 +ℕ i)) in
+      (dot_upto pp 0 1 cache bo 2304 pos + real pb * real xi + real last * real vi
+          ≡ sum (λ u. vec p u * value u) (pos +ℕ 1 +ℕ 1))
+        × (dot_size pp 0 1 cache bo 2304 pos + abs (real pb * real xi) + abs (real last * real vi)
+            ≡ sum (λ u. abs (vec p u * value u)) (pos +ℕ 1 +ℕ 1))
+unfolding sum
+mix_in_z pp p cache C l pos h i bo pb last xi vi eb hh hi same e1 e2 rows here here2 =
+    let value : ℕ → ℝ = λ u. row C l u (2 *ℕ 768 +ℕ (h *ℕ 64 +ℕ i)) in
+    let m1 = mix_in pp p cache C l pos h i bo pb xi eb hh hi same e1 rows here in
+    let lp : real last ≡ vec p (pos +ℕ 1) = ap real (sym e2) in
+    let lv : real vi ≡ value (pos +ℕ 1) = ap real (sym here2) in
+    let e : pos +ℕ 1 +ℕ 1 ≡ suc (pos +ℕ 1) = omega in
+    (ap₂ (λ A B. A + B) m1.0 (ap₂ (λ x y. x * y) lp lv) ∙ sym (ap (λ k. sum (λ u. vec p u * value u) k) e),
+      ap₂ (λ A B. A + B) m1.1 (ap₂ (λ x y. abs (x * y)) lp lv)
+        ∙ sym (ap (λ k. sum (λ u. abs (vec p u * value u)) k) e))
+
+-- One more entry of the head's part of the mix: entry o + i of m becomes r, from the sum acc over
+-- the cache's rows below pos, the first stream's value xi at pos and the stream's own value vi.
+pub mix_step_z : (cache kx vx q kk vv pp p m0 m : List Float) (l pos h o i bo : ℕ) (pb last xi vi acc mid r : Float)
+    → pos +ℕ 1 <ℕ 1024 → h <ℕ 12 → o ≤ℕ 64 → i <ℕ 64 → length m0 ≡ 128
+    → bo ≡ l *ℕ 2359296 +ℕ 1536 +ℕ h *ℕ 64 +ℕ i
+    → RowsFit cache l pos → length p ≡ pos +ℕ 2
+    → ((z : ℕ) → z <ℕ pos → get_or pp z zero ≡ get_or p z zero)
+    → get_or p pos zero ≡ pb → get_or p (pos +ℕ 1) zero ≡ last → IsFinite pb → IsFinite last
+    → ((k : ℕ) → k <ℕ length p → 𝟘 ≤ vec p k) → sum (vec p) (length p) ≤ 𝟙 + rat (1 // 1024)
+    → QkvFits vx → get_or vx (o +ℕ i) zero ≡ xi
+    → QkvFits vv → get_or vv (o +ℕ i) zero ≡ vi
+    → NearDot pp 0 1 cache bo 2304 pos acc
+    → (is_nan (mul_add binary32 pb xi acc) ≡ false → mid ≡ mul_add binary32 pb xi acc)
+    → (is_nan (mul_add binary32 last vi mid) ≡ false → r ≡ mul_add binary32 last vi mid)
+    → SameOutside m0 m o 64 → MixedUpto m (o +ℕ i)
+    → ((C : List Float) → Before cache C l pos h kx vx o → Sees C C l (pos +ℕ 1) h q kk vv o
+        → MixOn C l (pos +ℕ 1) h p i m o)
+    → SameOutside m0 (set m (o +ℕ i) r) o 64
+      × MixedUpto (set m (o +ℕ i) r) (o +ℕ (i +ℕ 1))
+      × ((C : List Float) → Before cache C l pos h kx vx o → Sees C C l (pos +ℕ 1) h q kk vv o
+          → MixOn C l (pos +ℕ 1) h p (i +ℕ 1) (set m (o +ℕ i) r) o)
+mix_step_z cache kx vx q kk vv pp p m0 m l pos h o i bo pb last xi vi acc mid r hp hh ho hi lm0 eb fit len same e1 e2
+    fpb flast nonneg total fvx exi fv evi near rmid rr kept upto mix =
+    let lvx = fvx.0 in
+    let lv = fv.0 in
+    let fxi : IsFinite xi = subst IsFinite exi (fvx.1 (o +ℕ i) omega) in
+    let sxi : abs (real xi) ≤ qkv_bound = subst (λ x. abs (real x) ≤ qkv_bound) exi (fvx.2 (o +ℕ i) omega) in
+    let fvi : IsFinite vi = subst IsFinite evi (fv.1 (o +ℕ i) omega) in
+    let svi : abs (real vi) ≤ qkv_bound = subst (λ x. abs (real x) ≤ qkv_bound) evi (fv.2 (o +ℕ i) omega) in
+    let small : (u : ℕ) → u <ℕ pos → abs (at cache bo 2304 u) ≤ qkv_bound = λ u hu.
+      entry_le cache l pos u (2 *ℕ 768 +ℕ (h *ℕ 64 +ℕ i)) (bo +ℕ u *ℕ 2304) fit hu omega omega in
+    let ent = mix_entry_z pp p cache bo pos pb last xi vi acc mid r hp len same e1 e2 fpb flast nonneg total small
+      fxi sxi fvi svi near rmid rr in
+    let k : ℕ = o +ℕ i in
+    let m' : List Float = set m k r in
+    let lm : length m ≡ length m0 = kept.0 in
+    let here : get_or m' k zero ≡ r = get_or-set_same m k r zero omega in
+    let other : (j : ℕ) → ¬ (j ≡ k) → get_or m' j zero ≡ get_or m j zero = λ j ne. get_or-set-ne m k j r zero (λ e. ne (sym e)) in
+    (( length-set m k r ∙ lm,
+       λ j hj side. other j (λ e. elim side [ | inl lo ↦ absurd omega | inr hi' ↦ absurd omega ]) ∙ kept.1 j hj side),
+      λ j hj.
+        let cases : (j <ℕ k) ⊎ (j ≡ k) = omega in
+        elim cases [
+          | inl lo ↦ subst (λ x. IsFinite x × (abs (real x) ≤ mixed_bound)) (sym (other j (λ e. absurd omega))) (upto j lo)
+          | inr eq ↦ subst (λ x. IsFinite x × (abs (real x) ≤ mixed_bound)) (sym (ap (λ z. get_or m' z zero) eq ∙ here)) (ent.0, ent.2)
+        ],
+      λ C bef sees i' hi'.
+        let value : ℕ → ℕ → ℝ = λ u j. row C l u (2 *ℕ 768 +ℕ (h *ℕ 64 +ℕ j)) in
+        let T : ℕ → ℝ = λ j. sum_tol (pos +ℕ 1 +ℕ 1) (sum (λ u. abs (vec p u * value u j)) (pos +ℕ 1 +ℕ 1)) in
+        let V : ℕ → ℝ = λ j. sum (λ u. vec p u * value u j) (pos +ℕ 1 +ℕ 1) in
+        let cases : (i' <ℕ i) ⊎ (i' ≡ i) = omega in
+        elim cases [
+          | inl lo ↦ subst (λ x. Near (T i') (real x) (V i')) (sym (other (o +ℕ i') (λ e. absurd omega))) (mix C bef sees i' lo)
+          | inr eq ↦
+              let at_pos : get_or C ((l *ℕ 1024 +ℕ pos) *ℕ 2304 +ℕ (2 *ℕ 768 +ℕ (h *ℕ 64 +ℕ i))) zero ≡ xi =
+                (bef.1 i hi).1 ∙ exi in
+              let at_next : get_or C ((l *ℕ 1024 +ℕ (pos +ℕ 1)) *ℕ 2304 +ℕ (2 *ℕ 768 +ℕ (h *ℕ 64 +ℕ i))) zero ≡ vi =
+                (sees.2 i hi).2 ∙ evi in
+              let tr = mix_in_z pp p cache C l pos h i bo pb last xi vi eb hh hi same e1 e2 bef.0 at_pos at_next in
+              let now : Near (T i) (real r) (V i) =
+                subst₂ (λ A B. real r - A ≤± sum_tol (pos +ℕ 1 +ℕ 1) B) tr.0 tr.1 ent.1 in
+              subst (λ j. Near (T j) (vec m' (o +ℕ j)) (V j)) (sym eq)
+                (subst (λ x. Near (T i) (real x) (V i)) (sym here) now)
+        ])
+
+-- The head's facts in a cache C that holds what it read: its scores are s0's below pos, r1 at pos
+-- and r2 at pos + 1, its weights ps and its mix from entry o of mixed.
+pub head_on_z : (cache C kx vx q kk vv s0 ss ps mixed : List Float) (l pos h o : ℕ) (r1 r2 : Float)
+    → h <ℕ 12 → length s0 ≡ pos +ℕ 2
+    → Before cache C l pos h kx vx o → Sees C C l (pos +ℕ 1) h q kk vv o
+    → ss ≡ set (set s0 pos r1) (pos +ℕ 1) r2
+    → ((w : ℕ) → w <ℕ pos
+        → ScoreOf (λ i. vec q (o +ℕ i)) (λ i. row cache l w (768 +ℕ (h *ℕ 64 +ℕ i))) (get_or s0 w zero))
+    → ScoreOf (λ i. vec q (o +ℕ i)) (λ i. vec kx (o +ℕ i)) r1
+    → ScoreOf (λ i. vec q (o +ℕ i)) (λ i. vec kk (o +ℕ i)) r2
+    → NearSoftmax (pos +ℕ 1 +ℕ 1) (vec ss) (vec ps)
+    → MixOn C l (pos +ℕ 1) h ps 64 mixed o
+    → HeadOn C l (pos +ℕ 1) h ss ps mixed o
+head_on_z cache C kx vx q kk vv s0 ss ps mixed l pos h o r1 r2 hh len bef sees es prior own1 own2 soft mix =
+    let qf : ℕ → ℝ = λ i. row C l (pos +ℕ 1) (h *ℕ 64 +ℕ i) in
+    let kf : ℕ → ℕ → ℝ = λ u i. row C l u (768 +ℕ (h *ℕ 64 +ℕ i)) in
+    let eq : (i : ℕ) → i <ℕ 64 → vec q (o +ℕ i) ≡ qf i = λ i hi. ap real (sym (sees.2 i hi).0) in
+    let s1 : List Float = set s0 pos r1 in
+    let l1 : length s1 ≡ length s0 = length-set s0 pos r1 in
+    let score : (u : ℕ) → u ≤ℕ pos +ℕ 1 → ScoreOf qf (kf u) (get_or ss u zero) = λ u hu.
+      let cases : (u <ℕ pos) ⊎ ((u ≡ pos) ⊎ (u ≡ pos +ℕ 1)) = omega in
+      elim cases [
+        | inl lo ↦
+            let e : get_or ss u zero ≡ get_or s0 u zero =
+              ap (λ z. get_or z u zero) es ∙ get_or-set-ne s1 (pos +ℕ 1) u r2 zero (λ x. absurd omega)
+                ∙ get_or-set-ne s0 pos u r1 zero (λ x. absurd omega) in
+            subst (λ x. ScoreOf qf (kf u) x) (sym e)
+              (score_congr _ _ qf (kf u) _ eq (λ i hi. ap real (sym (bef.0 u (768 +ℕ (h *ℕ 64 +ℕ i)) lo omega)))
+                (prior u lo))
+        | inr rest ↦
+            elim rest [
+              | inl same ↦
+                  let e : get_or ss u zero ≡ r1 =
+                    ap (λ z. get_or z u zero) es ∙ get_or-set-ne s1 (pos +ℕ 1) u r2 zero (λ x. absurd omega)
+                      ∙ ap (λ m. get_or s1 m zero) same ∙ get_or-set_same s0 pos r1 zero omega in
+                  subst (λ x. ScoreOf qf (kf u) x) (sym e)
+                    (subst (λ v. ScoreOf qf (kf v) r1) (sym same)
+                      (score_congr _ _ qf (kf pos) _ eq (λ i hi. ap real (sym (bef.1 i hi).0)) own1))
+              | inr next ↦
+                  let e : get_or ss u zero ≡ r2 =
+                    ap (λ z. get_or z u zero) es ∙ ap (λ m. get_or (set s1 (pos +ℕ 1) r2) m zero) next
+                      ∙ get_or-set_same s1 (pos +ℕ 1) r2 zero omega in
+                  subst (λ x. ScoreOf qf (kf u) x) (sym e)
+                    (subst (λ v. ScoreOf qf (kf v) r2) (sym next)
+                      (score_congr _ _ qf (kf (pos +ℕ 1)) _ eq (λ i hi. ap real (sym (sees.2 i hi).1)) own2))
+            ]
+      ] in
+    (λ u hu. (score u hu).1, soft, mix)

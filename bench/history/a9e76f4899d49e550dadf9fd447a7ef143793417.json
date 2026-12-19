@@ -1,0 +1,28 @@
+{
+ "commit": "a9e76f4899d49e550dadf9fd447a7ef143793417",
+ "parent": "79248c0fe0b9b7fdcf1f6e8182f7e2d99cbf95bb",
+ "subject": "blocks: the dense layers on seven threads, by column, by fork and join",
+ "time_utc": "2026-12-18T21:57:52Z",
+ "tokens_per_second": 80.972,
+ "first_token_seconds": 0.6002,
+ "threads": 7,
+ "tokens": 128,
+ "bench_raw": {
+  "threads": 7,
+  "runs": 5,
+  "tokens": 128,
+  "first_token_seconds": 0.6002,
+  "tokens_per_second": 80.972,
+  "output_bytes": 550
+ },
+ "build_seconds": 5.940106362,
+ "open_goals": 0,
+ "axioms": [],
+ "proof_lines": 18215,
+ "proof_files": 130,
+ "code_lines": 2945,
+ "spec_hash": "ef84d10291f26df4cbf7cdea6d9c3dd6fb1d9d26",
+ "contract_hash": "ad93145925a3a1cc8ff28a103198d9cf3a076ee565c4d7cebc5d0a2726ff3ac8",
+ "notes": [],
+ "gate_version": 1
+}

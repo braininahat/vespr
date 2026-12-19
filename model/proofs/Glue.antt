@@ -318,3 +318,19 @@ gen_next w prompt out next last i cache x nonempty hlast len vocab cont (e, pref
          [ inl less ↦ subst (λ q. q < 50257) (pushed_below out next j less) (vocab j less)
          | inr same ↦ subst (λ q. q < 50257) (sym (pushed_at out next) ∙ ap (λ m. g' m) (sym same)) small ],
      cont_step (meaning w) p k out next cont (r.0, faithful, r.2))
+
+-- The positions computed so far, up to the last before the token pushed, stand for the longer
+-- output too: the tokens there are the same.
+pub computed_push : (w : Weights) (prompt out : List ℕ) (next n : ℕ) (cache x : List Float)
+    → 0 < length prompt → n ≤ length prompt + length out
+    → Computed w (joined_at prompt out) n cache x
+    → Computed w (joined_at prompt (out ++ (next ∷ []))) n cache x
+computed_push w prompt out next n cache x nonempty le (e, prefix, rows, after) =
+    let p : ℕ → ℕ = λ k. get_or prompt k 0 in
+    let k : ℕ = length prompt - 1 in
+    let g : ℕ → ℕ = λ j. get_or out j 0 in
+    let g' : ℕ → ℕ = λ j. get_or (out ++ (next ∷ [])) j 0 in
+    (e,
+      prefix_tokens (meaning w) (joined p k g) (joined p k g') n e
+        (λ u hu. joined_agree p k g g' (length out) (λ j hj. pushed_below out next j hj) u omega) prefix,
+      rows, after)

@@ -1,0 +1,28 @@
+{
+ "commit": "5a99874dc2e9cd652ed9fcf170c2bb868596bf7a",
+ "parent": "f3b60d83f55f8233959f6065c43e58614b41cd3a",
+ "subject": "blocks: both positions' attention in one fork, each attention weight read once for both",
+ "time_utc": "2026-12-19T01:59:31Z",
+ "tokens_per_second": 171.92,
+ "first_token_seconds": 0.5767,
+ "threads": 7,
+ "tokens": 128,
+ "bench_raw": {
+  "threads": 7,
+  "runs": 5,
+  "tokens": 128,
+  "first_token_seconds": 0.5767,
+  "tokens_per_second": 171.92,
+  "output_bytes": 550
+ },
+ "build_seconds": 4.786884428,
+ "open_goals": 0,
+ "axioms": [],
+ "proof_lines": 24648,
+ "proof_files": 142,
+ "code_lines": 4444,
+ "spec_hash": "ef84d10291f26df4cbf7cdea6d9c3dd6fb1d9d26",
+ "contract_hash": "ad93145925a3a1cc8ff28a103198d9cf3a076ee565c4d7cebc5d0a2726ff3ac8",
+ "notes": [],
+ "gate_version": 1
+}

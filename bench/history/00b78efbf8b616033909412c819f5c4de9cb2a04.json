@@ -1,0 +1,28 @@
+{
+ "commit": "00b78efbf8b616033909412c819f5c4de9cb2a04",
+ "parent": "eb77f77edf9ee0cb95f1d5cb9b25d08da3244ea2",
+ "subject": "model: keep the cache across generated tokens (a KV cache)",
+ "time_utc": "2026-12-18T21:06:05Z",
+ "tokens_per_second": 4.003,
+ "first_token_seconds": 2.6917,
+ "threads": 7,
+ "tokens": 128,
+ "bench_raw": {
+  "threads": 7,
+  "runs": 5,
+  "tokens": 128,
+  "first_token_seconds": 2.6917,
+  "tokens_per_second": 4.003,
+  "output_bytes": 550
+ },
+ "build_seconds": 11.527511874,
+ "open_goals": 0,
+ "axioms": [],
+ "proof_lines": 17552,
+ "proof_files": 128,
+ "code_lines": 2622,
+ "spec_hash": "ef84d10291f26df4cbf7cdea6d9c3dd6fb1d9d26",
+ "contract_hash": "ad93145925a3a1cc8ff28a103198d9cf3a076ee565c4d7cebc5d0a2726ff3ac8",
+ "notes": [],
+ "gate_version": 1
+}

@@ -1,0 +1,554 @@
+-- Rows r to r + k − 1 of a dense layer, without the bias: a part of each output's sum. A part is
+-- summed from zero by fused multiply-adds, parts on rows that follow one another are joined by
+-- additions, and the whole with the bias added is the dense layer, within its Stage tolerance.
+--
+-- The tolerance of a part, seg_tol, counts its terms k and its joins d apart: a term costs
+-- 2·u of the sizes and a tiny, a join u of the sizes and an eighth of a tiny. Since each part
+-- has at least one term, a join's u fits in the room that the other part's terms leave.
+
+from Prim.Native.Nat use ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
+from Rattle.kernels.specs use
+    DenseFits, IsFinite, Joined, NearDenseOne, NearSeg, SegAt, SegFits, SegOne, eighth, limit, mat,
+    real, seg_size, seg_tol, seg_value, size_upto, tol, value_upto, vec, zero as float_zero
+from Rattle.lemmas.specs.Floats use huge, mul_add_rounds, add_rounds, rounding_error
+from Rattle.lemmas.specs.Prelude use
+    Float, abs, atom, binary32, follows, inl, inr, linear, ap, ap₂, refl, subst, subst₂, sym, whole, whole-add,
+    whole-mul, whole-suc, whole_mono, whole_nonneg, ℕ, ℝ, ℝ_field, ≤±-abs, 𝟘, 𝟙, ◌&◌, ◌*◌, ◌+◌,
+    ◌-◌, ◌/◌, ◌∙◌, ◌≡◌, ◌≤±◌, ◌≤◌, ◌⊎◌, ◌✕◌, ≤_refl, ≤_trans, of_≡, suc, zero as nat_zero, false,
+    ≤_antisymm
+from RattleIeee.Arithmetic use mul_add
+use RattleIeee.Arithmetic as Ieee
+from reals.Field.Sum use sum, sum-split
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, get_or-set-ne, get_or-set_same, length, set
+from RattleIeee.Float use is_nan
+from std.List use List
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from std.Option use some, some-injective
+from vespr.Faithful use tiny, unit
+from Rattle.kernels.crate.proofs.Dense use abs_nonneg, few, finite_not_nan, partial_le, dense_end, upto_next
+from Rattle.kernels.specs use DenseFitsAll, NearDenseUpto
+from Rattle.kernels.crate.proofs.Dot use zero_real
+
+-- Sums of terms that agree agree.
+pub sum_congr : (f h : ℕ → ℝ) (k : ℕ) → ((i : ℕ) → i <ℕ k → f i ≡ h i) → sum f k ≡ sum h k
+unfolding sum
+sum_congr f h nat_zero e = refl
+sum_congr f h (suc k) e = ap₂ (λ a b. a + b) (sum_congr f h k (λ i l. e i omega)) (e k omega)
+
+-- An entry got by get_elem? is the entry that get_or gives.
+pub got : (xs : List Float) (i : ℕ) (v : Float) → i <ℕ length xs → get_elem? xs i ≡ some v
+    → get_or xs i float_zero ≡ v
+got xs i v lt g = some-injective _ _ (sym (get_elem?-eq-get_or xs float_zero lt) ∙ g)
+
+mod _ where
+  unfolding follows
+
+  -- A part so far is within the sum of the sizes of its terms.
+  pub seg_within : (xs ws : List Float) (m r j k : ℕ) → seg_value xs ws m r j k ≤± seg_size xs ws m r j k
+  unfolding sum
+  seg_within xs ws m r j nat_zero = (linear tt (reify atom), linear tt (reify atom))
+  seg_within xs ws m r j (suc k) =
+      let before = seg_within xs ws m r j k in
+      let term = ≤±-abs (vec xs k * mat m ws (r +ℕ k) j) in
+      let facts = before.0 & before.1 & term.0 & term.1 in
+      (linear facts (reify atom), linear facts (reify atom))
+
+  pub seg_size_nonneg : (xs ws : List Float) (m r j k : ℕ) → 𝟘 ≤ seg_size xs ws m r j k
+  seg_size_nonneg xs ws m r j k = let w = seg_within xs ws m r j k in linear (w.0 & w.1) (reify atom)
+
+  -- One more term: a, within the tolerance of K terms of size s, takes z with one rounding of
+  -- relative error u and absolute error g, and is within the tolerance of K + 1 terms.
+  pub seg_accumulate : (K K' Dd u g s z a p r P S : ℝ)
+      → (𝟘 ≤ u) × (𝟘 ≤ g) × (𝟘 ≤ s) × (𝟘 ≤ K) × (𝟘 ≤ Dd)
+      → (whole 2 * (K + 𝟙) * u ≤ 𝟙) × (u * (whole 8 * K + Dd) ≤ whole 6) × (u ≤ 𝟙)
+      → (K' ≡ K + 𝟙) × (P ≡ p + z) × (S ≡ s + abs z)
+      → a - p ≤± whole 2 * (K + 𝟙) * u * s + (whole 8 * K + Dd) * g
+      → r - (z + a) ≤± u * (s + abs z + (whole 2 * (K + 𝟙) * u * s + (whole 8 * K + Dd) * g) + g)
+      → r - P ≤± whole 2 * (K' + 𝟙) * u * S + (whole 8 * K' + Dd) * g
+  seg_accumulate K K' Dd u g s z a p r P S (pu, pg, ps, pK, pd) (small, uE, below) (nK, nP, nS) before step =
+      let size = ≤±-abs z in
+      let pz : 𝟘 ≤ abs z = linear (size.0 & size.1) (reify atom) in
+      let facts =
+        before.0 & before.1 & step.0 & step.1 & size.0 & size.1
+          & pu & pg & ps & pK & pd & pz & small & uE & below
+          & small ✕ (pu ✕ ps) & uE ✕ pg & below ✕ pg & (pK ✕ pu) ✕ pz & pu ✕ pz & pu ✕ ps & pu ✕ pg in
+      subst (λ V. r - P ≤± whole 2 * (V + 𝟙) * u * S + (whole 8 * V + Dd) * g) (sym nK)
+        (subst (λ Q. r - Q ≤± whole 2 * (K + 𝟙 + 𝟙) * u * S + (whole 8 * (K + 𝟙) + Dd) * g) (sym nP)
+          (subst (λ Q. r - (p + z) ≤± whole 2 * (K + 𝟙 + 𝟙) * u * Q + (whole 8 * (K + 𝟙) + Dd) * g) (sym nS)
+            (linear facts (reify atom), linear facts (reify atom))))
+
+  pub tiny_eighth : tiny / 8 ≡ eighth
+  tiny_eighth = ≤_antisymm _ _ (linear tt (reify atom)) (linear tt (reify atom))
+
+  -- Before any row: zero, exactly.
+  pub seg_start : (xs ws : List Float) (m r j : ℕ) → SegOne xs ws m r j 0 0 float_zero
+  unfolding sum
+  seg_start xs ws m r j =
+      let zr = of_≡ zero_real in
+      let e0 : whole 0 ≡ 𝟘 = ≤_antisymm _ _ (linear tt (reify atom)) (linear tt (reify atom)) in
+      let f = zr & of_≡ e0 in
+      (tt, (linear f (reify atom), linear f (reify atom)))
+
+  -- One fused multiply-add: entry j's part, after i rows, takes row i's term.
+  pub seg_step1 : (xs ws : List Float) (m r j i : ℕ) (acc vx vw res : Float)
+      → SegFits xs ws m r → j <ℕ m
+      → i <ℕ length xs
+      → get_elem? xs i ≡ some vx
+      → get_elem? ws ((r +ℕ i) *ℕ m +ℕ j) ≡ some vw
+      → SegOne xs ws m r j i 0 acc
+      → (is_nan (mul_add binary32 vx vw acc) ≡ false → res ≡ mul_add binary32 vx vw acc)
+      → SegOne xs ws m r j (suc i) 0 res
+  unfolding sum
+  seg_step1 xs ws m r j i acc vx vw res (fx, fw, count, room, bound, rn) lj lt gx gw (facc, close) result =
+      let k : ℕ = (r +ℕ i) *ℕ m +ℕ j in
+      let lw : k <ℕ length ws = at_bound ws k gw in
+      let ex : get_or xs i float_zero ≡ vx = got xs i vx lt gx in
+      let ew : get_or ws k float_zero ≡ vw = got ws k vw lw gw in
+      let x : Float = get_or xs i float_zero in
+      let w : Float = get_or ws k float_zero in
+      let result' : is_nan (mul_add binary32 x w acc) ≡ false → res ≡ mul_add binary32 x w acc =
+        subst (λ v. is_nan (mul_add binary32 x v acc) ≡ false → res ≡ mul_add binary32 x v acc) (sym ew)
+          (subst (λ v. is_nan (mul_add binary32 v vw acc) ≡ false → res ≡ mul_add binary32 v vw acc)
+            (sym ex) result) in
+      let rounds = mul_add_rounds binary32 x w (fx i lt) (fw k lw) acc facc in
+      let n : ℕ = length xs in
+      let z : ℝ = real x * real w in
+      let s : ℝ = seg_size xs ws m r j i in
+      let p : ℝ = seg_value xs ws m r j i in
+      let T : ℝ = seg_tol i 0 s in
+      let within = seg_within xs ws m r j i in
+      let zabs = ≤±-abs z in
+      let pz = abs_nonneg z in
+      let (small, below, pu) = few (i +ℕ 1) omega in
+      let ei : i +ℕ 1 ≡ suc i = omega in
+      let e1 : whole (i +ℕ 1) ≡ whole i + 𝟙 = ap whole ei ∙ whole-suc i in
+      let small' : whole 2 * (whole i + 𝟙) * unit ≤ 𝟙 =
+        subst (λ q. whole 2 * q * unit ≤ 𝟙) e1 small in
+      let wi = whole_mono ℝ i 65536 omega in
+      let pK = whole_nonneg ℝ i in
+      let e0 : whole 0 ≡ 𝟘 = ≤_antisymm _ _ (linear tt (reify atom)) (linear tt (reify atom)) in
+      let pd : 𝟘 ≤ whole 0 = whole_nonneg ℝ 0 in
+      let grow =
+        partial_le (λ q. abs (vec xs q * mat m ws (r +ℕ q) j)) (λ q. abs_nonneg _) (suc i) n omega in
+      let pt : 𝟘 ≤ tiny = linear tt (reify atom) in
+      let pg : 𝟘 ≤ eighth = linear tt (reify atom) in
+      let ps : 𝟘 ≤ s = linear (within.0 & within.1) (reify atom) in
+      let size : ℝ = s + abs z + T in
+      let full = bound j lj in
+      let facts =
+        close.0 & close.1 & within.0 & within.1 & zabs.0 & zabs.1 & pz & small' & below & pu
+          & wi & pK & of_≡ e0 & grow & pt & pg & ps & full & small' ✕ ps & wi ✕ pg in
+      let fits : (z + real acc ≤± size) × (size ≤ whole 2 * huge) =
+        ((linear facts (reify atom), linear facts (reify atom)), linear facts (reify atom)) in
+      let (finite, err) = rounding_error rounds size fits in
+      let same : res ≡ mul_add binary32 x w acc = result' (finite_not_nan _ finite) in
+      let step0 = subst (λ q. real q - (z + real acc) ≤± unit * (size + tiny / 8)) (sym same) err in
+      let step = subst (λ e. real res - (z + real acc) ≤± unit * (size + e)) tiny_eighth step0 in
+      let uE : unit * (whole 8 * whole i + whole 0) ≤ whole 6 = linear (wi & of_≡ e0) (reify atom) in
+      let P : ℝ = seg_value xs ws m r j (suc i) in
+      let S : ℝ = seg_size xs ws m r j (suc i) in
+      let newP : P ≡ p + z = ≤_antisymm _ _ (linear tt (reify atom)) (linear tt (reify atom)) in
+      let newS : S ≡ s + abs z = ≤_antisymm _ _ (linear tt (reify atom)) (linear tt (reify atom)) in
+      (subst IsFinite (sym same) finite,
+        seg_accumulate (whole i) (whole (suc i)) (whole 0) unit eighth s z (real acc) p (real res) P S
+          (pu, pg, ps, pK, pd) (small', uE, below) (whole-suc i, newP, newS) close step)
+
+  -- Two parts joined: v1 holds rows r to r + ka − 1 against xa, v2 the kb rows after them against
+  -- xb, and the rounded sum holds all of them.
+  pub join_error : (Ka Kb Da Db K Dd u g s1 s2 V1 V2 a1 a2 r : ℝ)
+      → (𝟘 ≤ u) × (𝟘 ≤ g) × (𝟘 ≤ s1) × (𝟘 ≤ s2) × (𝟘 ≤ Da) × (𝟘 ≤ Db)
+      → (𝟙 ≤ Ka) × (𝟙 ≤ Kb) × (whole 2 * (Ka + 𝟙) * u ≤ 𝟙) × (whole 2 * (Kb + 𝟙) * u ≤ 𝟙)
+      → (u * (whole 8 * Ka + Da + whole 8 * Kb + Db + 𝟙) ≤ 𝟙)
+      → (K ≡ Ka + Kb) × (Dd ≡ Da + Db + 𝟙)
+      → V1 ≤± s1 → V2 ≤± s2
+      → a1 - V1 ≤± whole 2 * (Ka + 𝟙) * u * s1 + (whole 8 * Ka + Da) * g
+      → a2 - V2 ≤± whole 2 * (Kb + 𝟙) * u * s2 + (whole 8 * Kb + Db) * g
+      → r - (a1 + a2)
+          ≤± u * (s1 + s2 + (whole 2 * (Ka + 𝟙) * u * s1 + (whole 8 * Ka + Da) * g)
+                + (whole 2 * (Kb + 𝟙) * u * s2 + (whole 8 * Kb + Db) * g) + g)
+      → r - (V1 + V2) ≤± whole 2 * (K + 𝟙) * u * (s1 + s2) + (whole 8 * K + Dd) * g
+  join_error Ka Kb Da Db K Dd u g s1 s2 V1 V2 a1 a2 r (pu, pg, p1, p2, pa, pb) (ka, kb, sa, sb) uE
+      (nK, nD) w1 w2 e1 e2 step =
+      let ka' : 𝟘 ≤ Ka - 𝟙 = linear ka (reify atom) in
+      let kb' : 𝟘 ≤ Kb - 𝟙 = linear kb (reify atom) in
+      let facts =
+        e1.0 & e1.1 & e2.0 & e2.1 & step.0 & step.1 & pu & pg & p1 & p2 & pa & pb & ka & kb & sa & sb & uE
+          & kb' ✕ (pu ✕ p1) & ka' ✕ (pu ✕ p2) & sa ✕ (pu ✕ p1) & sb ✕ (pu ✕ p2) & uE ✕ pg
+          & pu ✕ p1 & pu ✕ p2 & pu ✕ pg in
+      subst (λ Q. r - (V1 + V2) ≤± whole 2 * (Q + 𝟙) * u * (s1 + s2) + (whole 8 * Q + Dd) * g) (sym nK)
+        (subst (λ Q. r - (V1 + V2) ≤± whole 2 * (Ka + Kb + 𝟙) * u * (s1 + s2) + (whole 8 * (Ka + Kb) + Q) * g)
+          (sym nD) (linear facts (reify atom), linear facts (reify atom)))
+
+  -- The last addition: the part of all rows, joined by at most eight additions, and the bias,
+  -- are within the tolerance of a dense layer's output.
+  pub finish_error : (K Dd N2 u g t s b V a r : ℝ)
+      → (𝟘 ≤ u) × (𝟘 ≤ g) × (𝟘 ≤ s) × (𝟘 ≤ K) × (𝟘 ≤ Dd) × (Dd ≤ whole 8)
+      → (whole 2 * (K + 𝟙) * u ≤ 𝟙) × (u * (whole 8 * K + Dd + 𝟙) ≤ whole 8) × (t ≡ whole 8 * g)
+      → N2 ≡ K + whole 2
+      → V ≤± s
+      → a - V ≤± whole 2 * (K + 𝟙) * u * s + (whole 8 * K + Dd) * g
+      → r - (a + b) ≤± u * (s + (whole 2 * (K + 𝟙) * u * s + (whole 8 * K + Dd) * g) + abs b + g)
+      → r - (V + b) ≤± whole 2 * N2 * u * (s + abs b) + N2 * t
+  finish_error K Dd N2 u g t s b V a r (pu, pg, ps, pK, pd, d8) (small, uE, tg) nN w e step =
+      let sb = ≤±-abs b in
+      let pb : 𝟘 ≤ abs b = linear (sb.0 & sb.1) (reify atom) in
+      let facts =
+        e.0 & e.1 & step.0 & step.1 & sb.0 & sb.1 & pu & pg & ps & pK & pd & d8 & small & uE & of_≡ tg & pb
+          & small ✕ (pu ✕ ps) & uE ✕ pg & d8 ✕ pg & pK ✕ (pu ✕ pb) & pu ✕ pb & pu ✕ ps & pu ✕ pg in
+      subst (λ Q. r - (V + b) ≤± whole 2 * Q * u * (s + abs b) + Q * t) (sym nN)
+        (subst (λ Q. r - (V + b) ≤± whole 2 * (K + whole 2) * u * (s + abs b) + (K + whole 2) * Q) (sym tg)
+          (linear facts (reify atom), linear facts (reify atom)))
+
+-- ---- dense_rows: the loop lemmas, as dense_cols's
+
+-- Writing entry k leaves entry q's part as it was.
+pub seg_set : (xs ws : List Float) (m r q i k : ℕ) (ys : List Float) (v : Float)
+    → (q <ℕ k) ⊎ (k <ℕ q)
+    → SegAt xs ws m r q i ys
+    → SegAt xs ws m r q i (set ys k v)
+seg_set xs ws m r q i k ys v apart before =
+    let same : get_or (set ys k v) q float_zero ≡ get_or ys q float_zero =
+      get_or-set-ne ys k q v float_zero (λ e. elim apart [ | inl a ↦ absurd omega | inr b ↦ absurd omega ]) in
+    subst (λ u. SegOne xs ws m r q i 0 u) (sym same) before
+
+-- Writing v at entry k makes entry k's part v.
+pub seg_here : (xs ws : List Float) (m r k i : ℕ) (ys : List Float) (v : Float)
+    → k <ℕ length ys
+    → SegOne xs ws m r k i 0 v
+    → SegAt xs ws m r k i (set ys k v)
+seg_here xs ws m r k i ys v lt now =
+    subst (λ u. SegOne xs ws m r k i 0 u) (sym (get_or-set_same ys k v float_zero lt)) now
+
+-- The first loop: entry j becomes zero, the part of no rows.
+pub zero_step : (xs ws : List Float) (m r j j' : ℕ) (ys : List Float)
+    → j' ≡ j +ℕ 1
+    → j <ℕ length ys
+    → ((q : ℕ) → q <ℕ j → SegAt xs ws m r q 0 ys)
+    → (q : ℕ) → q <ℕ j' → SegAt xs ws m r q 0 (set ys j float_zero)
+zero_step xs ws m r j j' ys jj lt done q hq =
+    let cases : (q ≡ j) ⊎ (q <ℕ j) = omega in
+    elim cases
+      [ inl same ↦ subst (λ p. SegAt xs ws m r p 0 (set ys j float_zero)) (sym same)
+          (seg_here xs ws m r j 0 ys float_zero lt (seg_start xs ws m r j))
+      | inr less ↦ seg_set xs ws m r q 0 j ys float_zero (inl less) (done q less) ]
+
+-- Entry k of ys, before this row's terms, as an accumulator.
+pub seg_get : (xs ws : List Float) (m r i k : ℕ) (ys : List Float) (vy : Float)
+    → k <ℕ m → length ys ≡ m
+    → get_elem? ys k ≡ some vy
+    → ((q : ℕ) → k ≤ℕ q → q <ℕ m → SegAt xs ws m r q i ys)
+    → SegOne xs ws m r k i 0 vy
+seg_get xs ws m r i k ys vy lt len gy rest =
+    let lk : k <ℕ length ys = omega in
+    subst (λ u. SegOne xs ws m r k i 0 u) (got ys k vy lk gy) (rest k omega lt)
+
+-- One term: row i, whose columns start at o, added to output k's part.
+pub seg_hop : (xs ws : List Float) (m r k i i' o : ℕ) (acc vx vw res : Float)
+    → i' ≡ i +ℕ 1
+    → SegFits xs ws m r
+    → k <ℕ m
+    → i <ℕ length xs
+    → get_elem? xs i ≡ some vx
+    → o ≡ (r +ℕ i) *ℕ m
+    → get_elem? ws (o +ℕ k) ≡ some vw
+    → SegOne xs ws m r k i 0 acc
+    → (is_nan (mul_add binary32 vx vw acc) ≡ false → res ≡ mul_add binary32 vx vw acc)
+    → SegOne xs ws m r k i' 0 res
+seg_hop xs ws m r k i i' o acc vx vw res ii fits lk li gx eo gw a result =
+    let gw' : get_elem? ws ((r +ℕ i) *ℕ m +ℕ k) ≡ some vw =
+      subst (λ p. get_elem? ws (p +ℕ k) ≡ some vw) eo gw in
+    let e : i +ℕ 1 ≡ suc i = omega in
+    subst (λ q. SegOne xs ws m r k q 0 res) (sym (ii ∙ e))
+      (seg_step1 xs ws m r k i acc vx vw res fits lk li gx gw' a result)
+
+-- Entry k becomes v, which holds i2 rows: the entries before it have i2 rows, the ones after it
+-- still i.
+pub seg_put : (xs ws : List Float) (m r i i2 k k' : ℕ) (ys : List Float) (v : Float)
+    → k' ≡ k +ℕ 1 → k <ℕ m → length ys ≡ m
+    → ((q : ℕ) → q <ℕ k → SegAt xs ws m r q i2 ys)
+    → ((q : ℕ) → k ≤ℕ q → q <ℕ m → SegAt xs ws m r q i ys)
+    → SegOne xs ws m r k i2 0 v
+    → ((q : ℕ) → q <ℕ k' → SegAt xs ws m r q i2 (set ys k v))
+      × ((q : ℕ) → k' ≤ℕ q → q <ℕ m → SegAt xs ws m r q i (set ys k v))
+seg_put xs ws m r i i2 k k' ys v kk lt len done rest acc =
+    let lk : k <ℕ length ys = omega in
+    let new = seg_here xs ws m r k i2 ys v lk acc in
+    (λ q hq.
+        let cases : (q ≡ k) ⊎ (q <ℕ k) = omega in
+        elim cases
+          [ inl same ↦ subst (λ p. SegAt xs ws m r p i2 (set ys k v)) (sym same) new
+          | inr less ↦ seg_set xs ws m r q i2 k ys v (inl less) (done q less) ],
+      λ q h1 h2.
+        let after : k <ℕ q = omega in
+        seg_set xs ws m r q i k ys v (inr after) (rest q omega h2))
+
+-- After every row, the parts are done.
+pub seg_end : (xs ws : List Float) (m r i : ℕ) (ys : List Float)
+    → i ≡ length xs
+    → ((q : ℕ) → q <ℕ m → SegAt xs ws m r q i ys)
+    → NearSeg xs ws m r (length xs) 0 ys
+seg_end xs ws m r i ys all done q hq = subst (λ c. SegAt xs ws m r q c ys) all (done q hq)
+
+-- Row i + t starts at o.
+pub row_at : (r i t m o : ℕ) → o ≡ (r +ℕ i +ℕ t) *ℕ m → o ≡ (r +ℕ (i +ℕ t)) *ℕ m
+row_at r i t m o e = let a : r +ℕ i +ℕ t ≡ r +ℕ (i +ℕ t) = omega in e ∙ ap (λ q. q *ℕ m) a
+
+-- Row i + t's columns lie in w, which holds rows r to r + n − 1 of m.
+pub seg_row : (r i t n m k o L : ℕ)
+    → (r +ℕ n) *ℕ m <ℕ L +ℕ 1 → i +ℕ t <ℕ n → k <ℕ m → o ≡ (r +ℕ i +ℕ t) *ℕ m
+    → o +ℕ k <ℕ L
+seg_row r i t n m k o L room it km oe = grind
+
+-- ---- Joining two parts
+
+-- Parts of xs: its first ka entries are xa's, the next kb xb's.
+pub join_value : (xa xb xs ws : List Float) (m r j : ℕ) → Joined xa xb xs
+    → (seg_value xs ws m r j (length xs)
+        ≡ seg_value xa ws m r j (length xa) + seg_value xb ws m (r +ℕ length xa) j (length xb))
+      × (seg_size xs ws m r j (length xs)
+        ≡ seg_size xa ws m r j (length xa) + seg_size xb ws m (r +ℕ length xa) j (length xb))
+join_value xa xb xs ws m r j (len, first, second) =
+    let ka : ℕ = length xa in
+    let kb : ℕ = length xb in
+    let f : ℕ → ℝ = λ i. vec xs i * mat m ws (r +ℕ i) j in
+    let fa : ℕ → ℝ = λ i. abs (vec xs i * mat m ws (r +ℕ i) j) in
+    let lo : sum f ka ≡ seg_value xa ws m r j ka =
+      sum_congr f _ ka (λ i l. ap (λ v. real v * mat m ws (r +ℕ i) j) (first i l)) in
+    let hi : sum (λ i. f (ka +ℕ i)) kb ≡ seg_value xb ws m (r +ℕ ka) j kb =
+      sum_congr _ _ kb (λ i l.
+        let e : r +ℕ (ka +ℕ i) ≡ r +ℕ ka +ℕ i = omega in
+        ap₂ (λ v q. real v * mat m ws q j) (second i l) e) in
+    let loa : sum fa ka ≡ seg_size xa ws m r j ka =
+      sum_congr fa _ ka (λ i l. ap (λ v. abs (real v * mat m ws (r +ℕ i) j)) (first i l)) in
+    let hia : sum (λ i. fa (ka +ℕ i)) kb ≡ seg_size xb ws m (r +ℕ ka) j kb =
+      sum_congr _ _ kb (λ i l.
+        let e : r +ℕ (ka +ℕ i) ≡ r +ℕ ka +ℕ i = omega in
+        ap₂ (λ v q. abs (real v * mat m ws q j)) (second i l) e) in
+    (subst (λ c. sum f c ≡ seg_value xa ws m r j ka + seg_value xb ws m (r +ℕ ka) j kb) (sym len)
+        (sum-split f ka kb ∙ ap₂ (λ a b. a + b) lo hi),
+      subst (λ c. sum fa c ≡ seg_size xa ws m r j ka + seg_size xb ws m (r +ℕ ka) j kb) (sym len)
+        (sum-split fa ka kb ∙ ap₂ (λ a b. a + b) loa hia))
+
+mod _ where
+  unfolding follows
+
+  -- One join: entry j of a and of b, added.
+  pub join_one : (xa xb xs ws : List Float) (m r j da db : ℕ) (v1 v2 : Float)
+      → Joined xa xb xs → SegFits xs ws m r → j <ℕ m → 0 <ℕ length xa → 0 <ℕ length xb
+      → da ≤ℕ 8 → db ≤ℕ 8
+      → SegOne xa ws m r j (length xa) da v1
+      → SegOne xb ws m (r +ℕ length xa) j (length xb) db v2
+      → SegOne xs ws m r j (length xs) (da +ℕ db +ℕ 1) (Ieee.add binary32 v1 v2)
+  join_one xa xb xs ws m r j da db v1 v2 J (fx, fw, count, room, bound, rn) lj pa pb da8 db8 (f1, c1) (f2, c2) =
+      let ka : ℕ = length xa in
+      let kb : ℕ = length xb in
+      let n : ℕ = length xs in
+      let len : n ≡ ka +ℕ kb = J.0 in
+      let (ev, es) = join_value xa xb xs ws m r j J in
+      let V1 : ℝ = seg_value xa ws m r j ka in
+      let V2 : ℝ = seg_value xb ws m (r +ℕ ka) j kb in
+      let s1 : ℝ = seg_size xa ws m r j ka in
+      let s2 : ℝ = seg_size xb ws m (r +ℕ ka) j kb in
+      let w1 = seg_within xa ws m r j ka in
+      let w2 = seg_within xb ws m (r +ℕ ka) j kb in
+      let p1 = seg_size_nonneg xa ws m r j ka in
+      let p2 = seg_size_nonneg xb ws m (r +ℕ ka) j kb in
+      let full = bound j lj in
+      let Ka : ℝ = whole ka in
+      let Kb : ℝ = whole kb in
+      let Da : ℝ = whole da in
+      let Db : ℝ = whole db in
+      let ea : ka +ℕ 1 ≡ suc ka = omega in
+      let eb : kb +ℕ 1 ≡ suc kb = omega in
+      let (sa0, below, pu) = few (ka +ℕ 1) omega in
+      let (sb0, below', pu') = few (kb +ℕ 1) omega in
+      let sa : whole 2 * (Ka + 𝟙) * unit ≤ 𝟙 = subst (λ q. whole 2 * q * unit ≤ 𝟙) (ap whole ea ∙ whole-suc ka) sa0 in
+      let sb : whole 2 * (Kb + 𝟙) * unit ≤ 𝟙 = subst (λ q. whole 2 * q * unit ≤ 𝟙) (ap whole eb ∙ whole-suc kb) sb0 in
+      let ka1 : 𝟙 ≤ Ka = linear (whole_mono ℝ 1 ka omega) (reify atom) in
+      let kb1 : 𝟙 ≤ Kb = linear (whole_mono ℝ 1 kb omega) (reify atom) in
+      let nK : whole n ≡ Ka + Kb = ap whole len ∙ whole-add ka kb in
+      let ed : da +ℕ db +ℕ 1 ≡ suc (da +ℕ db) = omega in
+      let nD : whole (da +ℕ db +ℕ 1) ≡ Da + Db + 𝟙 =
+        ap whole ed ∙ whole-suc (da +ℕ db) ∙ ap (λ q. q + 𝟙) (whole-add da db) in
+      let wn = whole_mono ℝ n 65536 omega in
+      let wa = whole_mono ℝ da 8 da8 in
+      let wb = whole_mono ℝ db 8 db8 in
+      let pda = whole_nonneg ℝ da in
+      let pdb = whole_nonneg ℝ db in
+      let pKa = whole_nonneg ℝ ka in
+      let pKb = whole_nonneg ℝ kb in
+      let pg : 𝟘 ≤ eighth = linear tt (reify atom) in
+      let uE : unit * (whole 8 * Ka + Da + whole 8 * Kb + Db + 𝟙) ≤ 𝟙 =
+        linear (wn & of_≡ nK & wa & wb) (reify atom) in
+      let e1 : ℝ = whole 2 * (Ka + 𝟙) * unit * s1 + (whole 8 * Ka + Da) * eighth in
+      let e2 : ℝ = whole 2 * (Kb + 𝟙) * unit * s2 + (whole 8 * Kb + Db) * eighth in
+      let size : ℝ = s1 + s2 + e1 + e2 in
+      let tot : s1 + s2 ≤ limit = subst (λ q. q ≤ limit) es full in
+      let facts =
+        c1.0 & c1.1 & c2.0 & c2.1 & w1.0 & w1.1 & w2.0 & w2.1 & p1 & p2 & tot & sa & sb & pg & pu
+          & sa ✕ p1 & sb ✕ p2 & wn & of_≡ nK & wa & wb & pKa & pKb & pda & pdb
+          & pKa ✕ pg & pKb ✕ pg & pda ✕ pg & pdb ✕ pg in
+      let fits : (real v1 + real v2 ≤± size) × (size ≤ whole 2 * huge) =
+        ((linear facts (reify atom), linear facts (reify atom)), linear facts (reify atom)) in
+      let rounds = add_rounds binary32 v1 v2 f1 f2 in
+      let (finite, err) = rounding_error rounds size fits in
+      let rr : Float = Ieee.add binary32 v1 v2 in
+      let step = subst (λ e. real rr - (real v1 + real v2) ≤± unit * (size + e)) tiny_eighth err in
+      let close =
+        join_error Ka Kb Da Db (whole n) (whole (da +ℕ db +ℕ 1)) unit eighth s1 s2 V1 V2 (real v1) (real v2)
+          (real rr) (pu, pg, p1, p2, pda, pdb) (ka1, kb1, sa, sb) uE (nK, nD) w1 w2 c1 c2 step in
+      (finite,
+        subst₂ (λ V S. real rr - V ≤± whole 2 * (whole n + 𝟙) * unit * S
+                         + (whole 8 * whole n + whole (da +ℕ db +ℕ 1)) * eighth)
+          (sym ev) (sym es) close)
+
+  -- The last addition: entry j of p and the bias.
+  pub finish_one : (xs ws bs : List Float) (m j d : ℕ) (p b0 : Float)
+      → DenseFits xs ws bs m j → d ≤ℕ 8
+      → get_elem? bs j ≡ some b0
+      → SegOne xs ws m 0 j (length xs) d p
+      → NearDenseOne xs ws bs m j (Ieee.add binary32 p b0)
+  finish_one xs ws bs m j d p b0 (fx, fw, fb, bound, count) d8 gb (fp, cp) =
+      let n : ℕ = length xs in
+      let lb : j <ℕ length bs = at_bound bs j gb in
+      let eb : get_or bs j float_zero ≡ b0 = got bs j b0 lb gb in
+      let bf : Float = get_or bs j float_zero in
+      let f : ℕ → ℝ = λ i. vec xs i * mat m ws i j in
+      let fa : ℕ → ℝ = λ i. abs (vec xs i * mat m ws i j) in
+      let ev : seg_value xs ws m 0 j n ≡ sum f n =
+        sum_congr _ f n (λ i l. let e : 0 +ℕ i ≡ i = omega in ap (λ q. vec xs i * mat m ws q j) e) in
+      let es : seg_size xs ws m 0 j n ≡ sum fa n =
+        sum_congr _ fa n (λ i l. let e : 0 +ℕ i ≡ i = omega in ap (λ q. abs (vec xs i * mat m ws q j)) e) in
+      let V : ℝ = sum f n in
+      let s : ℝ = sum fa n in
+      let b : ℝ = vec bs j in
+      let K : ℝ = whole n in
+      let Dd : ℝ = whole d in
+      let T : ℝ = whole 2 * (K + 𝟙) * unit * s + (whole 8 * K + Dd) * eighth in
+      let close : real p - V ≤± T =
+        subst₂ (λ A S. real p - A ≤± whole 2 * (K + 𝟙) * unit * S + (whole 8 * K + Dd) * eighth) ev es cp in
+      let w0 = seg_within xs ws m 0 j n in
+      let within : V ≤± s = subst₂ (λ A S. A ≤± S) ev es w0 in
+      let ps : 𝟘 ≤ s = subst (λ S. 𝟘 ≤ S) es (seg_size_nonneg xs ws m 0 j n) in
+      let en : n +ℕ 1 ≡ suc n = omega in
+      let (small0, below, pu) = few (n +ℕ 1) omega in
+      let small : whole 2 * (K + 𝟙) * unit ≤ 𝟙 =
+        subst (λ q. whole 2 * q * unit ≤ 𝟙) (ap whole en ∙ whole-suc n) small0 in
+      let wn = whole_mono ℝ n 4194304 omega in
+      let wd = whole_mono ℝ d 8 d8 in
+      let pK = whole_nonneg ℝ n in
+      let pd = whole_nonneg ℝ d in
+      let pg : 𝟘 ≤ eighth = linear tt (reify atom) in
+      let uE : unit * (whole 8 * K + Dd + 𝟙) ≤ whole 8 = linear (wn & wd) (reify atom) in
+      let tg : tiny ≡ whole 8 * eighth = ≤_antisymm _ _ (linear tt (reify atom)) (linear tt (reify atom)) in
+      let nN : whole (n +ℕ 2) ≡ K + whole 2 = whole-add n 2 in
+      let sbb = ≤±-abs b in
+      let pb : 𝟘 ≤ abs b = linear (sbb.0 & sbb.1) (reify atom) in
+      let size : ℝ = s + T + abs b in
+      let facts =
+        close.0 & close.1 & within.0 & within.1 & sbb.0 & sbb.1 & pb & ps & bound & small & small ✕ ps
+          & wn & wd & pK & pd & pg & pK ✕ pg & pd ✕ pg in
+      let fits : (real p + b ≤± size) × (size ≤ whole 2 * huge) =
+        ((linear facts (reify atom), linear facts (reify atom)), linear facts (reify atom)) in
+      let rounds = add_rounds binary32 p bf fp (fb j lb) in
+      let (finite, err) = rounding_error rounds size fits in
+      let rr : Float = Ieee.add binary32 p bf in
+      let step = subst (λ e. real rr - (real p + b) ≤± unit * (size + e)) tiny_eighth err in
+      let near =
+        finish_error K Dd (whole (n +ℕ 2)) unit eighth tiny s b V (real p) (real rr)
+          (pu, pg, ps, pK, pd, wd) (small, uE, tg) nN within close step in
+      let one : NearDenseOne xs ws bs m j rr = dense_end xs ws bs m j n rr omega omega finite near in
+      subst (λ v. NearDenseOne xs ws bs m j (Ieee.add binary32 p v)) eb one
+
+-- ---- The loops of seg_join, seg_finish and put_all
+
+-- Column f + k of row i + t lies in w, for the facts that dense_rows has.
+pub seg_w_row : (r i t n m k o L N M : ℕ)
+    → (r +ℕ N) *ℕ M <ℕ L +ℕ 1 → n ≡ N → m ≡ M → i +ℕ 8 ≤ℕ n → t <ℕ 8 → k <ℕ m
+    → o ≡ (r +ℕ i +ℕ t) *ℕ m
+    → o +ℕ k <ℕ L
+seg_w_row r i t n m k o L N M room nN mM top lt km oe =
+    let room' : (r +ℕ n) *ℕ m <ℕ L +ℕ 1 = subst₂ (λ a b. (r +ℕ a) *ℕ b <ℕ L +ℕ 1) (sym nN) (sym mM) room in
+    seg_row r i t n m k o L room' omega km oe
+
+pub join_nan : (xa xb xs ws a b : List Float) (m r j da db : ℕ) (va vb : Float)
+    → j <ℕ m → length a ≡ m → length b ≡ m
+    → Joined xa xb xs → SegFits xs ws m r → 0 <ℕ length xa → 0 <ℕ length xb → da ≤ℕ 8 → db ≤ℕ 8
+    → NearSeg xa ws m r (length xa) da a → NearSeg xb ws m (r +ℕ length xa) (length xb) db b
+    → get_elem? a j ≡ some va → get_elem? b j ≡ some vb
+    → is_nan (Ieee.add binary32 va vb) ≡ false
+join_nan xa xb xs ws a b m r j da db va vb lt la lb J fits pa pb da8 db8 na nb ga gb =
+    let ea : get_or a j float_zero ≡ va = got a j va omega ga in
+    let eb : get_or b j float_zero ≡ vb = got b j vb omega gb in
+    let one = join_one xa xb xs ws m r j da db va vb J fits lt pa pb da8 db8
+      (subst (λ v. SegOne xa ws m r j (length xa) da v) ea (na j lt))
+      (subst (λ v. SegOne xb ws m (r +ℕ length xa) j (length xb) db v) eb (nb j lt)) in
+    finite_not_nan _ one.0
+
+pub join_step : (xa xb xs ws a b zs : List Float) (m r j j' da db : ℕ) (va vb : Float)
+    → j' ≡ j +ℕ 1 → j <ℕ m → length zs ≡ m → length a ≡ m → length b ≡ m
+    → Joined xa xb xs → SegFits xs ws m r → 0 <ℕ length xa → 0 <ℕ length xb → da ≤ℕ 8 → db ≤ℕ 8
+    → NearSeg xa ws m r (length xa) da a → NearSeg xb ws m (r +ℕ length xa) (length xb) db b
+    → get_elem? a j ≡ some va → get_elem? b j ≡ some vb
+    → ((q : ℕ) → q <ℕ j → SegOne xs ws m r q (length xs) (da +ℕ db +ℕ 1) (get_or zs q float_zero))
+    → (q : ℕ) → q <ℕ j'
+    → SegOne xs ws m r q (length xs) (da +ℕ db +ℕ 1) (get_or (set zs j (Ieee.add binary32 va vb)) q float_zero)
+join_step xa xb xs ws a b zs m r j j' da db va vb jj lt lz la lb J fits pa pb da8 db8 na nb ga gb done q hq =
+    let v : Float = Ieee.add binary32 va vb in
+    let ea : get_or a j float_zero ≡ va = got a j va omega ga in
+    let eb : get_or b j float_zero ≡ vb = got b j vb omega gb in
+    let cases : (q ≡ j) ⊎ (q <ℕ j) = omega in
+    elim cases
+      [ inl same ↦
+          let one = join_one xa xb xs ws m r j da db va vb J fits lt pa pb da8 db8
+            (subst (λ u. SegOne xa ws m r j (length xa) da u) ea (na j lt))
+            (subst (λ u. SegOne xb ws m (r +ℕ length xa) j (length xb) db u) eb (nb j lt)) in
+          let lj : j <ℕ length zs = omega in
+          subst (λ p. SegOne xs ws m r p (length xs) (da +ℕ db +ℕ 1) (get_or (set zs j v) p float_zero)) (sym same)
+            (subst (λ u. SegOne xs ws m r j (length xs) (da +ℕ db +ℕ 1) u)
+              (sym (get_or-set_same zs j v float_zero lj)) one)
+      | inr less ↦
+          subst (λ u. SegOne xs ws m r q (length xs) (da +ℕ db +ℕ 1) u)
+            (sym (get_or-set-ne zs j q v float_zero (λ e. absurd omega))) (done q less) ]
+
+pub finish_nan : (xs ws bs p : List Float) (m j d : ℕ) (vp vb : Float)
+    → j <ℕ m → length p ≡ m
+    → DenseFitsAll xs ws bs m → d ≤ℕ 8 → NearSeg xs ws m 0 (length xs) d p
+    → get_elem? p j ≡ some vp → get_elem? bs j ≡ some vb
+    → is_nan (Ieee.add binary32 vp vb) ≡ false
+finish_nan xs ws bs p m j d vp vb lt lp fits d8 near gp gb =
+    let ep : get_or p j float_zero ≡ vp = got p j vp omega gp in
+    let one = finish_one xs ws bs m j d vp vb (fits j lt) d8 gb
+      (subst (λ u. SegOne xs ws m 0 j (length xs) d u) ep (near j lt)) in
+    finite_not_nan _ one.0
+
+pub finish_step : (xs ws bs p ys : List Float) (m j j' d : ℕ) (vp vb : Float)
+    → j' ≡ j +ℕ 1 → j <ℕ m → length ys ≡ m → length p ≡ m
+    → DenseFitsAll xs ws bs m → d ≤ℕ 8 → NearSeg xs ws m 0 (length xs) d p
+    → get_elem? p j ≡ some vp → get_elem? bs j ≡ some vb
+    → NearDenseUpto xs ws bs m j ys
+    → NearDenseUpto xs ws bs m j' (set ys j (Ieee.add binary32 vp vb))
+finish_step xs ws bs p ys m j j' d vp vb jj lt ly lp fits d8 near gp gb done =
+    let ep : get_or p j float_zero ≡ vp = got p j vp omega gp in
+    let one = finish_one xs ws bs m j d vp vb (fits j lt) d8 gb
+      (subst (λ u. SegOne xs ws m 0 j (length xs) d u) ep (near j lt)) in
+    upto_next xs ws bs m j ys (Ieee.add binary32 vp vb) j' jj omega done one
+
+pub put_step : (ys0 ys part : List Float) (at i i' : ℕ) (v : Float)
+    → i' ≡ i +ℕ 1 → i <ℕ length part → at +ℕ i <ℕ length ys
+    → get_elem? part i ≡ some v
+    → ((u : ℕ) → u <ℕ i → get_or ys (at +ℕ u) float_zero ≡ get_or part u float_zero)
+    → ((q : ℕ) → q <ℕ at → get_or ys q float_zero ≡ get_or ys0 q float_zero)
+    → ((u : ℕ) → u <ℕ i' → get_or (set ys (at +ℕ i) v) (at +ℕ u) float_zero ≡ get_or part u float_zero)
+      × ((q : ℕ) → q <ℕ at → get_or (set ys (at +ℕ i) v) q float_zero ≡ get_or ys0 q float_zero)
+put_step ys0 ys part at i i' v ii li lt gv done kept =
+    let ev : get_or part i float_zero ≡ v = got part i v li gv in
+    (λ u hu.
+        let cases : (u ≡ i) ⊎ (u <ℕ i) = omega in
+        elim cases
+          [ inl same ↦
+              subst (λ p. get_or (set ys (at +ℕ i) v) (at +ℕ p) float_zero ≡ get_or part p float_zero) (sym same)
+                (get_or-set_same ys (at +ℕ i) v float_zero lt ∙ sym ev)
+          | inr less ↦
+              get_or-set-ne ys (at +ℕ i) (at +ℕ u) v float_zero (λ e. absurd omega) ∙ done u less ],
+      λ q hq. get_or-set-ne ys (at +ℕ i) q v float_zero (λ e. absurd omega) ∙ kept q hq)

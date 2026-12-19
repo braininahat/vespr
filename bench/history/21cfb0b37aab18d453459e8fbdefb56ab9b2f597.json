@@ -1,0 +1,28 @@
+{
+ "commit": "21cfb0b37aab18d453459e8fbdefb56ab9b2f597",
+ "parent": "8c16ced9a3d32caf5a8287bd3398b0005c2cd581",
+ "subject": "blocks: attention's scores and mix as independent sums, by two new kernels",
+ "time_utc": "2026-12-18T22:27:26Z",
+ "tokens_per_second": 87.21,
+ "first_token_seconds": 0.5702,
+ "threads": 7,
+ "tokens": 128,
+ "bench_raw": {
+  "threads": 7,
+  "runs": 5,
+  "tokens": 128,
+  "first_token_seconds": 0.5702,
+  "tokens_per_second": 87.21,
+  "output_bytes": 550
+ },
+ "build_seconds": 4.960254089,
+ "open_goals": 0,
+ "axioms": [],
+ "proof_lines": 18698,
+ "proof_files": 132,
+ "code_lines": 3072,
+ "spec_hash": "ef84d10291f26df4cbf7cdea6d9c3dd6fb1d9d26",
+ "contract_hash": "ad93145925a3a1cc8ff28a103198d9cf3a076ee565c4d7cebc5d0a2726ff3ac8",
+ "notes": [],
+ "gate_version": 1
+}

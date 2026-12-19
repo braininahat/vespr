@@ -1,0 +1,28 @@
+{
+ "commit": "ca12c9d605dcb57bad38845a33aaf31c8b5c15d6",
+ "parent": "55fdcaf511ccd2325f387439c74a22f1deed5f39",
+ "subject": "model: two positions per pass, the second for a guess at the next token",
+ "time_utc": "2026-12-19T01:30:52Z",
+ "tokens_per_second": 164.33,
+ "first_token_seconds": 0.5842,
+ "threads": 7,
+ "tokens": 128,
+ "bench_raw": {
+  "threads": 7,
+  "runs": 5,
+  "tokens": 128,
+  "first_token_seconds": 0.5842,
+  "tokens_per_second": 164.33,
+  "output_bytes": 550
+ },
+ "build_seconds": 4.711186229,
+ "open_goals": 0,
+ "axioms": [],
+ "proof_lines": 23033,
+ "proof_files": 139,
+ "code_lines": 4055,
+ "spec_hash": "ef84d10291f26df4cbf7cdea6d9c3dd6fb1d9d26",
+ "contract_hash": "ad93145925a3a1cc8ff28a103198d9cf3a076ee565c4d7cebc5d0a2726ff3ac8",
+ "notes": [],
+ "gate_version": 1
+}

@@ -8,7 +8,9 @@ from vespr.Linear use dense
 from vespr.Faithful use IsFirstBest
 from vespr.Real use whole, ℝ, ℝ_field, ◌*◌ as ◌*ℝ◌, ◌+◌ as ◌+ℝ◌, ◌≤◌, ◌<◌ as ◌<ℝ◌
 from std.List use List
-from Rattle.lemmas.specs.Prelude use Float, fin, false, pos
+from Rattle.lemmas.specs.Prelude use Float, fin, false, pos, ◌-◌ as ◌-ℝ◌, ◌≤±◌, ◌≡◌
+from vespr.Real use rat, 𝟙
+from native.Rat use ◌//◌
 pub from Rattle.lemmas.specs.Floats use IsFinite, real
 from vespr.Linear use Matrix, Vector
 
@@ -65,6 +67,77 @@ NearDenseUpto xs ws bs m k ys = (j : ℕ) → j < k → NearDenseOne xs ws bs m 
 abbrev pub NearDenseAll : (xs ws bs : List Float) (m : ℕ) (ys : List Float) → Type 0
 NearDenseAll xs ws bs m ys = NearDenseUpto xs ws bs m m ys
 
+-- Entry j of ys holds output j's bias and first i terms, within the tolerance of i terms.
+abbrev pub Partial : (xs ws bs : List Float) (m j i : ℕ) (ys : List Float) → Type 0
+Partial xs ws bs m j i ys =
+    IsFinite (get_or ys j zero)
+      × (real (get_or ys j zero) -ℝ value_upto xs ws bs m j i ≤± tol i (size_upto xs ws bs m j i))
+
+-- Entry q of ys holds output f + q's bias and first i terms, within the tolerance of i terms.
+abbrev pub PartialAt : (xs ws bs : List Float) (m f q i : ℕ) (ys : List Float) → Type 0
+PartialAt xs ws bs m f q i ys =
+    IsFinite (get_or ys q zero)
+      × (real (get_or ys q zero) -ℝ value_upto xs ws bs m (f + q) i ≤± tol i (size_upto xs ws bs m (f + q) i))
+
+-- The first k entries of ys stand for a dense layer's outputs f to f + k − 1.
+abbrev pub NearDenseAt : (xs ws bs : List Float) (m f k : ℕ) (ys : List Float) → Type 0
+NearDenseAt xs ws bs m f k ys = (u : ℕ) → u < k → NearDenseOne xs ws bs m (f + u) (get_or ys u zero)
+
+-- ---- A dense layer's rows from r on, without the bias: a part of its sums
+
+-- The k terms of output j from rows r to r + k − 1, against the k entries of xs, and the sum of
+-- their sizes.
+abbrev pub seg_value : (xs ws : List Float) (m r j k : ℕ) → ℝ
+seg_value xs ws m r j k = sum (λ i. vec xs i *ℝ mat m ws (r + i) j) k
+
+abbrev pub seg_size : (xs ws : List Float) (m r j k : ℕ) → ℝ
+seg_size xs ws m r j k = sum (λ i. abs (vec xs i *ℝ mat m ws (r + i) j)) k
+
+-- An eighth of a tiny: what one rounding may lose to underflow.
+abbrev pub eighth : ℝ
+eighth = tiny *ℝ rat (1 // 8)
+
+-- The tolerance of k terms summed in pieces that d additions joined: a fused multiply-add may
+-- lose a tiny to underflow, and an addition an eighth of one.
+abbrev pub seg_tol : ℕ → ℕ → ℝ → ℝ
+seg_tol k d s = whole 2 *ℝ (whole k +ℝ 𝟙) *ℝ unit *ℝ s +ℝ (whole 8 *ℝ whole k +ℝ whole d) *ℝ eighth
+
+-- r is finite and stands for output j's terms from rows r to r + k − 1.
+abbrev pub SegOne : (xs ws : List Float) (m r j k d : ℕ) (v : Float) → Type 0
+SegOne xs ws m r j k d v =
+    IsFinite v × (real v -ℝ seg_value xs ws m r j k ≤± seg_tol k d (seg_size xs ws m r j k))
+
+-- The first m entries of ys stand for every output's terms from rows r to r + length xs − 1.
+abbrev pub NearSeg : (xs ws : List Float) (m r k d : ℕ) (ys : List Float) → Type 0
+NearSeg xs ws m r k d ys = (j : ℕ) → j < m → SegOne xs ws m r j k d (get_or ys j zero)
+
+-- Rows r to r + length xs − 1 of a matrix with m columns, against xs, stay in range.
+abbrev pub SegFits : (xs ws : List Float) (m r : ℕ) → Type 0
+SegFits xs ws m r =
+    AllFinite xs × AllFinite ws × (length xs < 65536) × ((r + length xs) * m < length ws + 1)
+      × ((j : ℕ) → j < m → seg_size xs ws m r j (length xs) ≤ limit) × (r + length xs < 65536)
+
+-- Entry q of ys holds output q's terms from the first i rows, as the loop of `dense_rows` goes.
+abbrev pub SegAt : (xs ws : List Float) (m r q i : ℕ) (ys : List Float) → Type 0
+SegAt xs ws m r q i ys = SegOne xs ws m r q i 0 (get_or ys q zero)
+
+-- xs is xa followed by xb.
+abbrev pub Joined : (xa xb xs : List Float) → Type 0
+Joined xa xb xs =
+    (length xs ≡ length xa + length xb)
+      × ((u : ℕ) → u < length xa → get_or xs u zero ≡ get_or xa u zero)
+      × ((u : ℕ) → u < length xb → get_or xs (length xa + u) zero ≡ get_or xb u zero)
+
+-- ---- Copies
+
+-- The entries of part are in ys from at on.
+abbrev pub PutAt : (ys : List Float) (at : ℕ) (part : List Float) → Type 0
+PutAt ys at part = (u : ℕ) → u < length part → get_or ys (at + u) zero ≡ get_or part u zero
+
+-- The entries below at are as they were.
+abbrev pub KeptBelow : (old new : List Float) (at : ℕ) → Type 0
+KeptBelow old new at = (q : ℕ) → q < at → get_or new q zero ≡ get_or old q zero
+
 -- ---- Dot products with offsets and strides
 
 -- Entry i of a strided view of a list: xs[o + i·s].
@@ -93,6 +166,58 @@ tol1 k s = whole 2 *ℝ whole (k + 2) *ℝ unit *ℝ s +ℝ whole (k + 1) *ℝ t
 abbrev pub NearDot : (a : List Float) (ao sa : ℕ) (b : List Float) (bo sb n : ℕ) (r : Float) → Type 0
 NearDot a ao sa b bo sb n r =
     IsFinite r × Near (tol1 n (dot_size a ao sa b bo sb n)) (real r) (dot_upto a ao sa b bo sb n)
+
+-- ---- x against every row of a matrix with rows of n floats
+
+-- Every row u < m of ws makes a dot product with xs that stays in range.
+abbrev pub RowsFit : (xs ws : List Float) (n m : ℕ) → Type 0
+RowsFit xs ws n m = (u : ℕ) → u < m → DotFits xs 0 1 ws (u * n) 1 n
+
+-- The first k entries of ys are the dot products of xs with rows 0 to k − 1.
+abbrev pub NearRows : (xs ws : List Float) (n k : ℕ) (ys : List Float) → Type 0
+NearRows xs ws n k ys = (u : ℕ) → u < k → NearDot xs 0 1 ws (u * n) 1 n (get_or ys u zero)
+
+-- The first k entries of ys are the dot products of xs with rows f to f + k − 1.
+abbrev pub NearRowsAt : (xs ws : List Float) (n f k : ℕ) (ys : List Float) → Type 0
+NearRowsAt xs ws n f k ys = (u : ℕ) → u < k → NearDot xs 0 1 ws ((f + u) * n) 1 n (get_or ys u zero)
+
+-- An accumulator a holding the first i terms of xs against the row of ws from o on.
+abbrev pub RowAcc : (xs ws : List Float) (o i : ℕ) (a : Float) → Type 0
+RowAcc xs ws o i a =
+    IsFinite a × (real a -ℝ dot_upto xs 0 1 ws o 1 i ≤± tol1 i (dot_size xs 0 1 ws o 1 i))
+
+-- ---- a against columns of a matrix whose rows are sb apart
+
+-- Each of the c columns of b from bo on makes a dot product with a that stays in range: column q
+-- has the entries b[bo + q + u·sb].
+abbrev pub ColsFit : (a b : List Float) (bo sb n c : ℕ) → Type 0
+ColsFit a b bo sb n c = (q : ℕ) → q < c → DotFits a 0 1 b (bo + q) sb n
+
+-- Entry q of ys holds the first i terms of a against column q, within the tolerance of i terms.
+abbrev pub ColAcc : (a b : List Float) (bo sb q i : ℕ) (ys : List Float) → Type 0
+ColAcc a b bo sb q i ys =
+    IsFinite (get_or ys q zero)
+      × (real (get_or ys q zero) -ℝ dot_upto a 0 1 b (bo + q) sb i
+          ≤± tol1 i (dot_size a 0 1 b (bo + q) sb i))
+
+-- The first c entries of ys are the dot products of a with columns 0 to c − 1.
+abbrev pub NearCols : (a b : List Float) (bo sb n c : ℕ) (ys : List Float) → Type 0
+NearCols a b bo sb n c ys = (q : ℕ) → q < c → NearDot a 0 1 b (bo + q) sb n (get_or ys q zero)
+
+-- ---- n entries of a from ao against rows of b that start sr apart from bo
+
+-- Each of the c rows makes a dot product that stays in range: row v starts at bo + v·sr.
+abbrev pub RowsFrom : (a : List Float) (ao : ℕ) (b : List Float) (bo sr n c : ℕ) → Type 0
+RowsFrom a ao b bo sr n c = (v : ℕ) → v < c → DotFits a ao 1 b (bo + v * sr) 1 n
+
+-- An accumulator holding the first i terms of a from ao against the row of b from o on.
+abbrev pub DotAcc : (a : List Float) (ao : ℕ) (b : List Float) (o i : ℕ) (acc : Float) → Type 0
+DotAcc a ao b o i acc =
+    IsFinite acc × (real acc -ℝ dot_upto a ao 1 b o 1 i ≤± tol1 i (dot_size a ao 1 b o 1 i))
+
+-- The first c entries of ys are the dot products with rows 0 to c − 1.
+abbrev pub NearRowsFrom : (a : List Float) (ao : ℕ) (b : List Float) (bo sr n c : ℕ) (ys : List Float) → Type 0
+NearRowsFrom a ao b bo sr n c ys = (v : ℕ) → v < c → NearDot a ao 1 b (bo + v * sr) 1 n (get_or ys v zero)
 
 -- ---- Sums of two vectors, and the first best entry
 

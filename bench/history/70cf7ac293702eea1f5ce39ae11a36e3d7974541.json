@@ -1,0 +1,28 @@
+{
+ "commit": "70cf7ac293702eea1f5ce39ae11a36e3d7974541",
+ "parent": "86750668ac735fcf31fbfb062f2fd3dec50e6dfc",
+ "subject": "model: the logits on seven threads, by fork and join",
+ "time_utc": "2026-12-18T21:42:17Z",
+ "tokens_per_second": 54.023,
+ "first_token_seconds": 0.6715,
+ "threads": 7,
+ "tokens": 128,
+ "bench_raw": {
+  "threads": 7,
+  "runs": 5,
+  "tokens": 128,
+  "first_token_seconds": 0.6715,
+  "tokens_per_second": 54.023,
+  "output_bytes": 550
+ },
+ "build_seconds": 6.567344937,
+ "open_goals": 0,
+ "axioms": [],
+ "proof_lines": 17977,
+ "proof_files": 129,
+ "code_lines": 2801,
+ "spec_hash": "ef84d10291f26df4cbf7cdea6d9c3dd6fb1d9d26",
+ "contract_hash": "ad93145925a3a1cc8ff28a103198d9cf3a076ee565c4d7cebc5d0a2726ff3ac8",
+ "notes": [],
+ "gate_version": 1
+}

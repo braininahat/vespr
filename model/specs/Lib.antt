@@ -16,6 +16,7 @@ from compose.Blocks use BlockFacts, Stages
 from compose.Traces use Prefix
 from Rattle.lemmas.specs.Prelude use Float
 from Rattle.kernels.specs use AllFinite, IsFinite, real, vec, zero
+pub from Rattle.kernels.specs use NearRowsAt, RowsFit
 from Rattle.layout.specs use block_meaning, meaning
 pub from Rattle.layout.specs use BlockShaped, Shaped
 from Rattle.layout.types use Block, Weights
@@ -92,3 +93,12 @@ PosLoop w token pos cache0 l cache x =
       × ((k u j : ℕ) → k < 12 → u < pos → j < 2304 → row cache k u j ≡ row cache0 k u j)
       × ((k j : ℕ) → k < l → j < 2304 → abs (row cache k pos j) ≤ℝ qkv_bound)
       × PosFacts (meaning w) token pos (λ k u. row cache k u) l (vec x)
+
+-- After l blocks at pos and pos + 1 from cache0: pos as in PosLoop, with x the stream there; at
+-- pos + 1, for the token next, z the stream entering block l, block k's row there within the bound
+-- for k < l, and the facts of blocks 0 to l − 1 reading the cache's rows.
+abbrev pub Pos2Loop : Weights → ℕ → ℕ → ℕ → List Float → ℕ → List Float → List Float → List Float → Type 1
+Pos2Loop w token next pos cache0 l cache x z =
+    PosLoop w token pos cache0 l cache x × StreamFits l z
+      × ((k j : ℕ) → k < l → j < 2304 → abs (row cache k (pos + 1) j) ≤ℝ qkv_bound)
+      × PosFacts (meaning w) next (pos + 1) (λ k u. row cache k u) l (vec z)

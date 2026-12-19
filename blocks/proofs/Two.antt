@@ -1,0 +1,54 @@
+-- Two positions at once: a block's facts at one position, from its attention half and its MLP half.
+from Prim.Native.Nat use ℕ, ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
+from Rattle.lemmas.specs.Prelude use Float, ap, subst, sym, ◌∙◌, ◌≡◌, List
+from native.List use get_or, length
+from Rattle.kernels.specs use NearAddAll, real, vec, zero
+from Rattle.norm.specs use NearNormAll
+from Rattle.layout.types use Block
+from Rattle.blocks.specs use AttnHalf, BlockDone, MlpHalf, OnlyRow, RowsFit, cache_size, row
+from Rattle.blocks.crate.proofs.Done use block_done
+from Rattle.blocks.crate.proofs.Pair use rows_below
+
+-- Block l at pos took x to y, in any cache C that has the old cache's rows below pos and the row of
+-- queries, keys and values at pos, and whose rows up to pos fit. xa is x as the attention half read
+-- it, and ma the middle as the MLP half read it.
+pub half_done : (b : Block) (old N C x xa y normed qkv mixed attended middle ma normed_2 widened activated narrowed : List Float)
+    (scores weights : List (List Float)) (l pos : ℕ)
+    → xa ≡ x → ma ≡ middle → length x ≡ 768
+    → AttnHalf b old N l pos xa normed qkv mixed attended middle scores weights
+    → MlpHalf b l ma normed_2 widened activated narrowed y
+    → RowsFit C l (pos +ℕ 1)
+    → ((u j : ℕ) → u <ℕ pos → j <ℕ 2304
+        → get_or C ((l *ℕ 1024 +ℕ u) *ℕ 2304 +ℕ j) zero ≡ get_or old ((l *ℕ 1024 +ℕ u) *ℕ 2304 +ℕ j) zero)
+    → ((j : ℕ) → j <ℕ 2304 → get_or C ((l *ℕ 1024 +ℕ pos) *ℕ 2304 +ℕ j) zero ≡ get_or qkv j zero)
+    → BlockDone b C l pos x y
+half_done b old N C x xa y normed qkv mixed attended middle ma normed_2 widened activated narrowed scores weights l pos
+    ex em lx (ln, n1, ad, put, a1, fmid) mh fit below rowq =
+    let n1' : NearNormAll x b.ln_1_g b.ln_1_b normed = subst (λ p. NearNormAll p b.ln_1_g b.ln_1_b normed) ex n1 in
+    let a1' : NearAddAll x 0 attended 0 middle = subst (λ p. NearAddAll p 0 attended 0 middle) ex a1 in
+    let mh' : MlpHalf b l middle normed_2 widened activated narrowed y =
+      subst (λ p. MlpHalf b l p normed_2 widened activated narrowed y) em mh in
+    let heads = ad.6 C fit below rowq in
+    let rows : (j : ℕ) → j <ℕ 2304 → row C l pos j ≡ vec qkv j = λ j hj. ap real (rowq j hj) in
+    block_done b C x y normed qkv mixed attended middle normed_2 widened activated narrowed scores weights l pos
+      lx ln ad.2 fmid.0 mh'.0 mh'.2 mh'.4 mh'.9.0 n1' ad.1 rows heads ad.5 a1' mh'.1 mh'.3 mh'.5 mh'.7 mh'.8
+
+-- Rows up to n + 1 fit, so rows up to n do.
+pub fit_less : (C : List Float) (l n : ℕ) → RowsFit C l (n +ℕ 1) → RowsFit C l n
+fit_less C l n (cf, small) = (cf, λ u j hu hj. small u j omega hj)
+
+-- Below pos, a cache changed at pos and then at pos + 1 agrees with the first.
+pub below_two : (old N C : List Float) (l pos : ℕ) → l <ℕ 12 → pos +ℕ 1 <ℕ 1024
+    → length old ≡ cache_size → length N ≡ cache_size
+    → OnlyRow old N l pos → OnlyRow N C l (pos +ℕ 1)
+    → (u j : ℕ) → u <ℕ pos → j <ℕ 2304
+    → get_or C ((l *ℕ 1024 +ℕ u) *ℕ 2304 +ℕ j) zero ≡ get_or old ((l *ℕ 1024 +ℕ u) *ℕ 2304 +ℕ j) zero
+below_two old N C l pos hl hp lo ln on oc u j hu hj =
+    rows_below N C l (pos +ℕ 1) hl hp ln oc u j omega hj ∙ rows_below old N l pos hl omega lo on u j hu hj
+
+-- The row at pos survives the change at pos + 1.
+pub row_kept : (N C qkv : List Float) (l pos : ℕ) → l <ℕ 12 → pos +ℕ 1 <ℕ 1024 → length N ≡ cache_size
+    → OnlyRow N C l (pos +ℕ 1)
+    → ((j : ℕ) → j <ℕ 2304 → get_or N ((l *ℕ 1024 +ℕ pos) *ℕ 2304 +ℕ j) zero ≡ get_or qkv j zero)
+    → (j : ℕ) → j <ℕ 2304 → get_or C ((l *ℕ 1024 +ℕ pos) *ℕ 2304 +ℕ j) zero ≡ get_or qkv j zero
+row_kept N C qkv l pos hl hp ln oc put j hj = rows_below N C l (pos +ℕ 1) hl hp ln oc pos j omega hj ∙ put j hj

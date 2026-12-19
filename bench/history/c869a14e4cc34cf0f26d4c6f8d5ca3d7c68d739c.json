@@ -1,0 +1,28 @@
+{
+ "commit": "c869a14e4cc34cf0f26d4c6f8d5ca3d7c68d739c",
+ "parent": "6f9860ed0b36875ccb452739a7dc07ec9273f321",
+ "subject": "kernels: the logits eight rows at a time, so the sums are independent",
+ "time_utc": "2026-12-18T21:24:32Z",
+ "tokens_per_second": 45.991,
+ "first_token_seconds": 0.6567,
+ "threads": 7,
+ "tokens": 128,
+ "bench_raw": {
+  "threads": 7,
+  "runs": 5,
+  "tokens": 128,
+  "first_token_seconds": 0.6567,
+  "tokens_per_second": 45.991,
+  "output_bytes": 550
+ },
+ "build_seconds": 6.682106353,
+ "open_goals": 0,
+ "axioms": [],
+ "proof_lines": 17880,
+ "proof_files": 129,
+ "code_lines": 2698,
+ "spec_hash": "ef84d10291f26df4cbf7cdea6d9c3dd6fb1d9d26",
+ "contract_hash": "ad93145925a3a1cc8ff28a103198d9cf3a076ee565c4d7cebc5d0a2726ff3ac8",
+ "notes": [],
+ "gate_version": 1
+}

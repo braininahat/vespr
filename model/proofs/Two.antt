@@ -1,0 +1,175 @@
+-- Two positions at once: the loop of position2, and a pass of generate that may keep two tokens.
+from Prim.Native.Nat use ℕ, suc, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use ltb, ltb-eq-true_iff
+from native.List use get_or, length, length-append
+from std.Bool use cond, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Logic use inl, inr, ◌⊎◌
+from Rattle.lemmas.specs.Prelude use Float, ℝ, ℝ_field, abs
+from Rattle.lemmas.specs.Prelude use ◌≤◌ as ◌≤ℝ◌
+from Rattle.model.specs use
+    AllRowsFit, Computed, Continues, InVocab, NextDone, PosFacts, PosLoop, Pos2Loop, PositionDone, Ready, StreamFits,
+    joined_at, qkv_bound, row
+from Rattle.blocks.specs use BlockDone, OnlyRows, RowsFit
+from Rattle.kernels.specs use NearAddAll, from, mat, real, vec
+from Rattle.layout.specs use Shaped, block_meaning, empty, meaning
+from Rattle.layout.types use Block, Weights
+from compose.Blocks use BlockFacts
+from vespr.Faithful use NearAdd
+from vespr.Gpt2 use gpt2_small
+from Rattle.model.crate.proofs.Pure use pos_start, pos_step, pushed_at
+from Rattle.model.crate.proofs.Glue use computed_push, emb_bound, gen_next, pos_done
+
+-- ---- position2
+
+-- The stream entering block 0 at a position, and no blocks done there yet.
+pub z_init : (w : Weights) (token pos : ℕ) (cache z : List Float) → token < 50257 → pos < 1024 → Shaped w
+    → length z ≡ 768 → NearAddAll w.wte (token * 768) w.wpe (pos * 768) z
+    → StreamFits 0 z × PosFacts (meaning w) token pos (λ k u. row cache k u) 0 (vec z)
+z_init w token pos cache z ht hp shaped len (finite, near) =
+    let te = shaped.0 in
+    let pe = shaped.1 in
+    let emb : NearAdd 768 (mat 768 w.wte token) (mat 768 w.wpe pos) (vec z) =
+      subst (λ m. NearAdd m (from w.wte (token * 768)) (from w.wpe (pos * 768)) (vec z)) len near in
+    ((len, finite,
+       λ j hj.
+         let a : token * 768 + j < 50257 * 768 = omega in
+         let b : pos * 768 + j < 1024 * 768 = omega in
+         emb_bound (mat 768 w.wte token j) (mat 768 w.wpe pos j) (vec z j) (te.2 (token * 768 + j) a)
+           (pe.2 (pos * 768 + j) b) (emb j hj)),
+     pos_start (meaning w) token pos (λ k u. row cache k u) (vec z) emb)
+
+-- Block l at pos and pos + 1 keeps the loop's facts.
+pub pos2_preserve : (w : Weights) (token next pos l l' : ℕ) (cache0 cache cache' x x' z z' : List Float) (b : Block)
+    → l < 12 → l' ≡ l + 1 → pos + 1 < 1024
+    → Pos2Loop w token next pos cache0 l cache x z
+    → b ≡ get_or w.blocks l empty
+    → RowsFit cache' l (pos + 2) × OnlyRows cache cache' l pos 2
+    → StreamFits (l + 1) x' × StreamFits (l + 1) z'
+    → BlockDone b cache' l pos x x'
+    → BlockDone b cache' l (pos + 1) z z'
+    → Pos2Loop w token next pos cache0 l' cache' x' z'
+pos2_preserve w token next pos l l' cache0 cache cache' x x' z z' b hl nxt hp
+    ((le, sf, cf, kept, fit, facts), sz, fitz, factsz) is (rows, only) (ox, oz) (s, bf) (t, bfz) =
+    let size : length cache ≡ 28311552 = cf.0 in
+    let moved : (k u j : ℕ) → k < 12 → u < 1024 → j < 2304
+        → ((k * 1024 + u) * 2304 + j < (l * 1024 + pos) * 2304) ⊎ ((l * 1024 + pos + 2) * 2304 ≤ (k * 1024 + u) * 2304 + j)
+        → row cache' k u j ≡ row cache k u j =
+      λ k u j hk hu hj away. ap real (only.1 ((k * 1024 + u) * 2304 + j) omega away) in
+    let here : BlockFacts gpt2_small ((meaning w).blocks l) (λ u. row cache' l u) pos (vec x) (vec x') s =
+      subst (λ c. BlockFacts gpt2_small (block_meaning c) (λ u. row cache' l u) pos (vec x) (vec x') s) is bf in
+    let herez : BlockFacts gpt2_small ((meaning w).blocks l) (λ u. row cache' l u) (pos + 1) (vec z) (vec z') t =
+      subst (λ c. BlockFacts gpt2_small (block_meaning c) (λ u. row cache' l u) (pos + 1) (vec z) (vec z') t) is bfz in
+    let step : PosFacts (meaning w) token pos (λ k u. row cache' k u) (suc l) (vec x') =
+      pos_step (meaning w) token pos (λ k u. row cache k u) (λ k u. row cache' k u) l (vec x) (vec x') s facts here
+        (λ k u j hk hu hj. sym (moved k u j omega omega hj omega)) in
+    let stepz : PosFacts (meaning w) next (pos + 1) (λ k u. row cache' k u) (suc l) (vec z') =
+      pos_step (meaning w) next (pos + 1) (λ k u. row cache k u) (λ k u. row cache' k u) l (vec z) (vec z') t factsz
+        herez (λ k u j hk hu hj. sym (moved k u j omega omega hj omega)) in
+    let lsuc : suc l ≡ l' = omega in
+    let lone : l + 1 ≡ l' = omega in
+    ((omega,
+       subst (λ m. StreamFits m x') lone ox,
+       rows.0,
+       λ k u j hk hu hj. moved k u j hk omega hj omega ∙ kept k u j hk hu hj,
+       λ k j hk hj.
+         let cases : (k < l) ⊎ (k ≡ l) = omega in
+         elim cases
+           [ inl less ↦ subst (λ r. abs r ≤ℝ qkv_bound) (sym (moved k pos j omega omega hj omega)) (fit k j less hj)
+           | inr same ↦ subst (λ m. abs (row cache' m pos j) ≤ℝ qkv_bound) (sym same) (rows.1 pos j omega hj) ],
+       subst (λ m. PosFacts (meaning w) token pos (λ k u. row cache' k u) m (vec x')) lsuc step),
+     subst (λ m. StreamFits m z') lone oz,
+     λ k j hk hj.
+       let cases : (k < l) ⊎ (k ≡ l) = omega in
+       elim cases
+         [ inl less ↦ subst (λ r. abs r ≤ℝ qkv_bound) (sym (moved k (pos + 1) j omega omega hj omega)) (fitz k j less hj)
+         | inr same ↦ subst (λ m. abs (row cache' m (pos + 1) j) ≤ℝ qkv_bound) (sym same) (rows.1 (pos + 1) j omega hj) ],
+     subst (λ m. PosFacts (meaning w) next (pos + 1) (λ k u. row cache' k u) m (vec z')) lsuc stepz)
+
+-- After the twelve blocks, both positions are done; the second reads the rows the first left.
+pub pos2_done : (w : Weights) (token next pos : ℕ) (cache0 cache x z : List Float)
+    → Pos2Loop w token next pos cache0 12 cache x z
+    → PositionDone w cache0 cache token pos x × PositionDone w cache cache next (pos + 1) z
+pos2_done w token next pos cache0 cache x z (px, sz, fitz, factsz) =
+    (pos_done w token pos cache0 cache x px,
+     pos_done w next (pos + 1) cache cache z (px.0, sz, px.2, λ k u j hk hu hj. refl, fitz, factsz))
+
+-- ---- generate
+
+pub ready_of : (w : Weights) (tokens : ℕ → ℕ) (n : ℕ) (cache x : List Float)
+    → Computed w tokens n cache x → Ready w tokens n cache
+ready_of w tokens n cache x (e, prefix, rows, after) = (e, prefix, rows)
+
+-- One more position, from rows ready below it.
+pub ready_step : (w : Weights) (tokens : ℕ → ℕ) (pos pos' token : ℕ) (cache cache' x : List Float)
+    → pos' ≡ pos + 1 → tokens pos ≡ token
+    → Ready w tokens pos cache → PositionDone w cache cache' token pos x → Ready w tokens pos' cache'
+ready_step w tokens pos pos' token cache cache' x next htok ready done =
+    let r = done tokens htok ready in
+    subst (λ m. Ready w tokens m cache') (sym next) (r.0, r.1, r.2)
+
+pub computed_of : (w : Weights) (tokens : ℕ → ℕ) (pos token : ℕ) (cache cache' x : List Float)
+    → Ready w tokens pos cache → tokens pos ≡ token
+    → PositionDone w cache cache' token pos x → StreamFits 12 x
+    → Computed w tokens (pos + 1) cache' x
+computed_of w tokens pos token cache cache' x ready htok done fits =
+    let r = done tokens htok ready in
+    (r.0, r.1, r.2,
+      λ h. (fits, λ j hj. subst (λ m. r.0.stream 12 m j ≡ vec x j) (let b : pos ≡ pos + 1 - 1 = omega in b) (r.3 j hj)))
+
+-- The token just pushed is the one at its position.
+pub joined_pushed : (prompt out : List ℕ) (a u : ℕ) → 0 < length prompt → u ≡ length prompt + length out
+    → joined_at prompt (out ++ (a ∷ [])) u ≡ a
+joined_pushed prompt out a u nonempty hu =
+    let yes : ltb (length prompt - 1) u ≡ true = (ltb-eq-true_iff (length prompt - 1) u).1 omega in
+    let idx : u - (length prompt - 1 + 1) ≡ length out = omega in
+    subst (λ b. cond b (get_or (out ++ (a ∷ [])) (u - (length prompt - 1 + 1)) 0) (get_or prompt u 0) ≡ a) (sym yes)
+      (ap (λ q. get_or (out ++ (a ∷ [])) q 0) idx ∙ pushed_at out a)
+
+-- generate's loop: i tokens generated, each the first best by a Faithful evaluation, and the rows
+-- below pos, the last position, computed.
+abbrev pub GenInv : Weights → List ℕ → ℕ → List ℕ → ℕ → ℕ → List Float → Type 1
+GenInv w prompt n out i pos cache =
+    (i ≤ n) × (length out ≡ i) × InVocab out × Continues w prompt out
+      × (pos ≡ length prompt - 1 + i) × AllRowsFit cache pos
+      × Ready w (joined_at prompt out) pos cache
+
+-- A pass: positions pos and pos + 1, for the token at pos and a guess next at the one after. The
+-- first best after pos is a; if a is the guess, the first best after pos + 1 is c.
+pub gen_pass : (w : Weights) (prompt out : List ℕ) (n i pos token next a c : ℕ) (C0 C1 x z : List Float)
+    → 0 < length prompt → i < n
+    → GenInv w prompt n out i pos C0
+    → joined_at prompt out pos ≡ token
+    → AllRowsFit C1 (pos + 2)
+    → StreamFits 12 x × StreamFits 12 z
+    → PositionDone w C0 C1 token pos x → PositionDone w C1 C1 next (pos + 1) z
+    → a < 50257 × c < 50257 → NextDone w x a → NextDone w z c
+    → GenInv w prompt n (out ++ (a ∷ [])) (i + 1) (pos + 1) C1
+      × (a ≡ next → i + 1 < n → GenInv w prompt n ((out ++ (a ∷ [])) ++ (c ∷ [])) (i + 1 + 1) (pos + 1 + 1) C1)
+gen_pass w prompt out n i pos token next a c C0 C1 x z nonempty lt (le, len, vocab, cont, hpos, fits, ready) htok
+    fits1 (sx, sz) pdx pdz (ha, hc) ndx ndz =
+    let comp = computed_of w (joined_at prompt out) pos token C0 C1 x ready htok pdx sx in
+    let g1 = gen_next w prompt out a pos i C1 x nonempty hpos len vocab cont comp ndx ha in
+    let len1 : length (out ++ (a ∷ [])) ≡ i + 1 = length-append out (a ∷ []) ∙ ap (λ m. m + 1) len in
+    let comp1 = computed_push w prompt out a (pos + 1) C1 x nonempty omega comp in
+    let ready1 = ready_of w (joined_at prompt (out ++ (a ∷ []))) (pos + 1) C1 x comp1 in
+    let fit1 : AllRowsFit C1 (pos + 1) = (fits1.0, λ l u j hl hu hj. fits1.1 l u j hl omega hj) in
+    ((omega, len1, g1.0, g1.1, omega, fit1, ready1),
+     λ same more.
+       let htok2 : joined_at prompt (out ++ (a ∷ [])) (pos + 1) ≡ next =
+         joined_pushed prompt out a (pos + 1) nonempty omega ∙ same in
+       let comp2 = computed_of w (joined_at prompt (out ++ (a ∷ []))) (pos + 1) next C1 C1 z ready1 htok2 pdz sz in
+       let g2 = gen_next w prompt (out ++ (a ∷ [])) c (pos + 1) (i + 1) C1 z nonempty omega len1 g1.0 g1.1 comp2 ndz hc in
+       let len2 : length ((out ++ (a ∷ [])) ++ (c ∷ [])) ≡ i + 1 + 1 =
+         length-append (out ++ (a ∷ [])) (c ∷ []) ∙ ap (λ m. m + 1) len1 in
+       let comp3 = computed_push w prompt (out ++ (a ∷ [])) c (pos + 1 + 1) C1 z nonempty omega comp2 in
+       let two : pos + 2 ≡ pos + 1 + 1 = omega in
+       (omega, len2, g2.0, g2.1, omega, subst (λ m. AllRowsFit C1 m) two fits1,
+         ready_of w (joined_at prompt ((out ++ (a ∷ [])) ++ (c ∷ []))) (pos + 1 + 1) C1 z comp3))
+
+pub gen_move : (w : Weights) (prompt : List ℕ) (n : ℕ) (out out' : List ℕ) (i i' pos pos' : ℕ) (C : List Float)
+    → out' ≡ out → i' ≡ i → pos' ≡ pos → GenInv w prompt n out i pos C → GenInv w prompt n out' i' pos' C
+gen_move w prompt n out out' i i' pos pos' C eo ei ep h =
+    subst (λ q. GenInv w prompt n q i' pos' C) (sym eo)
+      (subst (λ m. GenInv w prompt n out m pos' C) (sym ei) (subst (λ m. GenInv w prompt n out i m C) (sym ep) h))

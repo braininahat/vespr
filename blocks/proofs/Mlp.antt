@@ -1,0 +1,229 @@
+-- The MLP in shares of rows: each share's outputs of the first layer, their GELU, and the second
+-- layer's sums over those rows; shares that follow one another glued into one.
+from Prim.Native.Nat use ℕ, ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌-◌ as ◌-ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌, ◌^◌ as ◌^ℕ◌
+from Rattle.lemmas.specs.Prelude use
+    Float, abs, atom, follows, linear, ap, refl, subst, subst₂, sym, whole, whole_mono, ℝ,
+    ℝ_field, 𝟘, 𝟙, ◌&◌, ◌*◌, ◌+◌, ◌∙◌, ◌≡◌, ◌≤◌, ≤_trans, List
+from std.Path use ap₂
+from std.Logic use inl, inr, ◌⊎◌
+from native.List use get_or, length
+from reals.Field.Sum use sum
+from Rattle.kernels.specs use
+    AllFinite, IsFinite, Joined, KeptBelow, NearDenseAt, NearDenseOne, NearDenseUpto, NearSeg, PutAt, SegFits,
+    limit, mat, real, seg_size, size_upto, vec, zero
+from Rattle.layout.specs use Moderate, BlockShaped
+from Rattle.layout.types use Block
+from Rattle.blocks.specs use MlpPart, NormedFits, mixed_bound, qkv_bound
+from Rattle.gelu.specs use NearGeluAll
+from compose.Bounds use abs_nonneg, dense_abs_le, dense_size_le, near_abs, prod_le, sum_le_const
+from vespr.Faithful use Near, NearGelu, sum_tol, tiny, unit
+from vespr.Linear use dense
+from vespr.Ops use gelu
+from Rattle.blocks.crate.proofs.Sizes use Fits, tol_mono, gelu_out, activated_sizes, qkv_sizes
+
+-- ---- Sizes
+
+-- Outputs f to f + c − 1 of a dense layer are finite and at most Y in size.
+pub at_out : (xs ws bs ys : List Float) (n m f c : ℕ) (Bx Y : ℝ) → NearDenseAt xs ws bs m f c ys → length ys ≡ c
+    → Fits Bx n xs → Moderate (n *ℕ m) ws → Moderate m bs → f +ℕ c ≤ℕ m
+    → ((i j : ℕ) → i <ℕ n → j <ℕ m → i *ℕ m +ℕ j <ℕ n *ℕ m)
+    → (whole n * (Bx * whole 32) + whole 32) + sum_tol n (whole n * (Bx * whole 32) + whole 32) ≤ Y
+    → Fits Y c ys
+at_out xs ws bs ys n m f c Bx Y near leny (len, fin, small) w b fc idx big =
+    (leny, λ k hk. (near k (subst (λ q. k <ℕ q) leny hk)).0, λ u hu.
+      let hj : f +ℕ u <ℕ m = omega in
+      let S : ℝ = whole n * (Bx * whole 32) + whole 32 in
+      let s : ℝ = sum (λ i. abs (vec xs i * mat m ws i (f +ℕ u))) n + abs (vec bs (f +ℕ u)) in
+      let size : s ≤ S = dense_size_le n (mat m ws) (vec bs) (vec xs) (f +ℕ u) Bx (whole 32) small
+        (λ i hi. w.2 (i *ℕ m +ℕ (f +ℕ u)) (idx i (f +ℕ u) hi hj)) (b.2 (f +ℕ u) hj) in
+      let close : Near (sum_tol n s) (vec ys u) (dense n (mat m ws) (vec bs) (vec xs) (f +ℕ u)) =
+        subst (λ k. Near (sum_tol k (size_upto xs ws bs m (f +ℕ u) k)) (vec ys u) (dense k (mat m ws) (vec bs) (vec xs) (f +ℕ u)))
+          len (near u hu).1 in
+      let a = near_abs (sum_tol n s) (vec ys u) (dense n (mat m ws) (vec bs) (vec xs) (f +ℕ u)) s close
+        (dense_abs_le n (mat m ws) (vec bs) (vec xs) (f +ℕ u)) in
+      let ps : 𝟘 ≤ s = ≤_trans _ _ _ (abs_nonneg _) (dense_abs_le n (mat m ws) (vec bs) (vec xs) (f +ℕ u)) in
+      ≤_trans _ _ _ (tol_mono n (vec ys u) s S a ps size) big)
+
+mod _ where
+  unfolding follows
+
+  -- A share of at most 3072 rows of GELU outputs against weights of at most 32 stays in range.
+  pub act_big : (n : ℕ) → n ≤ℕ 3072 → whole n * (mixed_bound * whole 32) ≤ limit
+  act_big n h = linear (whole_mono ℝ n 3072 h) (reify atom)
+
+-- Rows first to first + count − 1 of the second layer, against GELU outputs of at most B.
+pub seg_fits_of : (act ws : List Float) (first count : ℕ) (B : ℝ) → Fits B count act
+    → Moderate (3072 *ℕ 768) ws → first +ℕ count ≤ℕ 3072 → whole count * (B * whole 32) ≤ limit
+    → SegFits act ws 768 first
+seg_fits_of act ws first count B (len, fin, small) (wl, wf, wsm) room big =
+    (fin, wf, omega, omega,
+      λ j hj.
+        subst (λ k. seg_size act ws 768 first j k ≤ limit) (sym len)
+          (≤_trans _ _ _
+            (sum_le_const _ count (B * whole 32)
+              (λ i hi. prod_le (vec act i) (mat 768 ws (first +ℕ i) j) B (whole 32) (small i hi)
+                (wsm ((first +ℕ i) *ℕ 768 +ℕ j) omega)))
+            big),
+      omega)
+
+pub seg_fits_back : (xs xs' ws ws' : List Float) (m m' r : ℕ) → xs' ≡ xs → ws' ≡ ws → m' ≡ m
+    → SegFits xs ws m r → SegFits xs' ws' m' r
+seg_fits_back xs xs' ws ws' m m' r ex ew em h =
+    subst (λ p. SegFits p ws' m' r) (sym ex)
+      (subst (λ q. SegFits xs q m' r) (sym ew) (subst (λ k. SegFits xs ws k r) (sym em) h))
+
+pub seg_along : (xs xs' ws ws' ys ys' : List Float) (m m' r d : ℕ) → xs ≡ xs' → ws ≡ ws' → m ≡ m' → ys ≡ ys'
+    → NearSeg xs ws m r (length xs) d ys → NearSeg xs' ws' m' r (length xs') d ys'
+seg_along xs xs' ws ws' ys ys' m m' r d ex ew em ey h =
+    subst (λ p. NearSeg p ws' m' r (length p) d ys') ex
+      (subst (λ q. NearSeg xs q m' r (length xs) d ys') ew
+        (subst (λ k. NearSeg xs ws k r (length xs) d ys') em
+          (subst (λ z. NearSeg xs ws m r (length xs) d z) ey h)))
+
+-- ---- One share
+
+-- The first layer's outputs first to first + count − 1, read through the slices the code passes.
+pub part_wid : (x ws bs ys0 wid : List Float) (b : Block) (first count : ℕ)
+    → ws ≡ b.fc_w → bs ≡ b.fc_b → length ys0 ≡ count → length wid ≡ length ys0
+    → NearDenseAt x ws bs (length bs) first (length ys0) wid
+    → NormedFits x → BlockShaped b → first +ℕ count ≤ℕ 3072
+    → NearDenseAt x b.fc_w b.fc_b 3072 first count wid × Fits qkv_bound count wid
+part_wid x ws bs ys0 wid b first count ew eb ly lw near input sh room =
+    let mm : length bs ≡ 3072 = ap length eb ∙ sh.9.0 in
+    let near1 : NearDenseAt x ws bs 3072 first count wid =
+      subst₂ (λ m k. NearDenseAt x ws bs m first k wid) mm ly near in
+    let near2 : NearDenseAt x b.fc_w b.fc_b 3072 first count wid =
+      subst₂ (λ p q. NearDenseAt x p q 3072 first count wid) ew eb near1 in
+    (near2, at_out x b.fc_w b.fc_b wid 768 3072 first count (whole 24641) qkv_bound near2 (lw ∙ ly) input sh.8 sh.9
+      room (λ i j hi hj. omega) qkv_sizes.1)
+
+-- The GELU outputs of a share, from the slice the code passes.
+pub part_act : (xs wid act ys0 : List Float) (count : ℕ) → xs ≡ wid → length ys0 ≡ count → length act ≡ length ys0
+    → NearGeluAll xs act → Fits qkv_bound count wid
+    → NearGeluAll wid act × Fits mixed_bound count act
+part_act xs wid act ys0 count ex ly la near fw =
+    let near' : NearGeluAll wid act = subst (λ p. NearGeluAll p act) ex near in
+    (near', gelu_out wid act count qkv_bound mixed_bound near' (la ∙ ly) fw activated_sizes.1)
+
+pub part_done : (x : List Float) (b : Block) (first count d : ℕ) (wid act part wid' act' part' : List Float)
+    → wid' ≡ wid → act' ≡ act → part' ≡ part
+    → NearDenseAt x b.fc_w b.fc_b 3072 first count wid → Fits qkv_bound count wid
+    → NearGeluAll wid act → Fits mixed_bound count act
+    → length part ≡ 768 → NearSeg act b.out_w 768 first count d part
+    → MlpPart x b first count d wid' act' part'
+part_done x b first count d wid act part wid' act' part' ew ea ep near fw gel fa lp seg =
+    subst (λ p. MlpPart x b first count d p act' part') (sym ew)
+      (subst (λ q. MlpPart x b first count d wid q part') (sym ea)
+        (subst (λ r. MlpPart x b first count d wid act r) (sym ep)
+          (fw.0, fa.0, lp, near, gel, fa.2, seg)))
+
+-- ---- Gluing two shares
+
+-- Two copies, xa from 0 and xb after it, make a list that is xa followed by xb.
+pub joined_of_puts : (ys0 ys1 ys1' ys2 ys2' xa xa' xb xb' : List Float) (L : ℕ)
+    → length ys1 ≡ length ys0 → length ys0 ≡ length xa +ℕ length xb
+    → ys1' ≡ ys1 → length ys2 ≡ length ys1' → ys2' ≡ ys2
+    → xa' ≡ xa → xb' ≡ xb → L ≡ length xa
+    → PutAt ys1 0 xa' → PutAt ys2 L xb' → KeptBelow ys1' ys2 L
+    → Joined xa xb ys2'
+joined_of_puts ys0 ys1 ys1' ys2 ys2' xa xa' xb xb' L l1 l0 e1 l2 e2 ea eb eL p1 p2 k2 =
+    let la : length xa' ≡ length xa = ap length ea in
+    let lb : length xb' ≡ length xb = ap length eb in
+    let len : length ys2 ≡ length xa +ℕ length xb = l2 ∙ ap length e1 ∙ l1 ∙ l0 in
+    subst (λ z. Joined xa xb z) (sym e2)
+      (len,
+        λ u hu.
+          let z : 0 +ℕ u ≡ u = omega in
+          let first : get_or ys1 u zero ≡ get_or xa u zero =
+            subst (λ q. get_or ys1 q zero ≡ get_or xa u zero) z
+              (p1 u (subst (λ q. u <ℕ q) (sym la) hu) ∙ ap (λ q. get_or q u zero) ea) in
+          k2 u (subst (λ q. u <ℕ q) (sym eL) hu) ∙ ap (λ q. get_or q u zero) e1 ∙ first,
+        λ u hu.
+          subst (λ q. get_or ys2 (q +ℕ u) zero ≡ get_or xb u zero) eL
+            (p2 u (subst (λ q. u <ℕ q) (sym lb) hu) ∙ ap (λ q. get_or q u zero) eb))
+
+-- Entry u of a joined list is an entry of one of its parts.
+pub pick : (xa xb xs : List Float) (u : ℕ) → Joined xa xb xs → u <ℕ length xa +ℕ length xb
+    → ((u <ℕ length xa) × (get_or xs u zero ≡ get_or xa u zero))
+      ⊎ ((u -ℕ length xa <ℕ length xb) × (length xa +ℕ (u -ℕ length xa) ≡ u)
+          × (get_or xs u zero ≡ get_or xb (u -ℕ length xa) zero))
+pick xa xb xs u (len, lo, hi) hu =
+    let cases : (u <ℕ length xa) ⊎ (length xa ≤ℕ u) = omega in
+    elim cases [
+      | inl l ↦ inl (l, lo u l)
+      | inr g ↦
+          let e : length xa +ℕ (u -ℕ length xa) ≡ u = omega in
+          let w : u -ℕ length xa <ℕ length xb = omega in
+          inr (w, e, ap (λ q. get_or xs q zero) (sym e) ∙ hi (u -ℕ length xa) w) ]
+
+-- The glued GELU outputs are finite and at most mixed_bound.
+pub glue_act_fits : (x : List Float) (b : Block) (first da db : ℕ) (lw la lp hw ha hp act : List Float)
+    → Joined la ha act
+    → MlpPart x b first (length lw) da lw la lp
+    → MlpPart x b (first +ℕ length lw) (length hw) db hw ha hp
+    → Fits mixed_bound (length lw +ℕ length hw) act
+glue_act_fits x b first da db lw la lp hw ha hp act ja lo hi =
+    let laL : length la ≡ length lw = lo.1 in
+    let haH : length ha ≡ length hw = hi.1 in
+    let sums : length la +ℕ length ha ≡ length lw +ℕ length hw = ap₂ (λ p q. p +ℕ q) laL haH in
+    (ja.0 ∙ sums,
+      λ k hk.
+        let hk' : k <ℕ length la +ℕ length ha = subst (λ q. k <ℕ q) ja.0 hk in
+        elim (pick la ha act k ja hk') [
+          | inl a ↦ subst IsFinite (sym a.1) (lo.4.0 k a.0)
+          | inr c ↦ subst IsFinite (sym c.2) (hi.4.0 (k -ℕ length la) c.0) ],
+      λ u hu.
+        let hu' : u <ℕ length la +ℕ length ha = subst (λ q. u <ℕ q) (sym sums) hu in
+        elim (pick la ha act u ja hu') [
+          | inl a ↦ subst (λ p. abs (real p) ≤ mixed_bound) (sym a.1) (lo.5 u (subst (λ q. u <ℕ q) laL a.0))
+          | inr c ↦ subst (λ p. abs (real p) ≤ mixed_bound) (sym c.2)
+              (hi.5 (u -ℕ length la) (subst (λ q. u -ℕ length la <ℕ q) haH c.0)) ])
+
+-- The glued shares, wid from lo's and hi's first layer outputs and act from their GELU.
+pub glue_mlp : (x : List Float) (b : Block) (first da db : ℕ) (lw la lp hw ha hp wid act part : List Float)
+    → Joined lw hw wid → Joined la ha act
+    → MlpPart x b first (length lw) da lw la lp
+    → MlpPart x b (first +ℕ length lw) (length hw) db hw ha hp
+    → length part ≡ 768
+    → NearSeg act b.out_w 768 first (length act) (da +ℕ db +ℕ 1) part
+    → MlpPart x b first (length lw +ℕ length hw) (da +ℕ db +ℕ 1) wid act part
+glue_mlp x b first da db lw la lp hw ha hp wid act part jw ja lo hi lp768 seg =
+    let fa = glue_act_fits x b first da db lw la lp hw ha hp act ja lo hi in
+    let near : NearDenseAt x b.fc_w b.fc_b 3072 first (length lw +ℕ length hw) wid = λ u hu.
+      elim (pick lw hw wid u jw hu) [
+        | inl a ↦ subst (λ v. NearDenseOne x b.fc_w b.fc_b 3072 (first +ℕ u) v) (sym a.1) (lo.3 u a.0)
+        | inr c ↦
+            let g = c.1 in
+            let e : first +ℕ length lw +ℕ (u -ℕ length lw) ≡ first +ℕ u = omega in
+            subst₂ (λ p q. NearDenseOne x b.fc_w b.fc_b 3072 p q) e (sym c.2) (hi.3 (u -ℕ length lw) c.0) ] in
+    let laL : length la ≡ length lw = lo.1 in
+    let haH : length ha ≡ length hw = hi.1 in
+    let gel : NearGelu (length wid) (vec wid) (vec act) = λ u hu.
+      let hu' : u <ℕ length lw +ℕ length hw = subst (λ q. u <ℕ q) jw.0 hu in
+      let cases : (u <ℕ length lw) ⊎ (length lw ≤ℕ u) = omega in
+      elim cases [
+        | inl l ↦
+            let ew : vec wid u ≡ vec lw u = ap real (jw.1 u l) in
+            let ea : vec act u ≡ vec la u = ap real (ja.1 u (subst (λ q. u <ℕ q) (sym laL) l)) in
+            subst₂ (λ p q. Near (whole 32 * unit * abs p + tiny) q (gelu p)) (sym ew) (sym ea) (lo.4.1 u l)
+        | inr g ↦
+            let e : length lw +ℕ (u -ℕ length lw) ≡ u = omega in
+            let e' : length la +ℕ (u -ℕ length lw) ≡ u = omega in
+            let lv : u -ℕ length lw <ℕ length hw = omega in
+            let ew : vec wid u ≡ vec hw (u -ℕ length lw) =
+              ap (λ q. vec wid q) (sym e) ∙ ap real (jw.2 (u -ℕ length lw) lv) in
+            let ea : vec act u ≡ vec ha (u -ℕ length lw) =
+              ap (λ q. vec act q) (sym e') ∙ ap real (ja.2 (u -ℕ length lw) (subst (λ q. u -ℕ length lw <ℕ q) (sym haH) lv)) in
+            subst₂ (λ p q. Near (whole 32 * unit * abs p + tiny) q (gelu p)) (sym ew) (sym ea)
+              (hi.4.1 (u -ℕ length lw) lv) ] in
+    (jw.0, fa.0, lp768, near, (fa.1, gel), fa.2,
+      subst (λ k. NearSeg act b.out_w 768 first k (da +ℕ db +ℕ 1) part) fa.0 seg)
+
+-- ---- All of the MLP's rows
+
+-- Outputs from column 0 are a dense layer's first outputs.
+pub from_zero_at : (xs ws bs ys : List Float) (m k : ℕ)
+    → NearDenseAt xs ws bs m 0 k ys → NearDenseUpto xs ws bs m k ys
+from_zero_at xs ws bs ys m k near u hu =
+    let e : 0 +ℕ u ≡ u = omega in
+    subst (λ q. NearDenseOne xs ws bs m q (get_or ys u zero)) e (near u hu)

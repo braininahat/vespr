@@ -4,10 +4,33 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
 from native.List use get_or, length
 from std.Path use ◌≡◌
-from Rattle.model.crate.given use position-given, next_token-given, generate-given
+from Rattle.model.crate.given use position-given, position2-given, guess-given, generate-given
 from Rattle.model.specs use
-    Computed, Continues, InVocab, PosLoop, AllRowsFit, joined_at
+    Computed, Continues, InVocab, PosLoop, Pos2Loop, Ready, AllRowsFit, joined_at
 from Rattle.kernels.specs use NearDot, zero
+from Rattle.model.crate.closures use span-closure-2-Value, span2-closure-2-Value
+from Rattle.lemmas.specs.Prelude use Float, List
+from RattleOwnership.References use RefValue
+
+-- span calls itself through its second closure with one way fewer, so each call is smaller.
+abbrev pub span-size {𝓁} : RefValue (List Float) → RefValue (List Float) → ℕ → ℕ → ℕ → ℕ
+span-size _ _ _ _ ways = 2 * ways + 1
+
+abbrev pub span-closure-2-FnOnce-call_once-size {𝓁}
+    : {X W : Type 0} → Unit {𝓁}
+    → span-closure-2-Value X W (RefValue ℕ) (RefValue ℕ) (RefValue ℕ) (RefValue ℕ)
+    → Unit {0} → ℕ
+span-closure-2-FnOnce-call_once-size _ it _ = 2 * it.ways.now
+
+-- So does span2.
+abbrev pub span2-size {𝓁} : RefValue (List Float) → RefValue (List Float) → RefValue (List Float) → ℕ → ℕ → ℕ → ℕ
+span2-size _ _ _ _ _ ways = 2 * ways + 1
+
+abbrev pub span2-closure-2-FnOnce-call_once-size {𝓁}
+    : {X Z W : Type 0} → Unit {𝓁}
+    → span2-closure-2-Value X Z W (RefValue ℕ) (RefValue ℕ) (RefValue ℕ) (RefValue ℕ)
+    → Unit {0} → ℕ
+span2-closure-2-FnOnce-call_once-size _ it _ = 2 * it.ways.now
 
 -- After l blocks: the rows of the positions before pos as they were, block k's row at pos for
 -- k < l within the bound, and the facts of blocks 0 to l − 1.
@@ -17,24 +40,31 @@ position = record {
   loop-l-measure = λ now. 12 - now.l;
 }
 
--- The first v logits are done.
-abbrev pub next_token {𝓁} : next_token-given {𝓁, _}
-next_token = record {
-  loop-v = λ now.
-    (now.v ≤ 50257) × (length now.logits ≡ 50257)
-      × ((u : ℕ) → u < now.v → NearDot now.last 0 1 now.w.now.wte (u * 768) 1 768 (get_or now.logits u zero));
-  loop-v-measure = λ now. 50257 - now.v;
+-- The same at pos and pos + 1.
+abbrev pub position2 {𝓁} : position2-given {𝓁, _}
+position2 = record {
+  loop-l = λ now. Pos2Loop now.w.now now.token now.next now.pos now.args.cache.old now.l now.cache.old now.x now.z;
+  loop-l-measure = λ now. 12 - now.l;
 }
 
--- i tokens generated, each the first best by a Faithful evaluation; then positions 0 to pos − 1
--- computed again for the next.
+-- The search goes down from pos.
+abbrev pub guess {𝓁} : guess-given {𝓁, _}
+guess = record {
+  loop-j = λ now. now.j ≤ now.pos;
+  loop-j-measure = λ now. now.j;
+}
+
+-- First the prompt but its last token, with nothing generated; then i tokens generated, each the
+-- first best by a Faithful evaluation, and the positions before the last computed.
 abbrev pub generate {𝓁} : generate-given {𝓁, _}
 generate = record {
-  loop-i = λ now.
-    (now.i ≤ now.n) × (length now.out ≡ now.i) × InVocab now.out × Continues now.w.now now.prompt.now now.out;
-  loop-i-measure = λ now. now.n - now.i;
   loop-pos = λ now.
-    (now.pos ≤ now.last + 1) × AllRowsFit now.cache now.pos
-      × Computed now.w.now (joined_at now.prompt.now now.out) now.pos now.cache now.x;
-  loop-pos-measure = λ now. now.last + 1 - now.pos;
+    (now.pos ≤ length now.prompt.now - 1) × (length now.out ≡ 0) × AllRowsFit now.cache now.pos
+      × Ready now.w.now (joined_at now.prompt.now now.out) now.pos now.cache;
+  loop-pos-measure = λ now. length now.prompt - now.pos;
+  loop-i = λ now.
+    (now.i ≤ now.n) × (length now.out ≡ now.i) × InVocab now.out × Continues now.w.now now.prompt.now now.out
+      × (now.pos ≡ length now.prompt.now - 1 + now.i) × AllRowsFit now.cache now.pos
+      × Ready now.w.now (joined_at now.prompt.now now.out) now.pos now.cache;
+  loop-i-measure = λ now. now.n - now.i;
 }

@@ -10,11 +10,15 @@ from vespr.Faithful use Faithful, IsFirstBest, Near, NearSoftmax, Trace, Faithfu
 from vespr.Gpt2 use attention_scale, gpt2_small
 from vespr.Greedy use joined
 from vespr.Linear use Vector, dot
-from vespr.Real use whole, ℝ, ℝ_field, ◌*◌ as ◌*ℝ◌, ◌≤◌ as ◌≤ℝ◌
+from vespr.Real use whole, ℝ, ℝ_field, ◌*◌ as ◌*ℝ◌, ◌≤◌ as ◌≤ℝ◌, ◌+◌ as ◌+ℝ◌
+from Rattle.kernels.specs use NearAddAll
+from Rattle.norm.specs use NearNormAll
 from compose.Blocks use BlockFacts, Stages
 from compose.Traces use Prefix
 from Rattle.lemmas.specs.Prelude use Float
 from Rattle.kernels.specs use AllFinite, IsFinite, real, vec, zero
+pub from Rattle.kernels.specs use DenseFitsAll, Joined, NearDenseAll, NearDenseAt, NearRowsFrom, NearSeg
+from Rattle.gelu.specs use NearGeluAll
 from Rattle.layout.specs use block_meaning, meaning
 pub from Rattle.layout.specs use BlockShaped, Shaped
 from Rattle.layout.types use Block, Weights
@@ -101,6 +105,23 @@ abbrev pub BlockDone : Block → List Float → ℕ → ℕ → (x y : List Floa
 BlockDone b cache l pos x y =
     (s : Stages) × BlockFacts gpt2_small (block_meaning b) (row cache l) pos (vec x) (vec y) s
 
+-- ---- The MLP, in shares of rows
+
+-- The second layer norm's outputs: 768 finite entries, each at most 24641 in size.
+abbrev pub NormedFits : List Float → Type 0
+NormedFits x = (length x ≡ 768) × AllFinite x × ((j : ℕ) → j < 768 → abs (vec x j) ≤ℝ whole 24641)
+
+-- The MLP's share of rows first to first + count − 1: wid holds those outputs of the first layer,
+-- act their GELU, each at most mixed_bound in size, and part the second layer's sums over those
+-- rows, joined by d additions.
+abbrev pub MlpPart : (x : List Float) (b : Block) (first count d : ℕ) (wid act part : List Float) → Type 0
+MlpPart x b first count d wid act part =
+    (length wid ≡ count) × (length act ≡ count) × (length part ≡ 768)
+      × NearDenseAt x b.fc_w b.fc_b 3072 first count wid
+      × NearGeluAll wid act
+      × ((u : ℕ) → u < count → abs (vec act u) ≤ℝ mixed_bound)
+      × NearSeg act b.out_w 768 first count d part
+
 -- ---- What the proofs track
 
 -- r is head h's score for position u: finite, near its exact value, and at most 2⁶⁴ in size.
@@ -138,3 +159,203 @@ abbrev pub HeadsUpto : List Float → ℕ → ℕ → ℕ → List (List Float) 
 HeadsUpto cache l pos k scores weights mixed =
     (length mixed ≡ 768) × (length scores ≡ k) × (length weights ≡ k) × MixedUpto mixed (k * 64)
       × ((h : ℕ) → h < k → HeadFacts cache l pos h scores weights mixed)
+
+-- ---- Attention, a pair of heads to a thread
+
+-- A pair's queries, keys or values: 128 finite entries, each at most qkv_bound in size.
+abbrev pub QkvFits : List Float → Type 0
+QkvFits q = (length q ≡ 128) × AllFinite q × ((j : ℕ) → j < 128 → abs (vec q j) ≤ℝ qkv_bound)
+
+-- r is a query's score against a key: finite, near its exact value, and at most 2⁶⁴ in size.
+abbrev pub ScoreOf : (query key : ℕ → ℝ) (r : Float) → Type 0
+ScoreOf query key r =
+    IsFinite r
+      × Near (attention_scale 64 *ℝ sum_tol 64 (sum (λ i. abs (query i *ℝ key i)) 64))
+          (real r) (attention_scale 64 *ℝ dot 64 query key)
+      × (abs (real r) ≤ℝ whole (2 ^ 64))
+
+-- Entries o to o + k − 1 of mixed are head h's mix of the values in C's rows by the weights p.
+abbrev pub MixOn : (C : List Float) (l pos h : ℕ) (p : List Float) (k : ℕ) (mixed : List Float) (o : ℕ) → Type 0
+MixOn C l pos h p k mixed o =
+    let value : ℕ → ℕ → ℝ = λ u i. row C l u (2 * 768 + (h * 64 + i)) in
+    (i : ℕ) → i < k
+    → Near (sum_tol (pos + 1) (sum (λ u. abs (vec p u *ℝ value u i)) (pos + 1)))
+        (vec mixed (o + i)) (sum (λ u. vec p u *ℝ value u i) (pos + 1))
+
+-- C is a cache in which head h's attention at pos reads what the code read: block l's rows below
+-- pos are the cache's, its row at pos holds the head's query, key and value from entry o of q, k
+-- and v, and its rows up to pos are in range.
+abbrev pub Sees : (cache C : List Float) (l pos h : ℕ) (q k v : List Float) (o : ℕ) → Type 0
+Sees cache C l pos h q k v o =
+    RowsFit C l (pos + 1)
+      × ((u j : ℕ) → u < pos → j < 2304
+          → get_or C ((l * 1024 + u) * 2304 + j) zero ≡ get_or cache ((l * 1024 + u) * 2304 + j) zero)
+      × ((i : ℕ) → i < 64
+          → (get_or C ((l * 1024 + pos) * 2304 + (h * 64 + i)) zero ≡ get_or q (o + i) zero)
+            × (get_or C ((l * 1024 + pos) * 2304 + (768 + (h * 64 + i))) zero ≡ get_or k (o + i) zero)
+            × (get_or C ((l * 1024 + pos) * 2304 + (2 * 768 + (h * 64 + i))) zero ≡ get_or v (o + i) zero))
+
+-- HeadFacts of head h by the rows of C, with its scores ss and weights ps, and its mix in mixed
+-- from entry o.
+abbrev pub HeadOn : (C : List Float) (l pos h : ℕ) (ss ps mixed : List Float) (o : ℕ) → Type 0
+HeadOn C l pos h ss ps mixed o =
+    let rows : ℕ → Vector = row C l in
+    let query : ℕ → ℝ = λ i. rows pos (h * 64 + i) in
+    let key : ℕ → ℕ → ℝ = λ u i. rows u (768 + (h * 64 + i)) in
+    let value : ℕ → ℕ → ℝ = λ u i. rows u (2 * 768 + (h * 64 + i)) in
+    let s : Vector = vec ss in
+    let p : Vector = vec ps in
+    ((u : ℕ) → u ≤ pos
+      → Near (attention_scale 64 *ℝ sum_tol 64 (sum (λ i. abs (query i *ℝ key u i)) 64))
+          (s u) (attention_scale 64 *ℝ dot 64 query (key u)))
+      × NearSoftmax (pos + 1) s p
+      × ((i : ℕ) → i < 64
+          → Near (sum_tol (pos + 1) (sum (λ u. abs (p u *ℝ value u i)) (pos + 1)))
+              (vec mixed (o + i)) (sum (λ u. p u *ℝ value u i) (pos + 1)))
+
+-- Head g of pair t, head 2t + g: its facts hold in every cache that holds what it read, with its
+-- scores and weights at g in the lists, and its mix from entry 64·g of mixed.
+abbrev pub PairHead : (cache : List Float) (l pos t g : ℕ) (q k v : List Float)
+    (scores weights : List (List Float)) (mixed : List Float) → Type 0
+PairHead cache l pos t g q k v scores weights mixed =
+    (C : List Float) → Sees cache C l pos (t * 2 + g) q k v (g * 64)
+    → HeadOn C l pos (t * 2 + g) (get_or scores g []) (get_or weights g []) mixed (g * 64)
+
+-- Pairs t to t + c − 1 of block l's heads at pos, from the normed inputs x and the cache's rows
+-- below pos: q, k and v hold those heads' queries, keys and values (the pairs' columns of the
+-- first dense layer), scores and weights their lists, mixed their mix, and part the projection's
+-- sums over their rows, joined by d additions.
+abbrev pub AttnShare : (x : List Float) (b : Block) (cache : List Float) (l pos t c d : ℕ)
+    (q k v : List Float) (scores weights : List (List Float)) (mixed part : List Float) → Type 0
+AttnShare x b cache l pos t c d q k v scores weights mixed part =
+    (length q ≡ c * 128) × (length k ≡ c * 128) × (length v ≡ c * 128)
+      × NearDenseAt x b.attn_w b.attn_b 2304 (t * 128) (c * 128) q
+      × NearDenseAt x b.attn_w b.attn_b 2304 (768 + t * 128) (c * 128) k
+      × NearDenseAt x b.attn_w b.attn_b 2304 (1536 + t * 128) (c * 128) v
+      × (length scores ≡ c * 2) × (length weights ≡ c * 2)
+      × (length mixed ≡ c * 128) × (length part ≡ 768)
+      × MixedUpto mixed (c * 128)
+      × NearSeg mixed b.proj_w 768 (t * 128) (c * 128) d part
+      × ((g : ℕ) → g < c * 2 → (C : List Float) → Sees cache C l pos (t * 2 + g) q k v (g * 64)
+          → HeadOn C l pos (t * 2 + g) (get_or scores g []) (get_or weights g []) mixed (g * 64))
+
+-- Block l's attention at pos, from the normed inputs x and the cache's rows below pos: qkv is the
+-- first dense layer, mixed the heads' mix and attended its projection, and the heads' facts hold
+-- in every cache that has the rows below pos and qkv at pos.
+abbrev pub AttnDone : (x : List Float) (b : Block) (cache : List Float) (l pos : ℕ)
+    (qkv mixed attended : List Float) (scores weights : List (List Float)) → Type 0
+AttnDone x b cache l pos qkv mixed attended scores weights =
+    (length qkv ≡ 2304) × NearDenseAll x b.attn_w b.attn_b 2304 qkv
+      × (length mixed ≡ 768) × MixedUpto mixed 768
+      × (length attended ≡ 768) × NearDenseAll mixed b.proj_w b.proj_b 768 attended
+      × ((C : List Float) → RowsFit C l (pos + 1)
+          → ((u j : ℕ) → u < pos → j < 2304
+              → get_or C ((l * 1024 + u) * 2304 + j) zero ≡ get_or cache ((l * 1024 + u) * 2304 + j) zero)
+          → ((j : ℕ) → j < 2304 → get_or C ((l * 1024 + pos) * 2304 + j) zero ≡ get_or qkv j zero)
+          → (h : ℕ) → h < 12 → HeadFacts C l pos h scores weights mixed)
+
+-- ---- Two positions at once
+
+-- Only block l's rows at positions pos to pos + n − 1 changed.
+abbrev pub OnlyRows : (old new : List Float) → ℕ → ℕ → ℕ → Type 0
+OnlyRows old new l pos n =
+    (length new ≡ length old)
+      × ((k : ℕ) → k < length old → (k < (l * 1024 + pos) * 2304) ⊎ ((l * 1024 + pos + n) * 2304 ≤ k)
+          → get_or new k zero ≡ get_or old k zero)
+
+-- The stream after block l's attention: 768 finite entries within its bound.
+abbrev pub MiddleFits : ℕ → List Float → Type 0
+MiddleFits l m =
+    (length m ≡ 768) × AllFinite m
+      × ((j : ℕ) → j < 768 → abs (vec m j) ≤ℝ stream_bound l +ℝ whole (3 * 2 ^ 44 + 2 ^ 41))
+
+-- Block l's attention at pos for the stream x, from the old cache's rows below pos: normed is the
+-- first layer norm, the heads' facts are AttnDone's, the new cache holds qkv as the row at pos, and
+-- middle is x plus the projection of the mix.
+abbrev pub AttnHalf : (b : Block) (old new : List Float) (l pos : ℕ)
+    (x normed qkv mixed attended middle : List Float) (scores weights : List (List Float)) → Type 0
+AttnHalf b old new l pos x normed qkv mixed attended middle scores weights =
+    (length normed ≡ 768) × NearNormAll x b.ln_1_g b.ln_1_b normed
+      × AttnDone normed b old l pos qkv mixed attended scores weights
+      × ((j : ℕ) → j < 2304 → get_or new ((l * 1024 + pos) * 2304 + j) zero ≡ get_or qkv j zero)
+      × NearAddAll x 0 attended 0 middle × MiddleFits l middle
+
+-- Block l's MLP for the stream middle after attention: normed_2 its second layer norm, widened
+-- the first layer, activated its GELU, narrowed the second layer, and y the block's output.
+abbrev pub MlpHalf : (b : Block) (l : ℕ) (middle normed_2 widened activated narrowed y : List Float) → Type 0
+MlpHalf b l middle normed_2 widened activated narrowed y =
+    (length normed_2 ≡ 768) × NearNormAll middle b.ln_2_g b.ln_2_b normed_2
+      × (length widened ≡ 3072) × NearDenseAll normed_2 b.fc_w b.fc_b 3072 widened
+      × (length activated ≡ 3072) × NearGeluAll widened activated
+      × (length narrowed ≡ 768) × NearDenseAll activated b.out_w b.out_b 768 narrowed
+      × NearAddAll middle 0 narrowed 0 y × StreamFits (l + 1) y
+
+-- ---- Both positions' attention at once
+
+-- A row of queries, keys and values: 2304 finite entries, each at most qkv_bound in size.
+abbrev pub RowFits : List Float → Type 0
+RowFits qkv = (length qkv ≡ 2304) × AllFinite qkv × ((j : ℕ) → j < 2304 → abs (vec qkv j) ≤ℝ qkv_bound)
+
+-- Block l's row at pos in the cache is qkv.
+abbrev pub RowIs : List Float → ℕ → ℕ → List Float → Type 0
+RowIs cache l pos qkv =
+    (j : ℕ) → j < 2304 → get_or cache ((l * 1024 + pos) * 2304 + j) zero ≡ get_or qkv j zero
+
+-- C holds what head h of the second stream read below pos + 1: block l's rows below pos are the
+-- cache's, and its row at pos holds the first stream's keys and values from entry o of k and v.
+abbrev pub Before : (cache C : List Float) (l pos h : ℕ) (k v : List Float) (o : ℕ) → Type 0
+Before cache C l pos h k v o =
+    ((u j : ℕ) → u < pos → j < 2304
+      → get_or C ((l * 1024 + u) * 2304 + j) zero ≡ get_or cache ((l * 1024 + u) * 2304 + j) zero)
+      × ((i : ℕ) → i < 64
+          → (get_or C ((l * 1024 + pos) * 2304 + (768 + (h * 64 + i))) zero ≡ get_or k (o + i) zero)
+            × (get_or C ((l * 1024 + pos) * 2304 + (2 * 768 + (h * 64 + i))) zero ≡ get_or v (o + i) zero))
+
+-- Head g of pair t of the second stream, at pos + 1: its facts hold in every cache that holds
+-- what it read, below pos + 1 (Before) and at pos + 1 (Sees), with its scores and weights at g in
+-- the lists, and its mix from entry 64·g of mixed.
+abbrev pub PairHeadZ : (cache : List Float) (l pos t g : ℕ) (kx vx q k v : List Float)
+    (scores weights : List (List Float)) (mixed : List Float) → Type 0
+PairHeadZ cache l pos t g kx vx q k v scores weights mixed =
+    (C : List Float) → Before cache C l pos (t * 2 + g) kx vx (g * 64) → Sees C C l (pos + 1) (t * 2 + g) q k v (g * 64)
+    → HeadOn C l (pos + 1) (t * 2 + g) (get_or scores g []) (get_or weights g []) mixed (g * 64)
+
+-- AttnShare for the second stream z, at pos + 1: its heads read kx and vx, the first stream's
+-- keys and values of the same pairs, as the row at pos.
+abbrev pub AttnShareZ : (z : List Float) (b : Block) (cache : List Float) (l pos t c d : ℕ) (kx vx : List Float)
+    (q k v : List Float) (scores weights : List (List Float)) (mixed part : List Float) → Type 0
+AttnShareZ z b cache l pos t c d kx vx q k v scores weights mixed part =
+    (length q ≡ c * 128) × (length k ≡ c * 128) × (length v ≡ c * 128)
+      × NearDenseAt z b.attn_w b.attn_b 2304 (t * 128) (c * 128) q
+      × NearDenseAt z b.attn_w b.attn_b 2304 (768 + t * 128) (c * 128) k
+      × NearDenseAt z b.attn_w b.attn_b 2304 (1536 + t * 128) (c * 128) v
+      × (length scores ≡ c * 2) × (length weights ≡ c * 2)
+      × (length mixed ≡ c * 128) × (length part ≡ 768)
+      × MixedUpto mixed (c * 128)
+      × NearSeg mixed b.proj_w 768 (t * 128) (c * 128) d part
+      × ((g : ℕ) → g < c * 2 → (C : List Float) → Before cache C l pos (t * 2 + g) kx vx (g * 64)
+          → Sees C C l (pos + 1) (t * 2 + g) q k v (g * 64)
+          → HeadOn C l (pos + 1) (t * 2 + g) (get_or scores g []) (get_or weights g []) mixed (g * 64))
+      × (length kx ≡ c * 128) × (length vx ≡ c * 128)
+
+-- Glued pairs of the second stream: their facts hold with the first stream's keys and values
+-- glued the same way.
+abbrev pub GluedZ : (z : List Float) (b : Block) (cache : List Float) (l pos t : ℕ) (lkx lvx hkx hvx : List Float)
+    (q k v : List Float) (scores weights : List (List Float)) (mixed part : List Float) → Type 0
+GluedZ z b cache l pos t lkx lvx hkx hvx q k v scores weights mixed part =
+    (KX VX : List Float) → Joined lkx hkx KX → Joined lvx hvx VX
+    → AttnShareZ z b cache l pos t (6 - t) (5 - t) KX VX q k v scores weights mixed part
+
+-- AttnDone for the second stream z at pos + 1: its heads' facts hold in every cache that has the
+-- rows below pos, the first stream's row qkvx at pos and qkv at pos + 1.
+abbrev pub AttnDoneZ : (z : List Float) (b : Block) (cache : List Float) (l pos : ℕ)
+    (qkvx qkv mixed attended : List Float) (scores weights : List (List Float)) → Type 0
+AttnDoneZ z b cache l pos qkvx qkv mixed attended scores weights =
+    (length qkv ≡ 2304) × NearDenseAll z b.attn_w b.attn_b 2304 qkv
+      × (length mixed ≡ 768) × MixedUpto mixed 768
+      × (length attended ≡ 768) × NearDenseAll mixed b.proj_w b.proj_b 768 attended
+      × ((C : List Float) → RowsFit C l (pos + 2)
+          → ((u j : ℕ) → u < pos → j < 2304
+              → get_or C ((l * 1024 + u) * 2304 + j) zero ≡ get_or cache ((l * 1024 + u) * 2304 + j) zero)
+          → RowIs C l pos qkvx → RowIs C l (pos + 1) qkv
+          → (h : ℕ) → h < 12 → HeadFacts C l (pos + 1) h scores weights mixed)
