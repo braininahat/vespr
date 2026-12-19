@@ -1,5 +1,6 @@
 -- What the kernels' f32 values stand for in the Spec.
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌^◌
+from Prim.Native.Nat use ◌≤◌ as ◌≤ℕ◌
 from native.List use get_or, length
 from reals.Field.CompleteField use abs
 from reals.Field.Sum use sum
@@ -8,6 +9,7 @@ from vespr.Linear use dense
 from vespr.Faithful use IsFirstBest
 from vespr.Real use whole, ℝ, ℝ_field, ◌*◌ as ◌*ℝ◌, ◌+◌ as ◌+ℝ◌, ◌≤◌, ◌<◌ as ◌<ℝ◌
 from std.List use List
+from std.Logic use ◌⊎◌
 from Rattle.lemmas.specs.Prelude use Float, fin, false, pos, ◌-◌ as ◌-ℝ◌, ◌≤±◌, ◌≡◌
 from vespr.Real use rat, 𝟙
 from native.Rat use ◌//◌
@@ -251,3 +253,36 @@ NearAddUpto x xo y yo k z =
 abbrev pub BestUpto : (ls : List Float) (k best : ℕ) → Type 0
 BestUpto ls k best =
     (best < k) × ((u : ℕ) → u < k → vec ls u ≤ vec ls best) × ((u : ℕ) → u < best → vec ls u <ℝ vec ls best)
+
+-- ---- Several inputs at once: entries of a shared output from an offset on
+
+-- a holds output j's bias and first i terms, within the tolerance of i terms.
+abbrev pub DenseAcc : (xs ws bs : List Float) (m j i : ℕ) (a : Float) → Type 0
+DenseAcc xs ws bs m j i a =
+    IsFinite a × (real a -ℝ value_upto xs ws bs m j i ≤± tol i (size_upto xs ws bs m j i))
+
+-- Entries o to o + c − 1 of ys hold outputs f to f + c − 1's bias and first i terms.
+abbrev pub AccsAt : (xs ws bs : List Float) (m f c i : ℕ) (ys : List Float) (o : ℕ) → Type 0
+AccsAt xs ws bs m f c i ys o = (q : ℕ) → q < c → DenseAcc xs ws bs m (f + q) i (get_or ys (o + q) zero)
+
+-- Entries o to o + m − 1 of ys hold every output's terms from rows r to r + i − 1.
+abbrev pub SegsAt : (xs ws : List Float) (m r i : ℕ) (ys : List Float) (o : ℕ) → Type 0
+SegsAt xs ws m r i ys o = (q : ℕ) → q < m → SegOne xs ws m r q i 0 (get_or ys (o + q) zero)
+
+-- Only entries o to o + c − 1 may have changed.
+abbrev pub SameOut : (old new : List Float) (o c : ℕ) → Type 0
+SameOut old new o c =
+    (length new ≡ length old)
+      × ((k : ℕ) → k < length old → (k < o) ⊎ (o + c ≤ℕ k) → get_or new k zero ≡ get_or old k zero)
+
+-- Entries at to at + 3 of ys are the dot products of xs with the four rows of n from o on.
+abbrev pub Near4 : (xs ws : List Float) (o n : ℕ) (ys : List Float) (at : ℕ) → Type 0
+Near4 xs ws o n ys at = (q : ℕ) → q < 4 → NearDot xs 0 1 ws (o + q * n) 1 n (get_or ys (at + q) zero)
+
+-- Entries o to o + k − 1 of ys stand for a dense layer's outputs f to f + k − 1.
+abbrev pub NearDenseFrom : (xs ws bs : List Float) (m f k : ℕ) (ys : List Float) (o : ℕ) → Type 0
+NearDenseFrom xs ws bs m f k ys o = (u : ℕ) → u < k → NearDenseOne xs ws bs m (f + u) (get_or ys (o + u) zero)
+
+-- Entries o to o + k − 1 of ys are the dot products of xs with rows f to f + k − 1, n floats each.
+abbrev pub NearRowsIn : (xs ws : List Float) (n f k : ℕ) (ys : List Float) (o : ℕ) → Type 0
+NearRowsIn xs ws n f k ys o = (u : ℕ) → u < k → NearDot xs 0 1 ws ((f + u) * n) 1 n (get_or ys (o + u) zero)

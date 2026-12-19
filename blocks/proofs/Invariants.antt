@@ -4,6 +4,17 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌-◌, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
 from native.List use get_or, length
 from Rattle.blocks.crate.given use pair_head-given, block-given, put_row-given, pair_head_z-given
+from Rattle.blocks.crate.given use cols_flat-given, rows_flat-given, unflat-given
+from Rattle.blocks.crate.given use join_n-given, take-given, pair_n-given, glue_n-given, mlp_part_n-given, mlp_glue_n-given, block_n-given
+from Rattle.blocks.crate.closures use qkv_span_n-closure-2-Value, mlp_span_n-closure-2-Value, heads_span_n-closure-2-Value
+from Rattle.blocks.specs use Joined, PairMix, PairsN, MlpPart, NormedIn, RowsFit, OnlyRows, RowIs, AttnTail, StreamFits, BlockDone, mixed_bound
+from Rattle.gelu.specs use NearGeluAll
+from reals.Field.CompleteField use abs
+from vespr.Real use ◌≤◌ as ◌≤ℝ◌, ℝ_field
+from Rattle.blocks.specs use MlpTail
+from Rattle.kernels.specs use AccsAt, SegsAt, NearRowsIn
+from Rattle.blocks.crate.given use dots_flat-given
+from Rattle.blocks.specs use nth, PartOf
 from Rattle.blocks.crate.closures use mlp_span2-closure-2-Value, attn_span2-closure-2-Value
 from Rattle.blocks.specs use Before, CopiedUpto, MixedUpto, MixOn, SameOutside, ScoreOf, Sees, row
 from Rattle.kernels.specs use vec, zero
@@ -118,3 +129,217 @@ abbrev pub attn_span2-closure-2-FnOnce-call_once-size {𝓁}
     → attn_span2-closure-2-Value X Z B C (RefValue ℕ) (RefValue ℕ) (RefValue ℕ)
     → Unit {0} → ℕ
 attn_span2-closure-2-FnOnce-call_once-size _ it _ = 2 * (6 - it.t.now)
+
+-- ---- Several positions at once
+
+-- Bias loop: inputs below s have their bias. Row loops: every input has i rows; within a block,
+-- inputs below s have the block's rows too. Entry s·c + q holds input s's output first + q.
+abbrev pub cols_flat {𝓁} : cols_flat-given {𝓁, _}
+cols_flat = record {
+  loop-s = λ now.
+    (now.s ≤ now.ns) × (now.ns ≡ length now.xs.now) × (now.m ≡ length now.b.now)
+      × (length now.ys.old ≡ length now.args.ys.old)
+      × ((t : ℕ) → t < now.s → AccsAt (nth now.xs.now t) now.w.now now.b.now now.m now.first now.c 0 now.ys.old (t * now.c));
+  loop-s-measure = λ now. now.ns - now.s;
+  loop-i = λ now.
+    (now.i ≤ now.n) × (now.n ≡ length (nth now.xs.now 0)) × (now.ns ≡ length now.xs.now) × (now.m ≡ length now.b.now)
+      × (length now.ys.old ≡ length now.args.ys.old)
+      × ((t : ℕ) → t < now.ns → AccsAt (nth now.xs.now t) now.w.now now.b.now now.m now.first now.c now.i now.ys.old (t * now.c));
+  loop-i-measure = λ now. now.n - now.i;
+  loop-s-2 = λ now.
+    (now.s ≤ now.ns) × (length now.ys.old ≡ length now.args.ys.old)
+      × ((t : ℕ) → t < now.s
+          → AccsAt (nth now.xs.now t) now.w.now now.b.now now.m now.first now.c (now.i + 8) now.ys.old (t * now.c))
+      × ((t : ℕ) → now.s ≤ t → t < now.ns
+          → AccsAt (nth now.xs.now t) now.w.now now.b.now now.m now.first now.c now.i now.ys.old (t * now.c));
+  loop-s-2-measure = λ now. now.ns - now.s;
+  loop-i-2 = λ now.
+    (now.i ≤ now.n) × (now.n ≡ length (nth now.xs.now 0)) × (now.ns ≡ length now.xs.now) × (now.m ≡ length now.b.now)
+      × (length now.ys.old ≡ length now.args.ys.old)
+      × ((t : ℕ) → t < now.ns → AccsAt (nth now.xs.now t) now.w.now now.b.now now.m now.first now.c now.i now.ys.old (t * now.c));
+  loop-i-2-measure = λ now. now.n - now.i;
+  loop-s-3 = λ now.
+    (now.s ≤ now.ns) × (length now.ys.old ≡ length now.args.ys.old)
+      × ((t : ℕ) → t < now.s
+          → AccsAt (nth now.xs.now t) now.w.now now.b.now now.m now.first now.c (now.i + 1) now.ys.old (t * now.c))
+      × ((t : ℕ) → now.s ≤ t → t < now.ns
+          → AccsAt (nth now.xs.now t) now.w.now now.b.now now.m now.first now.c now.i now.ys.old (t * now.c));
+  loop-s-3-measure = λ now. now.ns - now.s;
+}
+
+abbrev pub rows_flat {𝓁} : rows_flat-given {𝓁, _}
+rows_flat = record {
+  loop-s = λ now.
+    (now.s ≤ now.ns) × (now.ns ≡ length now.xs.now) × (length now.ys.old ≡ length now.args.ys.old)
+      × ((t : ℕ) → t < now.s → SegsAt (nth now.xs.now t) now.w.now now.m now.r 0 now.ys.old (t * now.m));
+  loop-s-measure = λ now. now.ns - now.s;
+  loop-i = λ now.
+    (now.i ≤ now.n) × (now.n ≡ length (nth now.xs.now 0)) × (now.ns ≡ length now.xs.now)
+      × (length now.ys.old ≡ length now.args.ys.old)
+      × ((t : ℕ) → t < now.ns → SegsAt (nth now.xs.now t) now.w.now now.m now.r now.i now.ys.old (t * now.m));
+  loop-i-measure = λ now. now.n - now.i;
+  loop-s-2 = λ now.
+    (now.s ≤ now.ns) × (length now.ys.old ≡ length now.args.ys.old)
+      × ((t : ℕ) → t < now.s → SegsAt (nth now.xs.now t) now.w.now now.m now.r (now.i + 8) now.ys.old (t * now.m))
+      × ((t : ℕ) → now.s ≤ t → t < now.ns → SegsAt (nth now.xs.now t) now.w.now now.m now.r now.i now.ys.old (t * now.m));
+  loop-s-2-measure = λ now. now.ns - now.s;
+  loop-i-2 = λ now.
+    (now.i ≤ now.n) × (now.n ≡ length (nth now.xs.now 0)) × (now.ns ≡ length now.xs.now)
+      × (length now.ys.old ≡ length now.args.ys.old)
+      × ((t : ℕ) → t < now.ns → SegsAt (nth now.xs.now t) now.w.now now.m now.r now.i now.ys.old (t * now.m));
+  loop-i-2-measure = λ now. now.n - now.i;
+  loop-s-3 = λ now.
+    (now.s ≤ now.ns) × (length now.ys.old ≡ length now.args.ys.old)
+      × ((t : ℕ) → t < now.s → SegsAt (nth now.xs.now t) now.w.now now.m now.r (now.i + 1) now.ys.old (t * now.m))
+      × ((t : ℕ) → now.s ≤ t → t < now.ns → SegsAt (nth now.xs.now t) now.w.now now.m now.r now.i now.ys.old (t * now.m));
+  loop-s-3-measure = λ now. now.ns - now.s;
+}
+
+abbrev pub unflat {𝓁} : unflat-given {𝓁, _}
+unflat = record {
+  loop-s = λ now.
+    (now.s ≤ now.ns) × (length now.out ≡ now.s)
+      × ((t : ℕ) → t < now.s → PartOf (nth now.out t) now.ys.now (t * now.c) now.c);
+  loop-s-measure = λ now. now.ns - now.s;
+  loop-q = λ now.
+    (now.q ≤ now.c) × (length now.v ≡ now.c)
+      × ((u : ℕ) → u < now.q → get_or now.v u zero ≡ get_or now.ys.now (now.s * now.c + u) zero);
+  loop-q-measure = λ now. now.c - now.q;
+}
+
+-- ---- A block at several positions
+
+abbrev pub qkv_span_n-size {𝓁}
+    : RefValue (List (List Float)) → RefValue Block → ℕ → ℕ → ℕ → ℕ
+qkv_span_n-size _ _ _ _ ways = 2 * ways + 1
+
+abbrev pub qkv_span_n-closure-2-FnOnce-call_once-size {𝓁}
+    : {X B : Type 0} → Unit {𝓁}
+    → qkv_span_n-closure-2-Value X B (RefValue ℕ) (RefValue ℕ) (RefValue ℕ)
+    → Unit {0} → ℕ
+qkv_span_n-closure-2-FnOnce-call_once-size _ it _ = 2 * it.ways.now
+
+abbrev pub mlp_span_n-size {𝓁}
+    : RefValue (List (List Float)) → RefValue Block → ℕ → ℕ → ℕ → ℕ
+mlp_span_n-size _ _ _ _ ways = 2 * ways + 1
+
+abbrev pub mlp_span_n-closure-2-FnOnce-call_once-size {𝓁}
+    : {X B : Type 0} → Unit {𝓁}
+    → mlp_span_n-closure-2-Value X B (RefValue ℕ) (RefValue ℕ) (RefValue ℕ)
+    → Unit {0} → ℕ
+mlp_span_n-closure-2-FnOnce-call_once-size _ it _ = 2 * it.ways.now
+
+abbrev pub heads_span_n-size {𝓁}
+    : RefValue Block → RefValue (List Float) → ℕ → ℕ → ℕ → ℕ → ℕ
+heads_span_n-size _ _ _ _ _ t = 2 * (6 - t) + 1
+
+abbrev pub heads_span_n-closure-2-FnOnce-call_once-size {𝓁}
+    : {B C : Type 0} → Unit {𝓁}
+    → heads_span_n-closure-2-Value B C (RefValue ℕ) (RefValue ℕ) (RefValue ℕ) (RefValue ℕ)
+    → Unit {0} → ℕ
+heads_span_n-closure-2-FnOnce-call_once-size _ it _ = 2 * (6 - it.t.now)
+
+abbrev pub join_n {𝓁} : join_n-given {𝓁, _}
+join_n = record {
+  loop-s = λ now.
+    (now.s ≤ now.ns) × (now.ns ≡ length now.lo.now) × (length now.out ≡ now.s)
+      × ((u : ℕ) → u < now.s → Joined (nth now.lo.now u) (nth now.hi.now u) (nth now.out u));
+  loop-s-measure = λ now. now.ns - now.s;
+}
+
+abbrev pub take {𝓁} : take-given {𝓁, _}
+take = record {
+  loop-i = λ now.
+    (now.i ≤ now.n) × (length now.v ≡ now.n)
+      × ((u : ℕ) → u < now.i → get_or now.v u zero ≡ get_or now.c.now (now.at + u) zero);
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub pair_n {𝓁} : pair_n-given {𝓁, _}
+pair_n = record {
+  loop-s = λ now.
+    (now.s ≤ now.ns) × (length now.mixed ≡ now.s)
+      × ((u : ℕ) → u < now.s → PairMix now.cache.now now.l (now.pos + u) now.t (nth now.mixed u));
+  loop-s-measure = λ now. now.ns - now.s;
+}
+
+abbrev pub glue_n {𝓁} : glue_n-given {𝓁, _}
+glue_n = record {
+  loop-s = λ now.
+    (now.s ≤ now.ns) × (length now.mixed ≡ now.s) × (length now.part ≡ now.s)
+      × ((u : ℕ) → u < now.s
+          → PairsN now.b.now now.cache.now now.l (now.pos + u) now.t (6 - now.t) (5 - now.t) (nth now.mixed u)
+              (nth now.part u));
+  loop-s-measure = λ now. now.ns - now.s;
+}
+
+abbrev pub mlp_part_n {𝓁} : mlp_part_n-given {𝓁, _}
+mlp_part_n = record {
+  loop-s = λ now.
+    (now.s ≤ now.ns) × (now.ns ≡ length now.xs.now) × (length now.act ≡ now.s)
+      × ((u : ℕ) → u < now.s
+          → (length (nth now.act u) ≡ now.count) × NearGeluAll (nth now.wid u) (nth now.act u)
+            × ((j : ℕ) → j < now.count → abs (vec (nth now.act u) j) ≤ℝ mixed_bound));
+  loop-s-measure = λ now. now.ns - now.s;
+}
+
+abbrev pub mlp_glue_n {𝓁} : mlp_glue_n-given {𝓁, _}
+mlp_glue_n = record {
+  loop-s = λ now.
+    (now.s ≤ now.ns) × (now.ns ≡ length now.xs.now) × (length now.wid ≡ now.s) × (length now.act ≡ now.s)
+      × (length now.part ≡ now.s)
+      × ((u : ℕ) → u < now.s
+          → MlpPart (nth now.xs.now u) now.b.now now.first now.count (now.db + 1) (nth now.wid u) (nth now.act u)
+              (nth now.part u));
+  loop-s-measure = λ now. now.ns - now.s;
+}
+
+abbrev pub block_n {𝓁} : block_n-given {𝓁, _}
+block_n = record {
+  loop-s = λ now.
+    (now.s ≤ now.ns) × (now.ns ≡ length now.xs.now) × (length now.normed ≡ now.s)
+      × ((u : ℕ) → u < now.s → NormedIn (nth now.xs.now u) now.b.now (nth now.normed u));
+  loop-s-measure = λ now. now.ns - now.s;
+  loop-s-2 = λ now.
+    (now.s ≤ now.ns) × RowsFit now.cache.old now.l (now.pos + now.s)
+      × OnlyRows now.args.cache.old now.cache.old now.l now.pos now.s
+      × ((u : ℕ) → u < now.s → RowIs now.cache.old now.l (now.pos + u) (nth now.qkv u));
+  loop-s-2-measure = λ now. now.ns - now.s;
+  loop-s-3 = λ now.
+    (now.s ≤ now.ns) × (length now.attended ≡ now.s) × (length now.middle ≡ now.s) × (length now.normed_2 ≡ now.s)
+      × ((u : ℕ) → u < now.s
+          → AttnTail now.b.now now.l (nth now.xs.now u) (nth now.mixed u) (nth now.attended u) (nth now.middle u)
+              (nth now.normed_2 u));
+  loop-s-3-measure = λ now. now.ns - now.s;
+  loop-s-4 = λ now.
+    (now.s ≤ now.ns) × (length now.narrowed ≡ now.s) × (length now.out ≡ now.s)
+      × ((u : ℕ) → u < now.s
+          → MlpTail now.b.now now.l (nth now.middle u) (nth now.act u) (nth now.narrowed u) (nth now.out u));
+  loop-s-4-measure = λ now. now.ns - now.s;
+}
+
+abbrev pub dots_flat {𝓁} : dots_flat-given {𝓁, _}
+dots_flat = record {
+  loop-u = λ now.
+    (now.u ≤ now.c) × (now.n ≡ length (nth now.xs.now 0)) × (now.ns ≡ length now.xs.now)
+      × (length now.ys.old ≡ length now.args.ys.old)
+      × ((t : ℕ) → t < now.ns → NearRowsIn (nth now.xs.now t) now.w.now now.n now.first now.u now.ys.old (t * now.c));
+  loop-u-measure = λ now. now.c - now.u;
+  loop-s = λ now.
+    (now.s ≤ now.ns) × (length now.ys.old ≡ length now.args.ys.old)
+      × ((t : ℕ) → t < now.s → NearRowsIn (nth now.xs.now t) now.w.now now.n now.first (now.u + 4) now.ys.old (t * now.c))
+      × ((t : ℕ) → now.s ≤ t → t < now.ns
+          → NearRowsIn (nth now.xs.now t) now.w.now now.n now.first now.u now.ys.old (t * now.c));
+  loop-s-measure = λ now. now.ns - now.s;
+  loop-u-2 = λ now.
+    (now.u ≤ now.c) × (now.n ≡ length (nth now.xs.now 0)) × (now.ns ≡ length now.xs.now)
+      × (length now.ys.old ≡ length now.args.ys.old)
+      × ((t : ℕ) → t < now.ns → NearRowsIn (nth now.xs.now t) now.w.now now.n now.first now.u now.ys.old (t * now.c));
+  loop-u-2-measure = λ now. now.c - now.u;
+  loop-s-2 = λ now.
+    (now.s ≤ now.ns) × (length now.ys.old ≡ length now.args.ys.old)
+      × ((t : ℕ) → t < now.s → NearRowsIn (nth now.xs.now t) now.w.now now.n now.first (now.u + 1) now.ys.old (t * now.c))
+      × ((t : ℕ) → now.s ≤ t → t < now.ns
+          → NearRowsIn (nth now.xs.now t) now.w.now now.n now.first now.u now.ys.old (t * now.c));
+  loop-s-2-measure = λ now. now.ns - now.s;
+}

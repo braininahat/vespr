@@ -1,0 +1,99 @@
+-- Rows of a matrix against several inputs: input t's dot products share one output list, in the
+-- window from t·c. A call for input S writes k entries of window S from entry u, and the other
+-- entries keep their facts.
+
+from Prim.Native.Nat use ℕ, ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌-◌ as ◌-ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
+from Rattle.lemmas.specs.Prelude use Float, inl, inr, subst, subst₂, sym, ◌∙◌, ◌≡◌, ◌⊎◌, refl, ap, List
+from native.List use get_or, length, set, get_or-set_same, get_or-set-ne, length-set
+from Rattle.kernels.specs use SameOut, NearDot, Near4, NearRowsIn, DotFits, zero
+from Rattle.blocks.specs use nth
+from Rattle.blocks.crate.proofs.Multi use win_lt, win_ge, win_in
+
+pub row_mul : (first u q n : ℕ) → (first +ℕ u) *ℕ n +ℕ q *ℕ n ≡ (first +ℕ (u +ℕ q)) *ℕ n
+row_mul first u q n = grind
+
+-- Window S moves from u rows to u + k, and the others keep theirs.
+pub rows_step : (xs : List (List Float)) (ws ys ys' : List Float) (n first c ns S u k : ℕ)
+    → S <ℕ ns → u +ℕ k ≤ℕ c → length ys ≡ ns *ℕ c
+    → SameOut ys ys' (S *ℕ c +ℕ u) k
+    → ((q : ℕ) → q <ℕ k
+        → NearDot (nth xs S) 0 1 ws ((first +ℕ (u +ℕ q)) *ℕ n) 1 n (get_or ys' (S *ℕ c +ℕ u +ℕ q) zero))
+    → ((t : ℕ) → t <ℕ S → NearRowsIn (nth xs t) ws n first (u +ℕ k) ys (t *ℕ c))
+    → ((t : ℕ) → S ≤ℕ t → t <ℕ ns → NearRowsIn (nth xs t) ws n first u ys (t *ℕ c))
+    → ((t : ℕ) → t <ℕ S +ℕ 1 → NearRowsIn (nth xs t) ws n first (u +ℕ k) ys' (t *ℕ c))
+      × ((t : ℕ) → S +ℕ 1 ≤ℕ t → t <ℕ ns → NearRowsIn (nth xs t) ws n first u ys' (t *ℕ c))
+      × (length ys' ≡ ns *ℕ c)
+rows_step xs ws ys ys' n first c ns S u k sn room len same near done rest =
+    let l1 = same.0 in
+    let P : ℕ → ℕ → Float → Type 0 = λ t q v. NearDot (nth xs t) 0 1 ws ((first +ℕ q) *ℕ n) 1 n v in
+    let kept : (t q : ℕ) → t <ℕ ns → q <ℕ c
+        → (t *ℕ c +ℕ q <ℕ S *ℕ c +ℕ u) ⊎ (S *ℕ c +ℕ u +ℕ k ≤ℕ t *ℕ c +ℕ q)
+        → get_or ys' (t *ℕ c +ℕ q) zero ≡ get_or ys (t *ℕ c +ℕ q) zero =
+      λ t q tn qc away.
+        let inside : t *ℕ c +ℕ q <ℕ ns *ℕ c = win_in t ns c q tn qc in
+        let lk : t *ℕ c +ℕ q <ℕ length ys = subst (λ L. t *ℕ c +ℕ q <ℕ L) (sym len) inside in
+        same.1 (t *ℕ c +ℕ q) lk away in
+    (λ t ht q hq.
+        let cases : (t <ℕ S) ⊎ (t ≡ S) = omega in
+        elim cases [
+          | inl lo ↦
+              let a : t *ℕ c +ℕ q <ℕ S *ℕ c = win_lt t S c q lo omega in
+              subst (λ v. P t q v) (sym (kept t q omega omega (inl omega))) (done t lo q hq)
+          | inr e ↦
+              let ee : t *ℕ c ≡ S *ℕ c = ap (λ m. m *ℕ c) e in
+              let sides : (q <ℕ u) ⊎ (u ≤ℕ q) = omega in
+              elim sides [
+                | inl qu ↦ subst (λ v. P t q v) (sym (kept t q omega omega (inl omega))) (rest t omega omega q qu)
+                | inr uq ↦
+                    let nq = near (q -ℕ u) omega in
+                    let e1 : u +ℕ (q -ℕ u) ≡ q = omega in
+                    let e2 : S *ℕ c +ℕ u +ℕ (q -ℕ u) ≡ t *ℕ c +ℕ q = omega in
+                    let nq' : NearDot (nth xs S) 0 1 ws ((first +ℕ q) *ℕ n) 1 n (get_or ys' (S *ℕ c +ℕ u +ℕ (q -ℕ u)) zero) =
+                      subst (λ m. NearDot (nth xs S) 0 1 ws ((first +ℕ m) *ℕ n) 1 n (get_or ys' (S *ℕ c +ℕ u +ℕ (q -ℕ u)) zero))
+                        e1 nq in
+                    subst₂ (λ X i. NearDot X 0 1 ws ((first +ℕ q) *ℕ n) 1 n (get_or ys' i zero))
+                      (ap (λ m. nth xs m) (sym e)) e2 nq'
+              ]
+        ],
+      λ t h1 h2 q hq.
+        let g : S *ℕ c +ℕ c ≤ℕ t *ℕ c +ℕ q = win_ge t S c q omega in
+        subst (λ v. P t q v) (sym (kept t q h2 omega (inr omega))) (rest t omega h2 q hq),
+      l1 ∙ len)
+
+-- Four rows from row first + u, as rows_step reads them.
+pub near4_rows : (x ws ys : List Float) (n first u at : ℕ) → Near4 x ws ((first +ℕ u) *ℕ n) n ys at
+    → (q : ℕ) → q <ℕ 4 → NearDot x 0 1 ws ((first +ℕ (u +ℕ q)) *ℕ n) 1 n (get_or ys (at +ℕ q) zero)
+near4_rows x ws ys n first u at near q hq =
+    subst (λ o. NearDot x 0 1 ws o 1 n (get_or ys (at +ℕ q) zero)) (row_mul first u q n) (near q hq)
+
+-- One entry set.
+pub set_one : (ys : List Float) (k : ℕ) (v : Float) → SameOut ys (set ys k v) k 1
+set_one ys k v =
+    (length-set ys k v,
+      λ i hi side. elim side [
+        | inl a ↦ get_or-set-ne ys k i v zero (λ e. absurd omega)
+        | inr b ↦ get_or-set-ne ys k i v zero (λ e. absurd omega)
+      ])
+
+pub set_near : (x ws ys : List Float) (n first u k : ℕ) (v : Float) → k <ℕ length ys
+    → NearDot x 0 1 ws ((first +ℕ u) *ℕ n) 1 n v
+    → (q : ℕ) → q <ℕ 1 → NearDot x 0 1 ws ((first +ℕ (u +ℕ q)) *ℕ n) 1 n (get_or (set ys k v) (k +ℕ q) zero)
+set_near x ws ys n first u k v lk near q hq =
+    let e0 : k +ℕ q ≡ k = omega in
+    let e1 : u ≡ u +ℕ q = omega in
+    let g : get_or (set ys k v) (k +ℕ q) zero ≡ v = ap (λ i. get_or (set ys k v) i zero) e0 ∙ get_or-set_same ys k v zero lk in
+    subst₂ (λ m z. NearDot x 0 1 ws ((first +ℕ m) *ℕ n) 1 n z) e1 (sym g) near
+
+-- Four rows from row first + u lie in w.
+pub rows_room : (first u n bo i L : ℕ) → 0 <ℕ n → bo ≡ (first +ℕ (u +ℕ 3)) *ℕ n → i ≡ n -ℕ 1 → bo +ℕ i *ℕ 1 <ℕ L
+    → (first +ℕ u) *ℕ n +ℕ 4 *ℕ n ≤ℕ L
+rows_room first u n bo i L hn ebo ei lt = grind
+
+-- Row first + u + q of w for x, the stream S of xs.
+pub fits_row : (xs : List (List Float)) (x ws : List Float) (S n first u q : ℕ) → x ≡ nth xs S → length x ≡ n
+    → DotFits (nth xs S) 0 1 ws ((first +ℕ (u +ℕ q)) *ℕ n) 1 n
+    → DotFits x 0 1 ws ((first +ℕ u) *ℕ n +ℕ q *ℕ length x) 1 (length x)
+fits_row xs x ws S n first u q ex lx f =
+    let f1 : DotFits x 0 1 ws ((first +ℕ (u +ℕ q)) *ℕ n) 1 n = subst (λ X. DotFits X 0 1 ws ((first +ℕ (u +ℕ q)) *ℕ n) 1 n) (sym ex) f in
+    let f2 : DotFits x 0 1 ws ((first +ℕ u) *ℕ n +ℕ q *ℕ n) 1 n = subst (λ o. DotFits x 0 1 ws o 1 n) (sym (row_mul first u q n)) f1 in
+    subst (λ k. DotFits x 0 1 ws ((first +ℕ u) *ℕ n +ℕ q *ℕ k) 1 k) (sym lx) f2

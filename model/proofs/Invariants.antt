@@ -5,6 +5,14 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
 from native.List use get_or, length
 from std.Path use ◌≡◌
 from Rattle.model.crate.given use position-given, position2-given, guess-given, generate-given
+from Rattle.model.crate.given use position_n-given, glue_n-given, next_tokens_n-given, drafts-given
+from Rattle.model.crate.closures use span_n-closure-2-Value
+from Rattle.model.specs use PosNLoop, PosFacts, StreamFits, NextDone, entry, nth, row
+from Rattle.kernels.specs use NearRowsAt, AllFinite, vec
+from Rattle.norm.specs use NearNormAll, NormBounded
+from Rattle.layout.specs use meaning
+from std.Bool use true, false
+from std.Logic use Lift
 from Rattle.model.specs use
     Computed, Continues, InVocab, PosLoop, Pos2Loop, Ready, AllRowsFit, joined_at
 from Rattle.kernels.specs use NearDot, zero
@@ -65,6 +73,75 @@ generate = record {
   loop-i = λ now.
     (now.i ≤ now.n) × (length now.out ≡ now.i) × InVocab now.out × Continues now.w.now now.prompt.now now.out
       × (now.pos ≡ length now.prompt.now - 1 + now.i) × AllRowsFit now.cache now.pos
-      × Ready now.w.now (joined_at now.prompt.now now.out) now.pos now.cache;
+      × Ready now.w.now (joined_at now.prompt.now now.out) now.pos now.cache
+      × (0 < now.width) × (now.width ≤ 4);
   loop-i-measure = λ now. now.n - now.i;
+  loop-go = λ now.
+    (now.j ≤ length now.d) × (now.i ≡ now.i-initial + now.j) × (now.pos ≡ now.pos-initial + now.j)
+      × (now.go ≡ true → (now.j < length now.d) × (joined_at now.prompt.now now.out now.pos ≡ entry now.d now.j))
+      × (now.go ≡ false → 0 < now.j)
+      × (length now.out ≡ now.i) × InVocab now.out × Continues now.w.now now.prompt.now now.out
+      × (now.pos ≡ length now.prompt.now - 1 + now.i)
+      × Ready now.w.now (joined_at now.prompt.now now.out) now.pos now.cache;
+  loop-go-measure = λ now. length now.d - now.j;
+}
+
+-- The streams embedded so far, and no blocks done there yet.
+abbrev pub position_n {𝓁} : position_n-given {𝓁, _}
+position_n = record {
+  loop-s = λ now.
+    (now.s ≤ length now.tokens.now) × (length now.xs ≡ now.s)
+      × ((u : ℕ) → u < now.s
+          → StreamFits 0 (nth now.xs u)
+            × PosFacts (meaning now.w.now) (entry now.tokens.now u) (now.pos + u) (λ k v. row now.args.cache.old k v) 0
+                (vec (nth now.xs u)));
+  loop-s-measure = λ now. length now.tokens - now.s;
+  loop-l = λ now. PosNLoop now.w.now now.tokens.now now.pos now.args.cache.old now.l now.cache.old now.xs;
+  loop-l-measure = λ now. 12 - now.l;
+}
+
+abbrev pub glue_n {𝓁} : glue_n-given {𝓁, _}
+glue_n = record {
+  loop-s = λ now.
+    (now.s ≤ now.ns) × (now.ns ≡ length now.xs.now) × (length now.out ≡ now.s)
+      × ((u : ℕ) → u < now.s
+          → (length (nth now.out u) ≡ now.size + now.rest)
+            × NearRowsAt (nth now.xs.now u) now.w.now 768 now.first (now.size + now.rest) (nth now.out u));
+  loop-s-measure = λ now. now.ns - now.s;
+}
+
+-- span_n calls itself through its second closure with one way fewer.
+abbrev pub span_n-size {𝓁} : RefValue (List (List Float)) → RefValue (List Float) → ℕ → ℕ → ℕ → ℕ
+span_n-size _ _ _ _ ways = 2 * ways + 1
+
+abbrev pub span_n-closure-2-FnOnce-call_once-size {𝓁}
+    : {X W : Type 0} → Unit {𝓁}
+    → span_n-closure-2-Value X W (RefValue ℕ) (RefValue ℕ) (RefValue ℕ) (RefValue ℕ)
+    → Unit {0} → ℕ
+span_n-closure-2-FnOnce-call_once-size _ it _ = 2 * it.ways.now
+
+abbrev pub next_tokens_n {𝓁} : next_tokens_n-given {𝓁, _}
+next_tokens_n = record {
+  loop-s = λ now. Lift {0, 1}
+    ((now.s ≤ now.ns) × (now.ns ≡ length now.xs.now) × (length now.ls ≡ now.s)
+      × ((u : ℕ) → u < now.s
+          → (length (nth now.ls u) ≡ 768) × AllFinite (nth now.ls u)
+            × NormBounded now.w.now.ln_f_g now.w.now.ln_f_b (nth now.ls u)
+            × NearNormAll (nth now.xs.now u) now.w.now.ln_f_g now.w.now.ln_f_b (nth now.ls u)));
+  loop-s-measure = λ now. now.ns - now.s;
+  loop-s-2 = λ now.
+    (now.s ≤ now.ns) × (length now.best ≡ now.s)
+      × ((u : ℕ) → u < now.s → (entry now.best u < 50257) × NextDone now.w.now (nth now.xs.now u) (entry now.best u));
+  loop-s-2-measure = λ now. now.ns - now.s;
+}
+
+abbrev pub drafts {𝓁} : drafts-given {𝓁, _}
+drafts = record {
+  loop-j = λ now. (now.j ≤ now.pos) × (now.at ≤ now.pos);
+  loop-j-measure = λ now. now.j;
+  loop-t = λ now.
+    (1 ≤ now.t) × (now.t ≤ now.k) × (now.k ≤ now.most) × (0 < length now.d) × (length now.d ≤ now.t)
+      × (entry now.d 0 ≡ now.here)
+      × ((q : ℕ) → q < length now.d → entry now.d q < 50257);
+  loop-t-measure = λ now. now.k - now.t;
 }

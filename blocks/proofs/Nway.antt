@@ -1,0 +1,251 @@
+-- A block at several positions: facts kept per stream in lists of lists, and the calls' fits.
+
+from Prim.Native.Nat use ℕ, suc, zero as nat_zero, ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌-◌ as ◌-ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
+from Rattle.lemmas.specs.Prelude use Float, ap, refl, subst, subst₂, sym, ℝ, ℝ_field, ◌∙◌, ◌≡◌, List
+from std.Logic use inl, inr, ◌⊎◌
+from std.List use [], ◌++◌, ◌∷◌
+from native.List use get_or, length, length-append, get_or-append
+from Rattle.kernels.specs use DenseFitsAll
+from Rattle.layout.specs use BlockShaped
+from Rattle.layout.types use Block
+from Rattle.blocks.specs use NormedFits, nth, MlpPart, OnlyRows, OnlyRow, RowIs, NormedIn, AttnTail, MlpTail, BlockDone
+from Rattle.kernels.specs use NearDenseAt
+from Rattle.blocks.crate.proofs.Done use block_done
+from Rattle.blocks.crate.proofs.Mlp use from_zero_at
+from Rattle.blocks.crate.proofs.Pair use rows_below
+from Rattle.blocks.crate.proofs.Sizes use normed_bound, qkv_sizes
+from Rattle.blocks.crate.proofs.Calls use dense_call_in
+from Rattle.blocks.crate.proofs.Heads use pushed_at
+from Rattle.blocks.specs use RowsFit, QkvFits, TakenFrom, Sees, HeadOn, HeadIn, PairsN, MixedUpto, cache_size, qkv_bound, row
+from Rattle.kernels.specs use IsFinite, real, zero, Joined, NearSeg
+from Rattle.lemmas.specs.Prelude use abs, ◌≤◌
+from Rattle.blocks.crate.proofs.Pair use head_on_move, glue_mixed
+
+-- Attention's first dense layer on a normed stream stays in range.
+pub attn_fits_all : (x ws bs : List Float) (b : Block) → ws ≡ b.attn_w → bs ≡ b.attn_b
+    → NormedFits x → BlockShaped b → DenseFitsAll x ws bs (length bs)
+attn_fits_all x ws bs b ew eb input sh =
+    dense_call_in _ _ _ x b.attn_w b.attn_b 768 2304 _ normed_bound
+      refl ew eb (ap length eb ∙ sh.3.0) input sh.2 sh.3 omega (λ i j hi hj. omega) qkv_sizes.0
+
+-- The MLP's first dense layer on a normed stream stays in range.
+pub fc_fits_all : (x ws bs : List Float) (b : Block) → ws ≡ b.fc_w → bs ≡ b.fc_b
+    → NormedFits x → BlockShaped b → DenseFitsAll x ws bs (length bs)
+fc_fits_all x ws bs b ew eb input sh =
+    dense_call_in _ _ _ x b.fc_w b.fc_b 768 3072 _ normed_bound
+      refl ew eb (ap length eb ∙ sh.9.0) input sh.8 sh.9 omega (λ i j hi hj. omega) qkv_sizes.0
+
+-- Pushing stream s's list onto the s lists before it, each with its fact.
+pub push_with : (P : ℕ → List Float → Type 0) (out : List (List Float)) (v : List Float) (s : ℕ)
+    → length out ≡ s → ((t : ℕ) → t <ℕ s → P t (nth out t)) → P s v
+    → (length (out ++ [ v ]) ≡ s +ℕ 1) × ((t : ℕ) → t <ℕ s +ℕ 1 → P t (nth (out ++ [ v ]) t))
+push_with P out v s len done now =
+    let la = length-append out [ v ] in
+    (omega,
+      λ t ht.
+        let cases : (t <ℕ s) ⊎ (t ≡ s) = omega in
+        elim cases [
+          | inl lo ↦ subst (λ L. P t L) (sym (get_or-append out [ v ] [] t omega)) (done t lo)
+          | inr e ↦ subst (λ L. P t L) (sym (pushed_at out v t (len ∙ sym e))) (subst (λ k. P k v) (sym e) now)
+        ])
+
+-- Entry t of a pushed list: the list before, or the pushed one.
+pub nth_push : (out : List (List Float)) (v : List Float) (t : ℕ) → t <ℕ length out
+    → nth (out ++ [ v ]) t ≡ nth out t
+nth_push out v t lt = get_or-append out [ v ] [] t lt
+
+pub nth_last : (out : List (List Float)) (v : List Float) (t : ℕ) → length out ≡ t
+    → nth (out ++ [ v ]) t ≡ v
+nth_last out v t len = pushed_at out v t len
+
+-- ---- Heads that read every row from the cache
+
+-- 128 entries copied from block l's row at p, from column c0 on.
+pub taken_fits : (cache v : List Float) (l p c0 at : ℕ) → RowsFit cache l (p +ℕ 1) → l <ℕ 12 → p <ℕ 1024
+    → at ≡ (l *ℕ 1024 +ℕ p) *ℕ 2304 +ℕ c0 → c0 +ℕ 128 ≤ℕ 2304 → length v ≡ 128 → TakenFrom v cache at 128
+    → QkvFits v
+taken_fits cache v l p c0 at rf hl hp eat room lv tk =
+    let lc : length cache ≡ cache_size = rf.0.0 in
+    let e = eat in
+    (lv,
+      λ k hk.
+        let kk : k <ℕ 128 = omega in
+        let inside : at +ℕ k <ℕ length cache = omega in
+        subst IsFinite (sym (tk k kk)) (rf.0.1 (at +ℕ k) inside),
+      λ j hj.
+        let idx : at +ℕ j ≡ (l *ℕ 1024 +ℕ p) *ℕ 2304 +ℕ (c0 +ℕ j) = omega in
+        let same : get_or v j zero ≡ get_or cache ((l *ℕ 1024 +ℕ p) *ℕ 2304 +ℕ (c0 +ℕ j)) zero =
+          tk j hj ∙ ap (λ z. get_or cache z zero) idx in
+        subst (λ z. abs (real z) ≤ qkv_bound) (sym same) (rf.1 p (c0 +ℕ j) omega omega))
+
+-- Head 2t + g reads, from the cache itself, what the copies hold.
+pub sees_self : (cache q k v : List Float) (l p t g at : ℕ) → RowsFit cache l (p +ℕ 1) → g <ℕ 2
+    → at ≡ (l *ℕ 1024 +ℕ p) *ℕ 2304 +ℕ t *ℕ 128
+    → TakenFrom q cache at 128 → TakenFrom k cache (at +ℕ 768) 128 → TakenFrom v cache (at +ℕ 1536) 128
+    → Sees cache cache l p (t *ℕ 2 +ℕ g) q k v (g *ℕ 64)
+sees_self cache q k v l p t g at rf hg eat tq tk tv =
+    let e = eat in
+    (rf, λ u j hu hj. refl,
+      λ i hi.
+        let iq : (l *ℕ 1024 +ℕ p) *ℕ 2304 +ℕ ((t *ℕ 2 +ℕ g) *ℕ 64 +ℕ i) ≡ at +ℕ (g *ℕ 64 +ℕ i) = omega in
+        let ik : (l *ℕ 1024 +ℕ p) *ℕ 2304 +ℕ (768 +ℕ ((t *ℕ 2 +ℕ g) *ℕ 64 +ℕ i)) ≡ (at +ℕ 768) +ℕ (g *ℕ 64 +ℕ i) = omega in
+        let iv : (l *ℕ 1024 +ℕ p) *ℕ 2304 +ℕ (2 *ℕ 768 +ℕ ((t *ℕ 2 +ℕ g) *ℕ 64 +ℕ i)) ≡ (at +ℕ 1536) +ℕ (g *ℕ 64 +ℕ i) =
+          omega in
+        let w : g *ℕ 64 +ℕ i <ℕ 128 = omega in
+        (ap (λ z. get_or cache z zero) iq ∙ sym (tq (g *ℕ 64 +ℕ i) w),
+          ap (λ z. get_or cache z zero) ik ∙ sym (tk (g *ℕ 64 +ℕ i) w),
+          ap (λ z. get_or cache z zero) iv ∙ sym (tv (g *ℕ 64 +ℕ i) w)))
+
+-- Pair t and pairs t + 1 to t + c, glued.
+pub glue_pairs : (b : Block) (C : List Float) (l pos t c d : ℕ) (lm lp hm hp M P : List Float)
+    → PairsN b C l pos t 1 0 lm lp → PairsN b C l pos (t +ℕ 1) c d hm hp
+    → Joined lm hm M → length P ≡ 768
+    → NearSeg M b.proj_w 768 (t *ℕ 128) (length M) (d +ℕ 1) P
+    → PairsN b C l pos t (c +ℕ 1) (d +ℕ 1) M P
+glue_pairs b C l pos t c d lm lp hm hp M P lo hi jm lP seg =
+    let a0 = lo.0 in
+    let b0 = hi.0 in
+    let m0 = jm.0 in
+    let lM : length M ≡ (c +ℕ 1) *ℕ 128 = omega in
+    let ec : 1 *ℕ 128 +ℕ c *ℕ 128 ≡ (c +ℕ 1) *ℕ 128 = omega in
+    let um = glue_mixed lm hm M (1 *ℕ 128) (c *ℕ 128) a0 b0 jm lo.2 hi.2 in
+    let heads : (g : ℕ) → g <ℕ (c +ℕ 1) *ℕ 2 → HeadIn C l pos (t *ℕ 2 +ℕ g) M (g *ℕ 64) = λ g hg.
+      let cases : (g <ℕ 2) ⊎ (2 ≤ℕ g) = omega in
+      elim cases [
+        | inl low ↦
+            let hd = lo.4 g omega in
+            (hd.0, hd.1,
+              head_on_move C hd.0 hd.1 lm M l pos (t *ℕ 2 +ℕ g) (g *ℕ 64) (g *ℕ 64)
+                (λ i hi'. jm.1 (g *ℕ 64 +ℕ i) omega) hd.2)
+        | inr high ↦
+            let g' : ℕ = g -ℕ 2 in
+            let eh : (t +ℕ 1) *ℕ 2 +ℕ g' ≡ t *ℕ 2 +ℕ g = omega in
+            let atm : (i : ℕ) → length lm +ℕ (g' *ℕ 64 +ℕ i) ≡ g *ℕ 64 +ℕ i = λ i. omega in
+            let hd = hi.4 g' omega in
+            let hd' = subst (λ H. HeadOn C l pos H hd.0 hd.1 hm (g' *ℕ 64)) eh hd.2 in
+            (hd.0, hd.1,
+              head_on_move C hd.0 hd.1 hm M l pos (t *ℕ 2 +ℕ g) (g' *ℕ 64) (g *ℕ 64)
+                (λ i hi'. ap (λ z. get_or M z zero) (sym (atm i)) ∙ jm.2 (g' *ℕ 64 +ℕ i) omega) hd')
+      ] in
+    (lM, lP, subst (λ k. MixedUpto M k) ec um, subst (λ k. NearSeg M b.proj_w 768 (t *ℕ 128) k (d +ℕ 1) P) lM seg, heads)
+
+-- Two lists pushed at once, each stream with one fact of both.
+pub push_with2 : (P : ℕ → List Float → List Float → Type 0) (xa xb : List (List Float)) (va vb : List Float) (s : ℕ)
+    → length xa ≡ s → length xb ≡ s → ((t : ℕ) → t <ℕ s → P t (nth xa t) (nth xb t)) → P s va vb
+    → (length (xa ++ [ va ]) ≡ s +ℕ 1) × (length (xb ++ [ vb ]) ≡ s +ℕ 1)
+      × ((t : ℕ) → t <ℕ s +ℕ 1 → P t (nth (xa ++ [ va ]) t) (nth (xb ++ [ vb ]) t))
+push_with2 P xa xb va vb s la lb done now =
+    let pa = length-append xa [ va ] in
+    let pb = length-append xb [ vb ] in
+    (omega, omega,
+      λ t ht.
+        let cases : (t <ℕ s) ⊎ (t ≡ s) = omega in
+        elim cases [
+          | inl lo ↦ subst₂ (λ A B. P t A B) (sym (nth_push xa va t omega)) (sym (nth_push xb vb t omega)) (done t lo)
+          | inr e ↦ subst₂ (λ A B. P t A B) (sym (nth_last xa va t (la ∙ sym e))) (sym (nth_last xb vb t (lb ∙ sym e)))
+              (subst (λ k. P k va vb) (sym e) now)
+        ])
+
+-- Three lists pushed at once.
+pub push_with3 : (P : ℕ → List Float → List Float → List Float → Type 0) (xa xb xc : List (List Float))
+    (va vb vc : List Float) (s : ℕ)
+    → length xa ≡ s → length xb ≡ s → length xc ≡ s
+    → ((t : ℕ) → t <ℕ s → P t (nth xa t) (nth xb t) (nth xc t)) → P s va vb vc
+    → (length (xa ++ [ va ]) ≡ s +ℕ 1) × (length (xb ++ [ vb ]) ≡ s +ℕ 1) × (length (xc ++ [ vc ]) ≡ s +ℕ 1)
+      × ((t : ℕ) → t <ℕ s +ℕ 1 → P t (nth (xa ++ [ va ]) t) (nth (xb ++ [ vb ]) t) (nth (xc ++ [ vc ]) t))
+push_with3 P xa xb xc va vb vc s la lb lc done now =
+    let pa = length-append xa [ va ] in
+    let pb = length-append xb [ vb ] in
+    let pc = length-append xc [ vc ] in
+    (omega, omega, omega,
+      λ t ht.
+        let cases : (t <ℕ s) ⊎ (t ≡ s) = omega in
+        elim cases [
+          | inl lo ↦
+              let ea = nth_push xa va t omega in
+              let eb = nth_push xb vb t omega in
+              let ec = nth_push xc vc t omega in
+              subst (λ C. P t (nth (xa ++ [ va ]) t) (nth (xb ++ [ vb ]) t) C) (sym ec)
+                (subst₂ (λ A B. P t A B (nth xc t)) (sym ea) (sym eb) (done t lo))
+          | inr e ↦
+              let ea = nth_last xa va t (la ∙ sym e) in
+              let eb = nth_last xb vb t (lb ∙ sym e) in
+              let ec = nth_last xc vc t (lc ∙ sym e) in
+              subst (λ C. P t (nth (xa ++ [ va ]) t) (nth (xb ++ [ vb ]) t) C) (sym ec)
+                (subst₂ (λ A B. P t A B vc) (sym ea) (sym eb) (subst (λ k. P k va vb vc) (sym e) now))
+        ])
+
+-- An MLP share's facts, read through equal lists and an equal first row.
+pub mlp_part_at : (x x' w w' a a' p p' : List Float) (b : Block) (f f' count d : ℕ)
+    → f' ≡ f → x' ≡ x → w' ≡ w → a' ≡ a → p' ≡ p
+    → MlpPart x b f count d w a p → MlpPart x' b f' (length w') d w' a' p'
+mlp_part_at x x' w w' a a' p p' b f f' count d ef ex ew ea ep mp =
+    let mp1 : MlpPart x b f (length w) d w a p = subst (λ k. MlpPart x b f k d w a p) (sym mp.0) mp in
+    let mp2 : MlpPart x b f (length w) d w a' p' = subst₂ (λ A P. MlpPart x b f (length w) d w A P) (sym ea) (sym ep) mp1 in
+    let mp3 : MlpPart x b f (length w') d w' a' p' = subst (λ W. MlpPart x b f (length W) d W a' p') (sym ew) mp2 in
+    subst₂ (λ X F. MlpPart X b F (length w') d w' a' p') (sym ex) (sym ef) mp3
+
+-- ---- A stream of an n-position block
+
+-- Heads below k, each with some scores and weights, as lists of them.
+pub collect : (C mixed : List Float) (l pos k : ℕ)
+    → ((h : ℕ) → h <ℕ k → HeadIn C l pos h mixed (h *ℕ 64))
+    → (scores : List (List Float)) × (weights : List (List Float)) × (length scores ≡ k) × (length weights ≡ k)
+      × ((h : ℕ) → h <ℕ k → HeadOn C l pos h (nth scores h) (nth weights h) mixed (h *ℕ 64))
+collect C mixed l pos nat_zero hs = ([], [], refl, refl, λ h hh. absurd omega)
+collect C mixed l pos (suc k) hs =
+    let prev = collect C mixed l pos k (λ h hh. hs h omega) in
+    let now = hs k omega in
+    let P : ℕ → List Float → List Float → Type 0 = λ t a c. HeadOn C l pos t a c mixed (t *ℕ 64) in
+    let res = push_with2 P prev.0 prev.1 now.0 now.1 k prev.2 prev.3 prev.4 now.2 in
+    let e : k +ℕ 1 ≡ suc k = omega in
+    (prev.0 ++ [ now.0 ], prev.1 ++ [ now.1 ], res.0 ∙ e, res.1 ∙ e, λ h hh. res.2 h omega)
+
+-- Rows pos to pos + s − 1 changed, then the row at pos + s.
+pub rows_step : (old mid new : List Float) (l pos s : ℕ)
+    → OnlyRows old mid l pos s → OnlyRow mid new l (pos +ℕ s) → OnlyRows old new l pos (s +ℕ 1)
+rows_step old mid new l pos s om on =
+    let lm = om.0 in
+    let ln = on.0 in
+    (ln ∙ lm, λ k hk side.
+      let hk' : k <ℕ length mid = omega in
+      elim side [
+        | inl lo ↦ on.1 k hk' (inl omega) ∙ om.1 k hk (inl lo)
+        | inr hi ↦ on.1 k hk' (inr omega) ∙ om.1 k hk (inr omega)
+      ])
+
+-- The rows of streams below s survive the row of stream s, which is put.
+pub rows_push : (mid new : List Float) (Q : List (List Float)) (l pos s : ℕ) → l <ℕ 12 → pos +ℕ s <ℕ 1024
+    → length mid ≡ cache_size → OnlyRow mid new l (pos +ℕ s)
+    → ((u : ℕ) → u <ℕ s → RowIs mid l (pos +ℕ u) (nth Q u))
+    → RowIs new l (pos +ℕ s) (nth Q s)
+    → (u : ℕ) → u <ℕ s +ℕ 1 → RowIs new l (pos +ℕ u) (nth Q u)
+rows_push mid new Q l pos s hl hp lm only done now u hu =
+    let cases : (u <ℕ s) ⊎ (u ≡ s) = omega in
+    elim cases [
+      | inl lo ↦ λ j hj. rows_below mid new l (pos +ℕ s) hl hp lm only (pos +ℕ u) j omega hj ∙ done u lo j hj
+      | inr e ↦ subst (λ k. RowIs new l (pos +ℕ k) (nth Q k)) (sym e) now
+    ]
+
+-- A stream's block, from the facts of its stages.
+pub stream_done : (b : Block) (C x normed qkv mixed part att mid n2 wid act mpart nar y : List Float) (l pos : ℕ)
+    → length x ≡ 768
+    → NormedIn x b normed
+    → NearDenseAt normed b.attn_w b.attn_b 2304 0 2304 qkv
+    → RowIs C l pos qkv
+    → PairsN b C l pos 0 6 5 mixed part
+    → AttnTail b l x mixed att mid n2
+    → MlpPart n2 b 0 3072 5 wid act mpart
+    → MlpTail b l mid act nar y
+    → BlockDone b C l pos x y
+stream_done b C x normed qkv mixed part att mid n2 wid act mpart nar y l pos lx ni qn rw pn at mp mt =
+    let co = collect C mixed l pos 12
+      (λ h hh.
+        let e : 0 *ℕ 2 +ℕ h ≡ h = omega in
+        subst (λ q. HeadIn C l pos q mixed (h *ℕ 64)) e (pn.4 h omega)) in
+    let m0 = pn.0 in
+    let lm : length mixed ≡ 768 = omega in
+    block_done b C x y normed qkv mixed att mid n2 wid act nar co.0 co.1 l pos
+      lx ni.0 lm at.2 at.5 mp.0 mp.1 mt.2
+      ni.1 (from_zero_at normed b.attn_w b.attn_b qkv 2304 2304 qn) (λ j hj. ap real (rw j hj)) (λ h hh. co.4 h hh)
+      at.1 at.3 at.6 (from_zero_at n2 b.fc_w b.fc_b wid 3072 3072 mp.3) mp.4 mt.1 mt.3

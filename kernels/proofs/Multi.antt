@@ -1,0 +1,186 @@
+-- Several inputs at once: the kernels that add rows of w into entries o + k of a shared output.
+-- Each entry's sum is proved by the one-output lemmas; these lemmas move the facts in and out of
+-- the shared list and keep the entries outside o to o + c − 1 as they were.
+
+from Prim.Native.Nat use ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
+from Rattle.kernels.specs use DotFits, NearDot, RowAcc, Near4, SameOut, IsFinite, zero as float_zero
+from Rattle.lemmas.specs.Prelude use Float, binary32, inl, inr, subst, sym, ℕ, ◌∙◌, ◌≡◌, ◌⊎◌, false, refl, ap
+from RattleIeee.Arithmetic use mul_add
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, get_or-set-ne, get_or-set_same, length, length-set, set
+from RattleIeee.Float use is_nan
+from std.List use List
+from std.Option use some, some-injective
+from Rattle.kernels.crate.proofs.Dot use dot_end, dot_start, dot_step
+
+-- The float read at j is the list's entry j.
+pub got_at : (P : Float → Type 0) (ys : List Float) (j : ℕ) (v : Float)
+    → j <ℕ length ys → get_elem? ys j ≡ some v → P (get_or ys j float_zero) → P v
+got_at P ys j v lj gy p = subst P (some-injective _ _ (sym (get_elem?-eq-get_or ys float_zero lj) ∙ gy)) p
+
+-- Entry o + k becomes r, which holds i2 rows: the entries before it hold i2 rows, the ones after
+-- it still i, and the entries outside o to o + c − 1 stay as they were.
+pub put_in : (P : ℕ → ℕ → Float → Type 0) (c i i2 o k k' : ℕ) (ys ys0 : List Float) (r : Float)
+    → k' ≡ k +ℕ 1 → k <ℕ c → o +ℕ k <ℕ length ys
+    → ((q : ℕ) → q <ℕ k → P q i2 (get_or ys (o +ℕ q) float_zero))
+    → ((q : ℕ) → k ≤ℕ q → q <ℕ c → P q i (get_or ys (o +ℕ q) float_zero))
+    → SameOut ys0 ys o c
+    → P k i2 r
+    → ((q : ℕ) → q <ℕ k' → P q i2 (get_or (set ys (o +ℕ k) r) (o +ℕ q) float_zero))
+      × ((q : ℕ) → k' ≤ℕ q → q <ℕ c → P q i (get_or (set ys (o +ℕ k) r) (o +ℕ q) float_zero))
+      × SameOut ys0 (set ys (o +ℕ k) r) o c
+put_in P c i i2 o k k' ys ys0 r kk lt lk done rest same now =
+    let l0 = same.0 in
+    (λ q hq.
+        let cases : (q ≡ k) ⊎ (q <ℕ k) = omega in
+        elim cases
+          [ inl e ↦
+              let at : get_or (set ys (o +ℕ k) r) (o +ℕ k) float_zero ≡ r =
+                get_or-set_same ys (o +ℕ k) r float_zero lk in
+              subst (λ p. P p i2 (get_or (set ys (o +ℕ k) r) (o +ℕ p) float_zero)) (sym e)
+                (subst (λ v. P k i2 v) (sym at) now)
+          | inr less ↦
+              subst (λ v. P q i2 v)
+                (sym (get_or-set-ne ys (o +ℕ k) (o +ℕ q) r float_zero (λ p. absurd omega))) (done q less) ],
+      λ q h1 h2.
+        subst (λ v. P q i v)
+          (sym (get_or-set-ne ys (o +ℕ k) (o +ℕ q) r float_zero (λ p. absurd omega))) (rest q omega h2),
+      (length-set ys (o +ℕ k) r ∙ l0,
+        λ j hj side.
+          get_or-set-ne ys (o +ℕ k) j r float_zero
+            (λ p. elim side [ | inl a ↦ absurd omega | inr b ↦ absurd omega ])
+            ∙ same.1 j hj side))
+
+-- A list is the same as itself outside any range.
+pub same_out_refl : (ys : List Float) (o c : ℕ) → SameOut ys ys o c
+same_out_refl ys o c = (refl, λ j hj side. refl)
+
+-- Changes inside the range, one after the other, stay inside it.
+pub same_out_trans : (a b d : List Float) (o c : ℕ) → SameOut a b o c → SameOut b d o c → SameOut a d o c
+same_out_trans a b d o c ab bd =
+    let l1 = ab.0 in
+    (bd.0 ∙ ab.0, λ j hj side. bd.1 j (subst (λ L. j <ℕ L) (sym l1) hj) side ∙ ab.1 j hj side)
+
+-- One term of a dot product of n terms with the row of ws from o on.
+pub racc_next : (xs ws : List Float) (o n i i' : ℕ) (vx vw a r : Float)
+    → i' ≡ i +ℕ 1
+    → DotFits xs 0 1 ws o 1 n
+    → i <ℕ n
+    → get_elem? xs i ≡ some vx
+    → get_elem? ws (o +ℕ i) ≡ some vw
+    → RowAcc xs ws o i a
+    → (is_nan (mul_add binary32 vx vw a) ≡ false → r ≡ mul_add binary32 vx vw a)
+    → RowAcc xs ws o i' r
+racc_next xs ws o n i i' vx vw a r ii fits lt gx gw (fa, close) result =
+    let ex : 0 +ℕ i *ℕ 1 ≡ i = omega in
+    let ew : o +ℕ i *ℕ 1 ≡ o +ℕ i = omega in
+    let gx' = subst (λ q. get_elem? xs q ≡ some vx) (sym ex) gx in
+    let gw' = subst (λ q. get_elem? ws q ≡ some vw) (sym ew) gw in
+    let s = dot_step xs 0 1 ws o 1 n i i' a vx vw r ii fits lt gx' gw' fa close result in
+    (s.1, s.2)
+
+-- After n terms, an accumulator is the dot product.
+pub racc_done : (xs ws : List Float) (o n i : ℕ) (a : Float) → i ≤ℕ n → n ≤ℕ i
+    → RowAcc xs ws o i a → NearDot xs 0 1 ws o 1 n a
+racc_done xs ws o n i a le ge (fa, close) = dot_end xs 0 1 ws o 1 n i a le ge fa close
+
+-- Entries at to at + 3 become the four dot products.
+pub put4 : (xs ws ys : List Float) (o n at : ℕ) (a0 a1 a2 a3 : Float)
+    → at +ℕ 4 ≤ℕ length ys
+    → NearDot xs 0 1 ws o 1 n a0
+    → NearDot xs 0 1 ws (o +ℕ n) 1 n a1
+    → NearDot xs 0 1 ws (o +ℕ 2 *ℕ n) 1 n a2
+    → NearDot xs 0 1 ws (o +ℕ 3 *ℕ n) 1 n a3
+    → Near4 xs ws o n (set (set (set (set ys at a0) (at +ℕ 1) a1) (at +ℕ 2) a2) (at +ℕ 3) a3) at
+      × SameOut ys (set (set (set (set ys at a0) (at +ℕ 1) a1) (at +ℕ 2) a2) (at +ℕ 3) a3) at 4
+put4 xs ws ys o n at a0 a1 a2 a3 room d0 d1 d2 d3 =
+    let y1 = set ys at a0 in
+    let y2 = set y1 (at +ℕ 1) a1 in
+    let y3 = set y2 (at +ℕ 2) a2 in
+    let y4 = set y3 (at +ℕ 3) a3 in
+    let l1 : length y1 ≡ length ys = length-set ys at a0 in
+    let l2 : length y2 ≡ length ys = length-set y1 (at +ℕ 1) a1 ∙ l1 in
+    let l3 : length y3 ≡ length ys = length-set y2 (at +ℕ 2) a2 ∙ l2 in
+    let l4 : length y4 ≡ length ys = length-set y3 (at +ℕ 3) a3 ∙ l3 in
+    -- entry at + t after the last store
+    let g3 : get_or y4 (at +ℕ 3) float_zero ≡ a3 = get_or-set_same y3 (at +ℕ 3) a3 float_zero omega in
+    let g2 : get_or y4 (at +ℕ 2) float_zero ≡ a2 =
+      get_or-set-ne y3 (at +ℕ 3) (at +ℕ 2) a3 float_zero (λ p. absurd omega)
+        ∙ get_or-set_same y2 (at +ℕ 2) a2 float_zero omega in
+    let g1 : get_or y4 (at +ℕ 1) float_zero ≡ a1 =
+      get_or-set-ne y3 (at +ℕ 3) (at +ℕ 1) a3 float_zero (λ p. absurd omega)
+        ∙ get_or-set-ne y2 (at +ℕ 2) (at +ℕ 1) a2 float_zero (λ p. absurd omega)
+        ∙ get_or-set_same y1 (at +ℕ 1) a1 float_zero omega in
+    let g0 : get_or y4 at float_zero ≡ a0 =
+      get_or-set-ne y3 (at +ℕ 3) at a3 float_zero (λ p. absurd omega)
+        ∙ get_or-set-ne y2 (at +ℕ 2) at a2 float_zero (λ p. absurd omega)
+        ∙ get_or-set-ne y1 (at +ℕ 1) at a1 float_zero (λ p. absurd omega)
+        ∙ get_or-set_same ys at a0 float_zero omega in
+    let e0 : at +ℕ 0 ≡ at = omega in
+    let n0 : o +ℕ 0 *ℕ n ≡ o = omega in
+    let n1 : o +ℕ 1 *ℕ n ≡ o +ℕ n = omega in
+    (λ q hq.
+        let cases : (q ≡ 0) ⊎ ((q ≡ 1) ⊎ ((q ≡ 2) ⊎ (q ≡ 3))) = omega in
+        elim cases
+          [ inl z ↦
+              subst (λ p. NearDot xs 0 1 ws (o +ℕ p *ℕ n) 1 n (get_or y4 (at +ℕ p) float_zero)) (sym z)
+                (subst (λ g. NearDot xs 0 1 ws (o +ℕ 0 *ℕ n) 1 n g) (sym (subst (λ t. get_or y4 t float_zero ≡ a0) (sym e0) g0))
+                  (subst (λ b. NearDot xs 0 1 ws b 1 n a0) (sym n0) d0))
+          | inr r1 ↦ elim r1
+              [ inl one ↦
+                  subst (λ p. NearDot xs 0 1 ws (o +ℕ p *ℕ n) 1 n (get_or y4 (at +ℕ p) float_zero)) (sym one)
+                    (subst (λ g. NearDot xs 0 1 ws (o +ℕ 1 *ℕ n) 1 n g) (sym g1)
+                      (subst (λ b. NearDot xs 0 1 ws b 1 n a1) (sym n1) d1))
+              | inr r2 ↦ elim r2
+                  [ inl two ↦
+                      subst (λ p. NearDot xs 0 1 ws (o +ℕ p *ℕ n) 1 n (get_or y4 (at +ℕ p) float_zero)) (sym two)
+                        (subst (λ g. NearDot xs 0 1 ws (o +ℕ 2 *ℕ n) 1 n g) (sym g2) d2)
+                  | inr three ↦
+                      subst (λ p. NearDot xs 0 1 ws (o +ℕ p *ℕ n) 1 n (get_or y4 (at +ℕ p) float_zero)) (sym three)
+                        (subst (λ g. NearDot xs 0 1 ws (o +ℕ 3 *ℕ n) 1 n g) (sym g3) d3) ] ] ],
+      (l4,
+        λ j hj side.
+          get_or-set-ne y3 (at +ℕ 3) j a3 float_zero (λ p. elim side [ | inl a ↦ absurd omega | inr b ↦ absurd omega ])
+            ∙ get_or-set-ne y2 (at +ℕ 2) j a2 float_zero (λ p. elim side [ | inl a ↦ absurd omega | inr b ↦ absurd omega ])
+            ∙ get_or-set-ne y1 (at +ℕ 1) j a1 float_zero (λ p. elim side [ | inl a ↦ absurd omega | inr b ↦ absurd omega ])
+            ∙ get_or-set-ne ys at j a0 float_zero (λ p. elim side [ | inl a ↦ absurd omega | inr b ↦ absurd omega ])))
+
+-- Index arithmetic for the rows of rows4 and segs8.
+pub zero_row : (r i m : ℕ) → (r +ℕ i) *ℕ m ≡ (r +ℕ i +ℕ 0) *ℕ m
+zero_row r i m = let e : r +ℕ i ≡ r +ℕ i +ℕ 0 = omega in ap (λ q. q *ℕ m) e
+
+pub zero_off : (o L : ℕ) → o +ℕ 0 *ℕ L ≡ o
+zero_off o L = omega
+
+pub one_off : (o n L : ℕ) → n ≡ L → o +ℕ 1 *ℕ L ≡ o +ℕ n
+one_off o n L nl = omega
+
+pub k_off : (o n L k : ℕ) → n ≡ L → o +ℕ k *ℕ L ≡ o +ℕ k *ℕ n
+k_off o n L k nl = ap (λ q. o +ℕ k *ℕ q) (sym nl)
+
+-- Entry o + k becomes r: the entries before it and r hold P, and the entries outside o to
+-- o + c − 1 stay as they were.
+pub put_new : (P : ℕ → Float → Type 0) (c o k k' : ℕ) (ys ys0 : List Float) (r : Float)
+    → k' ≡ k +ℕ 1 → k <ℕ c → o +ℕ k <ℕ length ys
+    → ((q : ℕ) → q <ℕ k → P q (get_or ys (o +ℕ q) float_zero))
+    → SameOut ys0 ys o c
+    → P k r
+    → ((q : ℕ) → q <ℕ k' → P q (get_or (set ys (o +ℕ k) r) (o +ℕ q) float_zero))
+      × SameOut ys0 (set ys (o +ℕ k) r) o c
+put_new P c o k k' ys ys0 r kk lt lk done same now =
+    let l0 = same.0 in
+    (λ q hq.
+        let cases : (q ≡ k) ⊎ (q <ℕ k) = omega in
+        elim cases
+          [ inl e ↦
+              let at : get_or (set ys (o +ℕ k) r) (o +ℕ k) float_zero ≡ r =
+                get_or-set_same ys (o +ℕ k) r float_zero lk in
+              subst (λ p. P p (get_or (set ys (o +ℕ k) r) (o +ℕ p) float_zero)) (sym e)
+                (subst (λ v. P k v) (sym at) now)
+          | inr less ↦
+              subst (λ v. P q v)
+                (sym (get_or-set-ne ys (o +ℕ k) (o +ℕ q) r float_zero (λ p. absurd omega))) (done q less) ],
+      (length-set ys (o +ℕ k) r ∙ l0,
+        λ j hj side.
+          get_or-set-ne ys (o +ℕ k) j r float_zero
+            (λ p. elim side [ | inl a ↦ absurd omega | inr b ↦ absurd omega ])
+            ∙ same.1 j hj side))

@@ -21,7 +21,15 @@ from Rattle.layout.specs use block_meaning, meaning
 pub from Rattle.layout.specs use BlockShaped, Shaped
 from Rattle.layout.types use Block, Weights
 pub from Rattle.blocks.specs use
-    CacheFits, StreamFits, cache_size, qkv_bound, row, stream_bound
+    CacheFits, StreamFits, cache_size, qkv_bound, row, stream_bound, nth
+
+-- Entry s of a list of tokens.
+abbrev pub entry : List ℕ → ℕ → ℕ
+entry ts s = get_or ts s 0
+
+-- The rows of the positions below pos are as they were.
+abbrev pub KeptBelow : (old new : List Float) → ℕ → Type 1
+KeptBelow old new pos = (l u j : ℕ) → l < 12 → u < pos → j < 2304 → row new l u j ≡ row old l u j
 
 abbrev pub AllRowsFit : List Float → ℕ → Type 0
 AllRowsFit cache n =
@@ -102,3 +110,26 @@ Pos2Loop w token next pos cache0 l cache x z =
     PosLoop w token pos cache0 l cache x × StreamFits l z
       × ((k j : ℕ) → k < l → j < 2304 → abs (row cache k (pos + 1) j) ≤ℝ qkv_bound)
       × PosFacts (meaning w) next (pos + 1) (λ k u. row cache k u) l (vec z)
+
+-- After l blocks at positions pos to pos + n − 1 from cache0, for the n tokens there: the rows of
+-- the positions before pos as they were, and at each position pos + s, xs[s] the stream entering
+-- block l, block k's row there within the bound for k < l, and the facts of blocks 0 to l − 1
+-- reading the cache's rows.
+abbrev pub PosNLoop : Weights → List ℕ → ℕ → List Float → ℕ → List Float → List (List Float) → Type 1
+PosNLoop w tokens pos cache0 l cache xs =
+    (l ≤ 12) × CacheFits cache × (length xs ≡ length tokens) × KeptBelow cache0 cache pos
+      × ((s : ℕ) → s < length tokens
+          → StreamFits l (nth xs s)
+            × ((k j : ℕ) → k < l → j < 2304 → abs (row cache k (pos + s) j) ≤ℝ qkv_bound)
+            × PosFacts (meaning w) (entry tokens s) (pos + s) (λ k u. row cache k u) l (vec (nth xs s)))
+
+-- A pass at positions pos to pos + n − 1 for the n tokens there, from the cache old to new: the
+-- rows below pos as they were, and each position done by the new cache's rows, with xs its stream
+-- after the last block and best the first best after it.
+abbrev pub PassDone : Weights → (old new : List Float) → List ℕ → ℕ → List (List Float) → List ℕ → Type 1
+PassDone w old new tokens pos xs best =
+    AllRowsFit new (pos + length tokens) × KeptBelow old new pos
+      × (length xs ≡ length tokens) × (length best ≡ length tokens)
+      × ((s : ℕ) → s < length tokens
+          → StreamFits 12 (nth xs s) × PositionDone w new new (entry tokens s) (pos + s) (nth xs s)
+            × (entry best s < 50257) × NextDone w (nth xs s) (entry best s))

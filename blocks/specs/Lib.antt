@@ -18,6 +18,9 @@ from compose.Traces use Prefix
 from Rattle.lemmas.specs.Prelude use Float
 from Rattle.kernels.specs use AllFinite, IsFinite, real, vec, zero
 pub from Rattle.kernels.specs use DenseFitsAll, Joined, NearDenseAll, NearDenseAt, NearRowsFrom, NearSeg
+pub from Rattle.kernels.specs use NearDenseFrom, SegsAt, SegFits, AccsAt, SameOut
+pub from Rattle.kernels.specs use NearRowsIn, NearRowsAt, Near4, NearDot, DotFits
+pub from Rattle.kernels.specs use RowsFit as DotRowsFit
 from Rattle.gelu.specs use NearGeluAll
 from Rattle.layout.specs use block_meaning, meaning
 pub from Rattle.layout.specs use BlockShaped, Shaped
@@ -359,3 +362,55 @@ AttnDoneZ z b cache l pos qkvx qkv mixed attended scores weights =
               → get_or C ((l * 1024 + u) * 2304 + j) zero ≡ get_or cache ((l * 1024 + u) * 2304 + j) zero)
           → RowIs C l pos qkvx → RowIs C l (pos + 1) qkv
           → (h : ℕ) → h < 12 → HeadFacts C l (pos + 1) h scores weights mixed)
+
+-- ---- Several positions at once
+
+-- Stream s of a list of streams.
+abbrev pub nth : List (List Float) → ℕ → List Float
+nth xs s = get_or xs s []
+
+-- v is entries o to o + c − 1 of ys.
+abbrev pub PartOf : (v ys : List Float) (o c : ℕ) → Type 0
+PartOf v ys o c = (length v ≡ c) × ((q : ℕ) → q < c → get_or v q zero ≡ get_or ys (o + q) zero)
+
+-- ---- A block at several positions: the rows of all of them go into the cache first, and each
+-- head reads every row it needs from there.
+
+-- x's first layer norm, ready for a dense layer.
+abbrev pub NormedIn : (x : List Float) (b : Block) (normed : List Float) → Type 0
+NormedIn x b normed = (length normed ≡ 768) × NearNormAll x b.ln_1_g b.ln_1_b normed × NormedFits normed
+
+-- Head h's facts by the rows of C, with some scores and weights, and its mix in mixed from entry o.
+abbrev pub HeadIn : (C : List Float) (l pos h : ℕ) (mixed : List Float) (o : ℕ) → Type 0
+HeadIn C l pos h mixed o = (ss : List Float) × (ps : List Float) × HeadOn C l pos h ss ps mixed o
+
+-- Pair t's two heads at pos, by the rows of C: their mix.
+abbrev pub PairMix : (C : List Float) (l pos t : ℕ) (mixed : List Float) → Type 0
+PairMix C l pos t mixed =
+    (length mixed ≡ 128) × MixedUpto mixed 128 × ((g : ℕ) → g < 2 → HeadIn C l pos (t * 2 + g) mixed (g * 64))
+
+-- Pairs t to t + c − 1 of block l's heads at pos, by the rows of C: mixed their mix, and part the
+-- projection's sums over their rows, joined by d additions.
+abbrev pub PairsN : (b : Block) (C : List Float) (l pos t c d : ℕ) (mixed part : List Float) → Type 0
+PairsN b C l pos t c d mixed part =
+    (length mixed ≡ c * 128) × (length part ≡ 768) × MixedUpto mixed (c * 128)
+      × NearSeg mixed b.proj_w 768 (t * 128) (c * 128) d part
+      × ((g : ℕ) → g < c * 2 → HeadIn C l pos (t * 2 + g) mixed (g * 64))
+
+-- The rest of block l's attention for the stream x, from the heads' mix: attended the projection,
+-- middle the stream after attention, and normed_2 its second layer norm.
+abbrev pub AttnTail : (b : Block) (l : ℕ) (x mixed attended middle normed_2 : List Float) → Type 0
+AttnTail b l x mixed attended middle normed_2 =
+    (length attended ≡ 768) × NearDenseAll mixed b.proj_w b.proj_b 768 attended
+      × (length middle ≡ 768) × NearAddAll x 0 attended 0 middle × MiddleFits l middle
+      × (length normed_2 ≡ 768) × NearNormAll middle b.ln_2_g b.ln_2_b normed_2 × NormedFits normed_2
+
+-- The rest of block l's MLP for the stream middle: narrowed the second layer, y the block's output.
+abbrev pub MlpTail : (b : Block) (l : ℕ) (middle activated narrowed y : List Float) → Type 0
+MlpTail b l middle activated narrowed y =
+    (length narrowed ≡ 768) × NearDenseAll activated b.out_w b.out_b 768 narrowed
+      × (length y ≡ 768) × NearAddAll middle 0 narrowed 0 y × StreamFits (l + 1) y
+
+-- v's first n entries are c's from entry at on.
+abbrev pub TakenFrom : (v c : List Float) (at n : ℕ) → Type 0
+TakenFrom v c at n = (i : ℕ) → i < n → get_or v i zero ≡ get_or c (at + i) zero

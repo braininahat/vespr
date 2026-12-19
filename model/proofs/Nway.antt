@@ -1,0 +1,340 @@
+-- Several positions per pass: the blocks at positions pos to pos + n − 1, the drafts, and the
+-- facts of a pass that generate keeps as far as greedy agrees with the drafts.
+from Prim.Native.Nat use ℕ, suc, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.List use get_or, length, length-append, get_or-append, get_or-append_right
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+from Rattle.kernels.specs use NearRowsAt
+from std.Logic use inl, inr, ◌⊎◌
+from Rattle.lemmas.specs.Prelude use Float, ℝ, ℝ_field, abs
+from Rattle.lemmas.specs.Prelude use ◌≤◌ as ◌≤ℝ◌
+from Rattle.model.specs use
+    AllRowsFit, CacheFits, KeptBelow, PassDone, PosFacts, PosLoop, PosNLoop, PositionDone, Ready, StreamFits,
+    NextDone, entry, nth, qkv_bound, row
+from Rattle.blocks.specs use BlockDone, OnlyRows, RowsFit
+from Rattle.kernels.specs use real, vec
+from Rattle.layout.specs use block_meaning, empty, meaning
+from Rattle.layout.types use Block, Weights
+from compose.Blocks use BlockFacts
+from vespr.Gpt2 use gpt2_small
+from Rattle.model.crate.proofs.Pure use pos_step, pushed_at, pushed_below
+from Rattle.model.crate.proofs.Glue use pos_done, computed_push, gen_next
+from Rattle.model.crate.proofs.Two use computed_of, ready_of, joined_pushed
+from Rattle.model.specs use InVocab, Continues, joined_at
+from std.Bool use Bool, cond, false, true
+
+-- ---- drafts
+
+-- One more draft, a token.
+pub drafts_push : (d : List ℕ) (v here t : ℕ) → 0 < length d → length d ≤ t → get_or d 0 0 ≡ here
+    → ((q : ℕ) → q < length d → get_or d q 0 < 50257) → v < 50257
+    → (0 < length (d ++ (v ∷ []))) × (length (d ++ (v ∷ [])) ≤ t + 1) × (get_or (d ++ (v ∷ [])) 0 0 ≡ here)
+      × ((q : ℕ) → q < length (d ++ (v ∷ [])) → get_or (d ++ (v ∷ [])) q 0 < 50257)
+drafts_push d v here t pos le first all small =
+    let la : length (d ++ (v ∷ [])) ≡ length d + 1 = length-append d (v ∷ []) in
+    (omega, omega, sym (pushed_below d v 0 pos) ∙ first,
+      λ q hq.
+        let cases : (q < length d) ⊎ (q ≡ length d) = omega in
+        elim cases [
+          | inl lo ↦ subst (λ m. m < 50257) (pushed_below d v q lo) (all q lo)
+          | inr e ↦ subst (λ m. m < 50257) (sym (ap (λ i. get_or (d ++ (v ∷ [])) i 0) e ∙ pushed_at d v)) small
+        ])
+
+-- ---- position_n
+
+-- Pushing stream s's list onto the s before it, each with its fact.
+pub push1 : (P : ℕ → List Float → Type 1) (out : List (List Float)) (v : List Float) (s : ℕ)
+    → length out ≡ s → ((t : ℕ) → t < s → P t (nth out t)) → P s v
+    → (length (out ++ (v ∷ [])) ≡ s + 1) × ((t : ℕ) → t < s + 1 → P t (nth (out ++ (v ∷ [])) t))
+push1 P out v s len done now =
+    let la = length-append out (v ∷ []) in
+    (omega,
+      λ t ht.
+        let cases : (t < s) ⊎ (t ≡ s) = omega in
+        elim cases [
+          | inl lo ↦ subst (λ L. P t L) (sym (get_or-append out (v ∷ []) [] t omega)) (done t lo)
+          | inr e ↦
+              let at : nth (out ++ (v ∷ [])) t ≡ v =
+                get_or-append_right out (v ∷ []) [] t omega
+                  ∙ ap (λ q. get_or (v ∷ []) q []) (let h : t - length out ≡ 0 = omega in h) in
+              subst (λ L. P t L) (sym at) (subst (λ k. P k v) (sym e) now)
+        ])
+
+-- Block l at positions pos to pos + n − 1 keeps the loop's facts.
+pub posn_preserve : (w : Weights) (tokens : List ℕ) (pos l l' : ℕ) (cache0 cache cache' : List Float)
+    (xs xs' : List (List Float)) (b : Block)
+    → l < 12 → l' ≡ l + 1 → pos + length tokens ≤ 1024
+    → PosNLoop w tokens pos cache0 l cache xs
+    → b ≡ get_or w.blocks l empty
+    → RowsFit cache' l (pos + length xs) × OnlyRows cache cache' l pos (length xs)
+    → length xs' ≡ length xs
+    → ((s : ℕ) → s < length xs → StreamFits (l + 1) (nth xs' s) × BlockDone b cache' l (pos + s) (nth xs s) (nth xs' s))
+    → PosNLoop w tokens pos cache0 l' cache' xs'
+posn_preserve w tokens pos l l' cache0 cache cache' xs xs' b hl next room (le, cf, lx, kept, each) is (rows, only) lx' done =
+    let size : length cache ≡ 28311552 = cf.0 in
+    let moved : (k u j : ℕ) → k < 12 → u < 1024 → j < 2304
+        → ((k * 1024 + u) * 2304 + j < (l * 1024 + pos) * 2304) ⊎ ((l * 1024 + pos + length xs) * 2304 ≤ (k * 1024 + u) * 2304 + j)
+        → row cache' k u j ≡ row cache k u j =
+      λ k u j hk hu hj away. ap real (only.1 ((k * 1024 + u) * 2304 + j) omega away) in
+    let other : (k u j : ℕ) → k < l → u < 1024 → j < 2304 → row cache' k u j ≡ row cache k u j =
+      λ k u j hk hu hj. moved k u j omega hu hj (inl omega) in
+    let below : (k u j : ℕ) → k < 12 → u < pos → j < 2304 → row cache' k u j ≡ row cache k u j =
+      λ k u j hk hu hj.
+        let c : (k ≤ l) ⊎ (l < k) = omega in
+        elim c [
+          | inl a ↦ moved k u j hk omega hj (inl omega)
+          | inr a ↦ moved k u j hk omega hj (inr omega)
+        ] in
+    let lsuc : suc l ≡ l' = omega in
+    let lone : l + 1 ≡ l' = omega in
+    (omega, rows.0, lx' ∙ lx,
+      λ k u j hk hu hj. below k u j hk hu hj ∙ kept k u j hk hu hj,
+      λ s hs.
+        let hs' : s < length xs = omega in
+        let e = each s hs in
+        let d = done s hs' in
+        let bd = d.1 in
+        let here : BlockFacts gpt2_small ((meaning w).blocks l) (λ u. row cache' l u) (pos + s) (vec (nth xs s)) (vec (nth xs' s)) bd.0 =
+          subst (λ c. BlockFacts gpt2_small (block_meaning c) (λ u. row cache' l u) (pos + s) (vec (nth xs s)) (vec (nth xs' s)) bd.0)
+            is bd.1 in
+        let step : PosFacts (meaning w) (entry tokens s) (pos + s) (λ k u. row cache' k u) (suc l) (vec (nth xs' s)) =
+          pos_step (meaning w) (entry tokens s) (pos + s) (λ k u. row cache k u) (λ k u. row cache' k u) l
+            (vec (nth xs s)) (vec (nth xs' s)) bd.0 e.2 here (λ k u j hk hu hj. sym (other k u j hk omega hj)) in
+        (subst (λ m. StreamFits m (nth xs' s)) lone d.0,
+          λ k j hk hj.
+            let cases : (k < l) ⊎ (k ≡ l) = omega in
+            elim cases [
+              | inl less ↦ subst (λ r. abs r ≤ℝ qkv_bound) (sym (other k (pos + s) j less omega hj)) (e.1 k j less hj)
+              | inr same ↦ subst (λ m. abs (row cache' m (pos + s) j) ≤ℝ qkv_bound) (sym same) (rows.1 (pos + s) j omega hj)
+            ],
+          subst (λ m. PosFacts (meaning w) (entry tokens s) (pos + s) (λ k u. row cache' k u) m (vec (nth xs' s))) lsuc step))
+
+-- After the twelve blocks, every position is done.
+pub posn_done : (w : Weights) (tokens : List ℕ) (pos : ℕ) (cache0 cache : List Float) (xs : List (List Float))
+    → PosNLoop w tokens pos cache0 12 cache xs → AllRowsFit cache0 pos
+    → (AllRowsFit cache (pos + length tokens) × KeptBelow cache0 cache pos)
+      × ((s : ℕ) → s < length tokens
+          → StreamFits 12 (nth xs s) × PositionDone w cache cache (entry tokens s) (pos + s) (nth xs s))
+posn_done w tokens pos cache0 cache xs (le, cf, lx, kept, each) old =
+    (((cf, λ l u j hl hu hj.
+        let cases : (u < pos) ⊎ (pos ≤ u) = omega in
+        elim cases [
+          | inl lo ↦ subst (λ r. abs r ≤ℝ qkv_bound) (sym (kept l u j hl lo hj)) (old.1 l u j hl lo hj)
+          | inr hi ↦
+              let e : pos + (u - pos) ≡ u = omega in
+              subst (λ m. abs (row cache l m j) ≤ℝ qkv_bound) e ((each (u - pos) omega).1 l j hl hj)
+        ]),
+      kept),
+     λ s hs.
+       let e = each s hs in
+       (e.0, pos_done w (entry tokens s) (pos + s) cache cache (nth xs s) (le, e.0, cf, λ k u j hk hu hj. refl, e.1, e.2)))
+
+-- push1 with a fact in Type 0.
+pub push0 : (P : ℕ → List Float → Type 0) (out : List (List Float)) (v : List Float) (s : ℕ)
+    → length out ≡ s → ((t : ℕ) → t < s → P t (nth out t)) → P s v
+    → (length (out ++ (v ∷ [])) ≡ s + 1) × ((t : ℕ) → t < s + 1 → P t (nth (out ++ (v ∷ [])) t))
+push0 P out v s len done now =
+    let la = length-append out (v ∷ []) in
+    (omega,
+      λ t ht.
+        let cases : (t < s) ⊎ (t ≡ s) = omega in
+        elim cases [
+          | inl lo ↦ subst (λ L. P t L) (sym (get_or-append out (v ∷ []) [] t omega)) (done t lo)
+          | inr e ↦
+              let at : nth (out ++ (v ∷ [])) t ≡ v =
+                get_or-append_right out (v ∷ []) [] t omega
+                  ∙ ap (λ q. get_or (v ∷ []) q []) (let h : t - length out ≡ 0 = omega in h) in
+              subst (λ L. P t L) (sym at) (subst (λ k. P k v) (sym e) now)
+        ])
+
+-- Pushing token s onto the s before it, each with its fact.
+pub push_tok : (P : ℕ → ℕ → Type 1) (out : List ℕ) (v s : ℕ)
+    → length out ≡ s → ((t : ℕ) → t < s → P t (entry out t)) → P s v
+    → (length (out ++ (v ∷ [])) ≡ s + 1) × ((t : ℕ) → t < s + 1 → P t (entry (out ++ (v ∷ [])) t))
+push_tok P out v s len done now =
+    let la = length-append out (v ∷ []) in
+    (omega,
+      λ t ht.
+        let cases : (t < s) ⊎ (t ≡ s) = omega in
+        elim cases [
+          | inl lo ↦ subst (λ m. P t m) (pushed_below out v t omega) (done t lo)
+          | inr e ↦
+              let at : entry (out ++ (v ∷ [])) t ≡ v = ap (λ i. get_or (out ++ (v ∷ [])) i 0) (e ∙ sym len) ∙ pushed_at out v in
+              subst (λ m. P t m) (sym at) (subst (λ k. P k v) (sym e) now)
+        ])
+
+-- ---- glue_n
+
+pub glue_in : (x a xS aS w : List Float) (first size : ℕ) → x ≡ xS → a ≡ aS → length xS ≡ 768 → length aS ≡ size
+    → NearRowsAt xS w 768 first size aS → NearRowsAt x w (length x) first (length a) a
+glue_in x a xS aS w first size ex ea lx la near =
+    let n1 : NearRowsAt xS w (length xS) first (length aS) aS =
+      subst₂ (λ k m. NearRowsAt xS w k first m aS) (sym lx) (sym la) near in
+    subst₂ (λ X Y. NearRowsAt X w (length X) first (length Y) Y) (sym ex) (sym ea) n1
+
+pub glue_out : (x a b xS r w : List Float) (first size rest : ℕ) → x ≡ xS → length xS ≡ 768
+    → length a ≡ size → length b ≡ rest
+    → length r ≡ length a + length b → NearRowsAt x w (length x) first (length a + length b) r
+    → (length r ≡ size + rest) × NearRowsAt xS w 768 first (size + rest) r
+glue_out x a b xS r w first size rest ex lx la lb lr near =
+    let ls : length a + length b ≡ size + rest = ap₂ (λ p q. p + q) la lb in
+    let lx' : length x ≡ 768 = ap length ex ∙ lx in
+    (lr ∙ ls,
+      subst₂ (λ X k. NearRowsAt X w k first (size + rest) r) ex lx'
+        (subst (λ m. NearRowsAt x w (length x) first m r) ls near))
+
+-- ---- pass
+
+-- The pushed entry, and the ones before it.
+pub last_at : {A : Type 0} (out : List A) (v d : A) (t : ℕ) → length out ≡ t → get_or (out ++ (v ∷ [])) t d ≡ v
+last_at out v d t len =
+    get_or-append_right out (v ∷ []) d t omega ∙ ap (λ q. get_or (v ∷ []) q d) (let h : t - length out ≡ 0 = omega in h)
+
+pub before_at : {A : Type 0} (out : List A) (v d : A) (t : ℕ) → t < length out → get_or (out ++ (v ∷ [])) t d ≡ get_or out t d
+before_at out v d t lt = get_or-append out (v ∷ []) d t lt
+
+-- A position done from rows below pos that a later cache keeps is done from that cache too.
+pub done_kept : (w : Weights) (C0 C1 x : List Float) (token pos : ℕ) → KeptBelow C0 C1 pos
+    → PositionDone w C0 C1 token pos x → PositionDone w C1 C1 token pos x
+done_kept w C0 C1 x token pos kept d tokens ht (e, prefix, rows) =
+    d tokens ht (e, prefix, λ l u j hl hu hj. sym (kept l u j hl hu hj) ∙ rows l u j hl hu hj)
+
+-- One position.
+pub pass_one : (w : Weights) (C0 C1 x : List Float) (tokens : List ℕ) (pos tok a : ℕ) (X0 xs : List (List Float))
+    (B0 best : List ℕ)
+    → length tokens ≡ 1 → entry tokens 0 ≡ tok
+    → xs ≡ X0 ++ (x ∷ []) → length X0 ≡ 0 → best ≡ B0 ++ (a ∷ []) → length B0 ≡ 0
+    → AllRowsFit C1 (pos + 1) → KeptBelow C0 C1 pos → StreamFits 12 x
+    → PositionDone w C0 C1 tok pos x → a < 50257 → NextDone w x a
+    → PassDone w C0 C1 tokens pos xs best
+pass_one w C0 C1 x tokens pos tok a X0 xs B0 best lt et ex l0 eb b0 fit kept sx pd small nd =
+    let nx : nth xs 0 ≡ x = ap (λ L. nth L 0) ex ∙ last_at X0 x [] 0 l0 in
+    let nb : entry best 0 ≡ a = ap (λ L. entry L 0) eb ∙ last_at B0 a 0 0 b0 in
+    let a1 = ap length ex in
+    let a2 = length-append X0 (x ∷ []) in
+    let a3 = ap length eb in
+    let a4 = length-append B0 (a ∷ []) in
+    let lx : length xs ≡ length tokens = omega in
+    let lb : length best ≡ length tokens = omega in
+    let p0 : pos ≡ pos + 0 = omega in
+    let pd' : PositionDone w C1 C1 (entry tokens 0) (pos + 0) x =
+      subst₂ (λ t p. PositionDone w C1 C1 t p x) (sym et) p0 (done_kept w C0 C1 x tok pos kept pd) in
+    let q0 : StreamFits 12 (nth xs 0) × PositionDone w C1 C1 (entry tokens 0) (pos + 0) (nth xs 0)
+        × (entry best 0 < 50257) × NextDone w (nth xs 0) (entry best 0) =
+      subst₂ (λ X B. StreamFits 12 X × PositionDone w C1 C1 (entry tokens 0) (pos + 0) X × (B < 50257) × NextDone w X B)
+        (sym nx) (sym nb) (sx, pd', small, nd) in
+    let one : pos + 1 ≡ pos + length tokens = omega in
+    (subst (λ m. AllRowsFit C1 m) one fit, kept, lx, lb,
+      λ s hs.
+        let e : 0 ≡ s = omega in
+        subst (λ k. StreamFits 12 (nth xs k) × PositionDone w C1 C1 (entry tokens k) (pos + k) (nth xs k)
+            × (entry best k < 50257) × NextDone w (nth xs k) (entry best k)) e q0)
+
+-- Two positions.
+pub pass_two : (w : Weights) (C0 C1 x z : List Float) (tokens : List ℕ) (pos tok nxt a c : ℕ) (X0 xs : List (List Float))
+    (B0 best : List ℕ)
+    → length tokens ≡ 2 → entry tokens 0 ≡ tok → entry tokens 1 ≡ nxt
+    → xs ≡ (X0 ++ (x ∷ [])) ++ (z ∷ []) → length X0 ≡ 0 → best ≡ (B0 ++ (a ∷ [])) ++ (c ∷ []) → length B0 ≡ 0
+    → AllRowsFit C1 (pos + 2) → KeptBelow C0 C1 pos → StreamFits 12 x × StreamFits 12 z
+    → PositionDone w C0 C1 tok pos x → PositionDone w C1 C1 nxt (pos + 1) z
+    → a < 50257 × c < 50257 → NextDone w x a → NextDone w z c
+    → PassDone w C0 C1 tokens pos xs best
+pass_two w C0 C1 x z tokens pos tok nxt a c X0 xs B0 best lt et0 et1 ex l0 eb b0 fit kept (sx, sz) pdx pdz (sa, sc) ndx ndz =
+    let X1 : List (List Float) = X0 ++ (x ∷ []) in
+    let B1 : List ℕ = B0 ++ (a ∷ []) in
+    let m1 = length-append X0 (x ∷ []) in
+    let m2 = length-append B0 (a ∷ []) in
+    let lX1 : length X1 ≡ 1 = omega in
+    let lB1 : length B1 ≡ 1 = omega in
+    let nx0 : nth xs 0 ≡ x = ap (λ L. nth L 0) ex ∙ before_at X1 z [] 0 omega ∙ last_at X0 x [] 0 l0 in
+    let nx1 : nth xs 1 ≡ z = ap (λ L. nth L 1) ex ∙ last_at X1 z [] 1 lX1 in
+    let nb0 : entry best 0 ≡ a = ap (λ L. entry L 0) eb ∙ before_at B1 c 0 0 omega ∙ last_at B0 a 0 0 b0 in
+    let nb1 : entry best 1 ≡ c = ap (λ L. entry L 1) eb ∙ last_at B1 c 0 1 lB1 in
+    let a1 = ap length ex in
+    let a2 = length-append X1 (z ∷ []) in
+    let a3 = ap length eb in
+    let a4 = length-append B1 (c ∷ []) in
+    let lx : length xs ≡ length tokens = omega in
+    let lb : length best ≡ length tokens = omega in
+    let p0 : pos ≡ pos + 0 = omega in
+    let pd0 : PositionDone w C1 C1 (entry tokens 0) (pos + 0) x =
+      subst₂ (λ t p. PositionDone w C1 C1 t p x) (sym et0) p0 (done_kept w C0 C1 x tok pos kept pdx) in
+    let pd1 : PositionDone w C1 C1 (entry tokens 1) (pos + 1) z = subst (λ t. PositionDone w C1 C1 t (pos + 1) z) (sym et1) pdz in
+    let Q : ℕ → Type 1 = λ k. StreamFits 12 (nth xs k) × PositionDone w C1 C1 (entry tokens k) (pos + k) (nth xs k)
+        × (entry best k < 50257) × NextDone w (nth xs k) (entry best k) in
+    let q0 : Q 0 =
+      subst₂ (λ X B. StreamFits 12 X × PositionDone w C1 C1 (entry tokens 0) (pos + 0) X × (B < 50257) × NextDone w X B)
+        (sym nx0) (sym nb0) (sx, pd0, sa, ndx) in
+    let q1 : Q 1 =
+      subst₂ (λ X B. StreamFits 12 X × PositionDone w C1 C1 (entry tokens 1) (pos + 1) X × (B < 50257) × NextDone w X B)
+        (sym nx1) (sym nb1) (sz, pd1, sc, ndz) in
+    let two : pos + 2 ≡ pos + length tokens = omega in
+    (subst (λ m. AllRowsFit C1 m) two fit, kept, lx, lb,
+      λ s hs.
+        let cases : (s ≡ 0) ⊎ (s ≡ 1) = omega in
+        elim cases [
+          | inl e ↦ subst (λ k. Q k) (sym e) q0
+          | inr e ↦ subst (λ k. Q k) (sym e) q1
+        ])
+
+-- More positions, by position_n and next_tokens_n.
+pub pass_many : (w : Weights) (C0 C1 : List Float) (tokens : List ℕ) (pos : ℕ) (xs xs' : List (List Float)) (best : List ℕ)
+    → xs' ≡ xs
+    → AllRowsFit C1 (pos + length tokens) × KeptBelow C0 C1 pos
+    → length xs ≡ length tokens
+    → ((s : ℕ) → s < length tokens → StreamFits 12 (nth xs s) × PositionDone w C1 C1 (entry tokens s) (pos + s) (nth xs s))
+    → length best ≡ length xs'
+    → ((s : ℕ) → s < length xs' → (entry best s < 50257) × NextDone w (nth xs' s) (entry best s))
+    → PassDone w C0 C1 tokens pos xs best
+pass_many w C0 C1 tokens pos xs xs' best e fk lx facts lb nt =
+    let lx' : length xs' ≡ length tokens = ap length e ∙ lx in
+    (fk.0, fk.1, lx, lb ∙ lx',
+      λ s hs.
+        let p = facts s hs in
+        let q = nt s omega in
+        (p.0, p.1, q.0, subst (λ X. NextDone w (nth X s) (entry best s)) e q.1))
+
+-- ---- generate
+
+abbrev pub bnat : Bool → ℕ
+bnat b = cond b 1 0
+
+-- false is not true.
+pub false_true : {T : Type 0} → false ≡ true → T
+false_true h =
+    let e : bnat false ≡ bnat true = ap bnat h in
+    let e1 : bnat false ≡ 0 = refl in
+    let e2 : bnat true ≡ 1 = refl in
+    absurd omega
+
+-- One token kept: the position at pos is done from rows ready below it, and its first best is a.
+pub gen_one : (w : Weights) (prompt out out' : List ℕ) (i i' pos pos' token a : ℕ) (C x : List Float)
+    → 0 < length prompt → length out ≡ i → InVocab out → Continues w prompt out
+    → pos ≡ length prompt - 1 + i → Ready w (joined_at prompt out) pos C
+    → joined_at prompt out pos ≡ token
+    → PositionDone w C C token pos x → StreamFits 12 x → NextDone w x a → a < 50257
+    → out' ≡ out ++ (a ∷ []) → i' ≡ i + 1 → pos' ≡ pos + 1
+    → (length out' ≡ i') × InVocab out' × Continues w prompt out' × (pos' ≡ length prompt - 1 + i')
+      × Ready w (joined_at prompt out') pos' C × (joined_at prompt out' pos' ≡ a)
+gen_one w prompt out out' i i' pos pos' token a C x nonempty len vocab cont hpos ready htok pd sx nd ha eo ei ep =
+    let comp = computed_of w (joined_at prompt out) pos token C C x ready htok pd sx in
+    let g1 = gen_next w prompt out a pos i C x nonempty hpos len vocab cont comp nd ha in
+    let len1 : length (out ++ (a ∷ [])) ≡ i + 1 = length-append out (a ∷ []) ∙ ap (λ m. m + 1) len in
+    let comp1 = computed_push w prompt out a (pos + 1) C x nonempty omega comp in
+    let ready1 = ready_of w (joined_at prompt (out ++ (a ∷ []))) (pos + 1) C x comp1 in
+    let at1 : joined_at prompt (out ++ (a ∷ [])) (pos + 1) ≡ a = joined_pushed prompt out a (pos + 1) nonempty omega in
+    let hp1 : pos + 1 ≡ length prompt - 1 + (i + 1) = omega in
+    let li : length (out ++ (a ∷ [])) ≡ i' = len1 ∙ sym ei in
+    let pp : pos' ≡ length prompt - 1 + i' = ep ∙ hp1 ∙ ap (λ m. length prompt - 1 + m) (sym ei) in
+    let rd : Ready w (joined_at prompt (out ++ (a ∷ []))) pos' C =
+      subst (λ m. Ready w (joined_at prompt (out ++ (a ∷ []))) m C) (sym ep) ready1 in
+    let at' : joined_at prompt (out ++ (a ∷ [])) pos' ≡ a = ap (λ m. joined_at prompt (out ++ (a ∷ [])) m) ep ∙ at1 in
+    subst (λ q. (length q ≡ i') × InVocab q × Continues w prompt q × (pos' ≡ length prompt - 1 + i')
+        × Ready w (joined_at prompt q) pos' C × (joined_at prompt q pos' ≡ a)) (sym eo)
+      (li, g1.0, g1.1, pp, rd, at')
+
+-- Ready below pos from one cache is ready from another that keeps those rows.
+pub ready_kept : (w : Weights) (tokens : ℕ → ℕ) (pos : ℕ) (C0 C1 : List Float)
+    → KeptBelow C0 C1 pos → Ready w tokens pos C0 → Ready w tokens pos C1
+ready_kept w tokens pos C0 C1 kept (e, prefix, rows) =
+    (e, prefix, λ l u j hl hu hj. kept l u j hl hu hj ∙ rows l u j hl hu hj)

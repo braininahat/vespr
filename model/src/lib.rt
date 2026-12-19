@@ -6,7 +6,7 @@
 
 #![targets("x86_64-linux")]
 
-use blocks::{block, block2};
+use blocks::{block, block2, block_n, dots_n};
 use kernels::{add, dots, dots2, first_best, put_rows};
 use layout::Weights;
 use norm::layer_norm;
@@ -28,6 +28,7 @@ where
     requires shaped { specs.Shaped w.now }
     requires cache { specs.AllRowsFit cache.old pos }
     ensures cache { specs.AllRowsFit cache.new (pos + 1) }
+    ensures kept { specs.KeptBelow cache.old cache.new pos }
     ensures output { specs.StreamFits 12 result }
     ensures facts { specs.PositionDone w.now cache.old cache.new token pos result }
     total_if { 2 < this-call.lock_limit }
@@ -164,6 +165,7 @@ where
     requires shaped { specs.Shaped w.now }
     requires cache { specs.AllRowsFit cache.old pos }
     ensures cache { specs.AllRowsFit cache.new (pos + 2) }
+    ensures kept { specs.KeptBelow cache.old cache.new pos }
     ensures output { specs.StreamFits 12 result.0 × specs.StreamFits 12 result.1 }
     ensures facts { specs.PositionDone w.now cache.old cache.new token pos result.0 }
     ensures facts_z { specs.PositionDone w.now cache.new cache.new next (pos + 1) result.1 }
@@ -302,10 +304,96 @@ fn guess(prompt: &[u32], out: &[u32], pos: usize) -> usize
     in_vocab(here)
 }
 
+
+/// The token at pos, then guesses at the ones after it, up to most tokens in all: the tokens that
+/// followed the last earlier occurrence of the last two tokens, or failing that of the last one
+/// (then at most one guess). Any guess will do: a wrong one costs only time.
+fn drafts(prompt: &[u32], out: &[u32], pos: usize, here: usize, most: usize) -> Vec<usize>
+    requires { 0 < length prompt.now × pos < length prompt.now + length out.now × here < 50257 × 0 < most }
+    requires small { pos < 1024 × most ≤ 8 }
+    ensures { 0 < length result × length result ≤ most }
+    ensures first { specs.entry result 0 ≡ here }
+    ensures vocab { (k : ℕ) → k < length result → specs.entry result k < 50257 }
+    total_if { ⊤ }
+    panics_only_if { ⊥ }
+{
+    let mut d: Vec<usize> = Vec::new();
+    d.push(here);
+    let mut found = 0;
+    let mut at = 0;
+    let mut j = pos;
+    while j > 0 {
+        j -= 1;
+        if token_at(prompt, out, j) == here {
+            if found == 0 {
+                found = 1;
+                at = j;
+            }
+            if j > 0 {
+                if token_at(prompt, out, j - 1) == token_at(prompt, out, pos - 1) {
+                    found = 2;
+                    at = j;
+                    j = 0;
+                }
+            }
+        }
+    }
+    let k = if found == 1 { if most < 2 { most } else { 2 } } else { most };
+    if found != 0 {
+        let mut t = 1;
+        while t < k {
+            if at + t <= pos {
+                d.push(in_vocab(token_at(prompt, out, at + t)));
+            }
+            t += 1;
+        }
+    }
+    d
+}
+
+/// Positions in a pass at most.
+const MAX_WIDTH: usize = 4;
+
+/// The positions pos to pos + n − 1 for the n tokens there, and the first best after each: by
+/// `position` and `next_token` for one, by `position2` and `next_tokens2` for two, and by
+/// `position_n` and `next_tokens_n` for more.
+pub fn pass<level k>(w: &Weights, cache: &mut Vec<f32>, tokens: &[usize], pos: usize) -> (Vec<Vec<f32>>, Vec<usize>)
+where
+    k >= 1,
+    logic k
+    requires { 0 < length tokens.now × length tokens.now ≤ 8 × pos + length tokens.now ≤ 1024 }
+    requires vocab { (s : ℕ) → s < length tokens.now → specs.entry tokens.now s < 50257 }
+    requires shaped { specs.Shaped w.now }
+    requires cache { specs.AllRowsFit cache.old pos }
+    ensures { specs.PassDone w.now cache.old cache.new tokens.now pos result.0 result.1 }
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    let mut xs: Vec<Vec<f32>> = Vec::new();
+    let mut best: Vec<usize> = Vec::new();
+    if tokens.len() == 1 {
+        let x = position(w, cache, tokens[0], pos);
+        best.push(next_token(w, x.as_slice()));
+        xs.push(x);
+    } else if tokens.len() == 2 {
+        let (x, z) = position2(w, cache, tokens[0], tokens[1], pos);
+        let (a, c) = next_tokens2(w, x.as_slice(), z.as_slice());
+        best.push(a);
+        best.push(c);
+        xs.push(x);
+        xs.push(z);
+    } else {
+        xs = position_n(w, cache, tokens, pos);
+        best = next_tokens_n(w, xs.as_slice());
+    }
+    (xs, best)
+}
+
 /// n tokens after the prompt, each the first best by a Faithful evaluation of everything before
-/// it. The cache is kept across tokens. Each pass computes two positions: the last one, whose token
-/// is known, and the one after it, for a guess at the next token; the next token comes from the
-/// first, and if it is the guess, the token after it comes from the second.
+/// it. The cache is kept across tokens. Each pass computes the last position, whose token is known,
+/// and the positions after it for drafts at the tokens there; the first best after each position
+/// is kept as long as the drafts before it were. A pass takes one position more than the last one
+/// kept, two after a pass of one, and MAX_WIDTH after one that kept all its drafts.
 pub fn generate<level k>(w: &Weights, prompt: &[u32], n: usize) -> Vec<u32>
 where
     k >= 1,
@@ -327,21 +415,211 @@ where
         pos += 1;
     }
     let mut i = 0;
+    let mut width = 2;
     while i < n {
+        let most = if width < n - i { width } else { n - i };
         let token = token_at(prompt, out.as_slice(), pos);
-        let next = guess(prompt, out.as_slice(), pos);
-        let (x, z) = position2(w, &mut cache, token, next, pos);
-        let (a, c) = next_tokens2(w, x.as_slice(), z.as_slice());
-        out.push(a as u32);
-        i += 1;
-        pos += 1;
-        if a == next {
-            if i < n {
-                out.push(c as u32);
-                i += 1;
-                pos += 1;
+        let d = drafts(prompt, out.as_slice(), pos, token, most);
+        let (xs, best) = pass(w, &mut cache, d.as_slice(), pos);
+        let mut j = 0;
+        let mut go = true;
+        while go {
+            out.push(best[j] as u32);
+            i += 1;
+            pos += 1;
+            j += 1;
+            if j == d.len() {
+                go = false;
+            } else if best[j - 1] != d[j] {
+                go = false;
             }
+        }
+        if j < d.len() {
+            width = j;
+        } else if width == 1 {
+            width = 2;
+        } else {
+            width = MAX_WIDTH;
         }
     }
     out
+}
+
+// ---- Several positions per pass
+
+/// All twelve blocks at positions pos to pos + n − 1, for the n tokens there: fills the cache's
+/// rows at all of them, and returns the streams after the last block. Each block reads its weights
+/// once for all of them. The rows after pos stand for whatever tokens put the given ones there, so
+/// they are kept only as far as those tokens turn out to be next.
+pub fn position_n<level k>(w: &Weights, cache: &mut Vec<f32>, tokens: &[usize], pos: usize) -> Vec<Vec<f32>>
+where
+    k >= 1,
+    logic k
+    requires { 0 < length tokens.now × length tokens.now ≤ 8 × pos + length tokens.now ≤ 1024 }
+    requires vocab { (s : ℕ) → s < length tokens.now → specs.entry tokens.now s < 50257 }
+    requires shaped { specs.Shaped w.now }
+    requires cache { specs.AllRowsFit cache.old pos }
+    ensures cache { specs.AllRowsFit cache.new (pos + length tokens.now) × specs.KeptBelow cache.old cache.new pos }
+    ensures { length result ≡ length tokens.now }
+    ensures facts {
+        (s : ℕ) → s < length tokens.now
+        → specs.StreamFits 12 (specs.nth result s)
+          × specs.PositionDone w.now cache.new cache.new (specs.entry tokens.now s) (pos + s) (specs.nth result s)
+    }
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    let mut xs: Vec<Vec<f32>> = Vec::new();
+    let mut s = 0;
+    while s < tokens.len() {
+        let mut x = vec![0.0f32; 768];
+        add(w.wte.as_slice(), tokens[s] * 768, w.wpe.as_slice(), (pos + s) * 768, x.as_mut_slice());
+        xs.push(x);
+        s += 1;
+    }
+    let mut l = 0;
+    while l < 12 {
+        xs = block_n(&w.blocks[l], cache.as_mut_slice(), l, pos, xs.as_slice());
+        l += 1;
+    }
+    xs
+}
+
+/// `glue` with borrowed lists.
+#[total]
+fn glue_s<level k>(x: &[f32], w: &[f32], first: usize, a: &[f32], b: &[f32]) -> Vec<f32>
+where
+    k >= 1,
+    logic k
+    requires near_a { specs.NearRowsAt x.now w.now (length x.now) first (length a.now) a.now }
+    requires near_b { specs.NearRowsAt x.now w.now (length x.now) (first + length a.now) (length b.now) b.now }
+    ensures { length result ≡ length a.now + length b.now }
+    ensures near { specs.NearRowsAt x.now w.now (length x.now) first (length a.now + length b.now) result }
+{
+    let mut out = vec![0.0f32; a.len() + b.len()];
+    put_rows(x, w, first, out.as_mut_slice(), 0, a);
+    put_rows(x, w, first, out.as_mut_slice(), a.len(), b);
+    out
+}
+
+/// `glue` for every input of xs.
+#[total]
+fn glue_n<level k>(xs: &[Vec<f32>], w: &[f32], first: usize, size: usize, rest: usize, a: &[Vec<f32>], b: &[Vec<f32>]) -> Vec<Vec<f32>>
+where
+    k >= 1,
+    logic k
+    requires { length a.now ≡ length xs.now × length b.now ≡ length xs.now }
+    requires near {
+        (s : ℕ) → s < length xs.now
+        → (length (specs.nth xs.now s) ≡ 768)
+          × (length (specs.nth a.now s) ≡ size) × specs.NearRowsAt (specs.nth xs.now s) w.now 768 first size (specs.nth a.now s)
+          × (length (specs.nth b.now s) ≡ rest)
+          × specs.NearRowsAt (specs.nth xs.now s) w.now 768 (first + size) rest (specs.nth b.now s)
+    }
+    ensures { length result ≡ length xs.now }
+    ensures near {
+        (s : ℕ) → s < length xs.now
+        → (length (specs.nth result s) ≡ size + rest)
+          × specs.NearRowsAt (specs.nth xs.now s) w.now 768 first (size + rest) (specs.nth result s)
+    }
+{
+    let ns = xs.len();
+    let mut out: Vec<Vec<f32>> = Vec::new();
+    let mut s = 0;
+    while s < ns {
+        out.push(glue_s(xs[s].as_slice(), w, first, a[s].as_slice(), b[s].as_slice()));
+        s += 1;
+    }
+    out
+}
+
+/// `span` for every input of xs: each thread reads its rows of w once for all of them.
+fn span_n<level k>(xs: &[Vec<f32>], w: &[f32], first: usize, count: usize, ways: usize) -> Vec<Vec<f32>>
+where
+    k >= 1,
+    logic k
+    requires { 0 < length xs.now × length xs.now ≤ 8 × 0 < ways × count ≤ 65536 }
+    requires sizes { (s : ℕ) → s < length xs.now → length (specs.nth xs.now s) ≡ 768 }
+    requires fits { (s : ℕ) → s < length xs.now → specs.RowsFit (specs.nth xs.now s) w.now 768 (first + count) }
+    ensures { length result ≡ length xs.now }
+    ensures near {
+        (s : ℕ) → s < length xs.now
+        → (length (specs.nth result s) ≡ count) × specs.NearRowsAt (specs.nth xs.now s) w.now 768 first count (specs.nth result s)
+    }
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    if ways == 1 {
+        return dots_n(xs, w, first, count);
+    }
+    let size = count / ways;
+    let (a, b) = thread::join(
+        ||
+            requires {
+                0 < length xs.now × length xs.now ≤ 8 × size.now ≤ 65536
+                  × ((s : ℕ) → s < length xs.now → length (specs.nth xs.now s) ≡ 768)
+                  × ((s : ℕ) → s < length xs.now → specs.RowsFit (specs.nth xs.now s) w.now 768 (first.now + size.now))
+            }
+            ensures {
+                (length result ≡ length xs.now)
+                  × ((s : ℕ) → s < length xs.now
+                      → (length (specs.nth result s) ≡ size.now)
+                        × specs.NearRowsAt (specs.nth xs.now s) w.now 768 first.now size.now (specs.nth result s))
+            }
+            total_if { ⊤ }
+            panics_only_if { ⊥ }
+        { dots_n(xs, w, first, size) },
+        ||
+            requires {
+                0 < length xs.now × length xs.now ≤ 8 × 1 < ways.now × size.now ≤ count.now × count.now ≤ 65536
+                  × ((s : ℕ) → s < length xs.now → length (specs.nth xs.now s) ≡ 768)
+                  × ((s : ℕ) → s < length xs.now → specs.RowsFit (specs.nth xs.now s) w.now 768 (first.now + count.now))
+            }
+            ensures {
+                (length result ≡ length xs.now)
+                  × ((s : ℕ) → s < length xs.now
+                      → (length (specs.nth result s) ≡ count.now - size.now)
+                        × specs.NearRowsAt (specs.nth xs.now s) w.now 768 (first.now + size.now) (count.now - size.now)
+                            (specs.nth result s))
+            }
+            total_if { 2 < this-call.lock_limit }
+            panics_only_if { ⊥ }
+        { span_n(xs, w, first + size, count - size, ways - 1) },
+    );
+    glue_n(xs, w, first, size, count - size, a.as_slice(), b.as_slice())
+}
+
+/// `next_token` for every stream of xs: wte is read once for all of them.
+pub fn next_tokens_n<level k>(w: &Weights, xs: &[Vec<f32>]) -> Vec<usize>
+where
+    k >= 1,
+    logic k
+    requires { 0 < length xs.now × length xs.now ≤ 8 }
+    requires shaped { specs.Shaped w.now }
+    requires input { (s : ℕ) → s < length xs.now → specs.StreamFits 12 (specs.nth xs.now s) }
+    ensures { length result ≡ length xs.now }
+    ensures facts {
+        (s : ℕ) → s < length xs.now
+        → (specs.entry result s < 50257) × specs.NextDone w.now (specs.nth xs.now s) (specs.entry result s)
+    }
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    let ns = xs.len();
+    let mut ls: Vec<Vec<f32>> = Vec::new();
+    let mut s = 0;
+    while s < ns {
+        let mut lx = vec![0.0f32; 768];
+        layer_norm(xs[s].as_slice(), w.ln_f_g.as_slice(), w.ln_f_b.as_slice(), lx.as_mut_slice());
+        ls.push(lx);
+        s += 1;
+    }
+    let gs = span_n(ls.as_slice(), w.wte.as_slice(), 0, 50257, THREADS);
+    let mut best: Vec<usize> = Vec::new();
+    let mut s = 0;
+    while s < ns {
+        best.push(first_best(gs[s].as_slice()));
+        s += 1;
+    }
+    best
 }

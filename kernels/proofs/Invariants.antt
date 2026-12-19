@@ -6,7 +6,9 @@ from native.List use length
 from Rattle.kernels.crate.given use
     dense_cols-given, put_cols-given, dense_one-given, dot-given, dot_cols-given, dots_from-given, dots-given, put_rows-given, add-given, first_best-given,
     dense_rows-given, seg_join-given, seg_finish-given, put_all-given,
-    dense_cols2-given, dense_rows2-given, dots2-given
+    dense_cols2-given, dense_rows2-given, dots2-given,
+    cols8-given, cols1-given, segs8-given, segs1-given, rows4-given, put_bias-given, put_zero-given
+from Rattle.kernels.specs use DenseAcc, SameOut
 from Rattle.kernels.specs use ColAcc, DotAcc, NearRowsFrom, NearRowsAt, RowAcc, PartialAt, NearDenseAt, tol1, BestUpto, IsFinite, NearAddUpto, NearDenseUpto, dot_size, dot_upto, real, size_upto, tol, value_upto
 from Rattle.kernels.specs use SegAt, SegOne, zero
 from native.List use get_or
@@ -329,4 +331,80 @@ dots2 = record {
       × (now.m ≡ length now.args.v.old)
       × NearRowsAt now.z.now now.w.now now.n now.first now.u now.v.old;
   loop-u-2-measure = λ now. now.m - now.u;
+}
+
+-- Entries o + q below k hold i + 8 rows' terms, the rest still i; only entries o to o + c − 1 changed.
+abbrev pub cols8 {𝓁} : cols8-given {𝓁, _}
+cols8 = record {
+  loop-k = λ now.
+    (now.k ≤ now.c)
+      × ((q : ℕ) → q < now.k
+          → DenseAcc now.x.now now.w.now now.b.now now.m (now.first + q) (now.i + 8) (get_or now.ys.old (now.o + q) zero))
+      × ((q : ℕ) → now.k ≤ q → q < now.c
+          → DenseAcc now.x.now now.w.now now.b.now now.m (now.first + q) now.i (get_or now.ys.old (now.o + q) zero))
+      × SameOut now.args.ys.old now.ys.old now.o now.c;
+  loop-k-measure = λ now. now.c - now.k;
+}
+
+abbrev pub cols1 {𝓁} : cols1-given {𝓁, _}
+cols1 = record {
+  loop-k = λ now.
+    (now.k ≤ now.c)
+      × ((q : ℕ) → q < now.k
+          → DenseAcc now.x.now now.w.now now.b.now now.m (now.first + q) (now.i + 1) (get_or now.ys.old (now.o + q) zero))
+      × ((q : ℕ) → now.k ≤ q → q < now.c
+          → DenseAcc now.x.now now.w.now now.b.now now.m (now.first + q) now.i (get_or now.ys.old (now.o + q) zero))
+      × SameOut now.args.ys.old now.ys.old now.o now.c;
+  loop-k-measure = λ now. now.c - now.k;
+}
+
+abbrev pub segs8 {𝓁} : segs8-given {𝓁, _}
+segs8 = record {
+  loop-k = λ now.
+    (now.k ≤ now.m)
+      × ((q : ℕ) → q < now.k → SegOne now.x.now now.w.now now.m now.r q (now.i + 8) 0 (get_or now.ys.old (now.o + q) zero))
+      × ((q : ℕ) → now.k ≤ q → q < now.m → SegOne now.x.now now.w.now now.m now.r q now.i 0 (get_or now.ys.old (now.o + q) zero))
+      × SameOut now.args.ys.old now.ys.old now.o now.m;
+  loop-k-measure = λ now. now.m - now.k;
+}
+
+abbrev pub segs1 {𝓁} : segs1-given {𝓁, _}
+segs1 = record {
+  loop-k = λ now.
+    (now.k ≤ now.m)
+      × ((q : ℕ) → q < now.k → SegOne now.x.now now.w.now now.m now.r q (now.i + 1) 0 (get_or now.ys.old (now.o + q) zero))
+      × ((q : ℕ) → now.k ≤ q → q < now.m → SegOne now.x.now now.w.now now.m now.r q now.i 0 (get_or now.ys.old (now.o + q) zero))
+      × SameOut now.args.ys.old now.ys.old now.o now.m;
+  loop-k-measure = λ now. now.m - now.k;
+}
+
+-- After i trips, accumulator q holds the first i terms of the row that starts at rq.
+abbrev pub rows4 {𝓁} : rows4-given {𝓁, _}
+rows4 = record {
+  loop-i = λ now.
+    (now.i ≤ now.n) × (now.n ≡ length now.x.now)
+      × RowAcc now.x.now now.w.now now.r0 now.i now.a0
+      × RowAcc now.x.now now.w.now now.r1 now.i now.a1
+      × RowAcc now.x.now now.w.now now.r2 now.i now.a2
+      × RowAcc now.x.now now.w.now now.r3 now.i now.a3;
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub put_bias {𝓁} : put_bias-given {𝓁, _}
+put_bias = record {
+  loop-j = λ now.
+    (now.j ≤ now.c)
+      × ((q : ℕ) → q < now.j
+          → DenseAcc now.x.now now.w.now now.b.now (length now.b.now) (now.first + q) 0 (get_or now.ys.old (now.o + q) zero))
+      × SameOut now.args.ys.old now.ys.old now.o now.c;
+  loop-j-measure = λ now. now.c - now.j;
+}
+
+abbrev pub put_zero {𝓁} : put_zero-given {𝓁, _}
+put_zero = record {
+  loop-j = λ now.
+    (now.j ≤ now.m)
+      × ((q : ℕ) → q < now.j → SegOne now.x.now now.w.now now.m now.r q 0 0 (get_or now.ys.old (now.o + q) zero))
+      × SameOut now.args.ys.old now.ys.old now.o now.m;
+  loop-j-measure = λ now. now.m - now.j;
 }

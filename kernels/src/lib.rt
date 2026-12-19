@@ -766,3 +766,211 @@ where
         u += 1;
     }
 }
+
+// ---- Several inputs at once. The callers keep one output list for all inputs, input s's
+// entries from an offset on, and run these kernels for each input in turn on the same rows of w:
+// the rows come from memory for the first input and from the core's cache for the others.
+
+/// Rows i to i + 7 of w against x, for outputs first to first + c − 1 of a dense layer with m
+/// outputs: entry o + k of ys gains x[i + q] · w[(i + q)·m + first + k] for q = 0 to 7, in that
+/// order, as `dense_cols` adds them. Entries outside o to o + c − 1 stay as they were.
+#[total]
+pub fn cols8<level l>(x: &[f32], w: &[f32], b: &[f32], m: usize, first: usize, i: usize, ys: &mut [f32], o: usize, c: usize)
+where
+    l >= 1,
+    logic l
+    requires { i + 8 ≤ length x.now × o + c ≤ length ys.old × first + c ≤ m × length w.now ≡ length x.now * m }
+    requires fits { (q : ℕ) → q < c → specs.DenseFits x.now w.now b.now m (first + q) }
+    requires acc { specs.AccsAt x.now w.now b.now m first c i ys.old o }
+    ensures acc { specs.AccsAt x.now w.now b.now m first c (i + 8) ys.new o }
+    ensures kept { specs.SameOut ys.old ys.new o c }
+{
+    let x0 = x[i];
+    let x1 = x[i + 1];
+    let x2 = x[i + 2];
+    let x3 = x[i + 3];
+    let x4 = x[i + 4];
+    let x5 = x[i + 5];
+    let x6 = x[i + 6];
+    let x7 = x[i + 7];
+    let r0 = i * m + first;
+    let r1 = (i + 1) * m + first;
+    let r2 = (i + 2) * m + first;
+    let r3 = (i + 3) * m + first;
+    let r4 = (i + 4) * m + first;
+    let r5 = (i + 5) * m + first;
+    let r6 = (i + 6) * m + first;
+    let r7 = (i + 7) * m + first;
+    let mut k = 0;
+    while k < c {
+        let a0 = x0.mul_add(w[r0 + k], ys[o + k]);
+        let a1 = x1.mul_add(w[r1 + k], a0);
+        let a2 = x2.mul_add(w[r2 + k], a1);
+        let a3 = x3.mul_add(w[r3 + k], a2);
+        let a4 = x4.mul_add(w[r4 + k], a3);
+        let a5 = x5.mul_add(w[r5 + k], a4);
+        let a6 = x6.mul_add(w[r6 + k], a5);
+        ys[o + k] = x7.mul_add(w[r7 + k], a6);
+        k += 1;
+    }
+}
+
+/// Row i of w against x, as `cols8` for one row.
+#[total]
+pub fn cols1<level l>(x: &[f32], w: &[f32], b: &[f32], m: usize, first: usize, i: usize, ys: &mut [f32], o: usize, c: usize)
+where
+    l >= 1,
+    logic l
+    requires { i < length x.now × o + c ≤ length ys.old × first + c ≤ m × length w.now ≡ length x.now * m }
+    requires fits { (q : ℕ) → q < c → specs.DenseFits x.now w.now b.now m (first + q) }
+    requires acc { specs.AccsAt x.now w.now b.now m first c i ys.old o }
+    ensures acc { specs.AccsAt x.now w.now b.now m first c (i + 1) ys.new o }
+    ensures kept { specs.SameOut ys.old ys.new o c }
+{
+    let xi = x[i];
+    let row = i * m + first;
+    let mut k = 0;
+    while k < c {
+        ys[o + k] = xi.mul_add(w[row + k], ys[o + k]);
+        k += 1;
+    }
+}
+
+/// Rows r + i to r + i + 7 of w, which has m columns, against entries i to i + 7 of x: entry
+/// o + k of ys gains x[i + q] · w[(r + i + q)·m + k] for q = 0 to 7, in that order, for every
+/// k < m, as `dense_rows` adds them. Entries outside o to o + m − 1 stay as they were.
+#[total]
+pub fn segs8<level l>(x: &[f32], w: &[f32], m: usize, r: usize, i: usize, ys: &mut [f32], o: usize)
+where
+    l >= 1,
+    logic l
+    requires { i + 8 ≤ length x.now × o + m ≤ length ys.old }
+    requires fits { specs.SegFits x.now w.now m r }
+    requires acc { specs.SegsAt x.now w.now m r i ys.old o }
+    ensures acc { specs.SegsAt x.now w.now m r (i + 8) ys.new o }
+    ensures kept { specs.SameOut ys.old ys.new o m }
+{
+    let x0 = x[i];
+    let x1 = x[i + 1];
+    let x2 = x[i + 2];
+    let x3 = x[i + 3];
+    let x4 = x[i + 4];
+    let x5 = x[i + 5];
+    let x6 = x[i + 6];
+    let x7 = x[i + 7];
+    let r0 = (r + i) * m;
+    let r1 = (r + i + 1) * m;
+    let r2 = (r + i + 2) * m;
+    let r3 = (r + i + 3) * m;
+    let r4 = (r + i + 4) * m;
+    let r5 = (r + i + 5) * m;
+    let r6 = (r + i + 6) * m;
+    let r7 = (r + i + 7) * m;
+    let mut k = 0;
+    while k < m {
+        let a0 = x0.mul_add(w[r0 + k], ys[o + k]);
+        let a1 = x1.mul_add(w[r1 + k], a0);
+        let a2 = x2.mul_add(w[r2 + k], a1);
+        let a3 = x3.mul_add(w[r3 + k], a2);
+        let a4 = x4.mul_add(w[r4 + k], a3);
+        let a5 = x5.mul_add(w[r5 + k], a4);
+        let a6 = x6.mul_add(w[r6 + k], a5);
+        ys[o + k] = x7.mul_add(w[r7 + k], a6);
+        k += 1;
+    }
+}
+
+/// Row r + i of w against entry i of x, as `segs8` for one row.
+#[total]
+pub fn segs1<level l>(x: &[f32], w: &[f32], m: usize, r: usize, i: usize, ys: &mut [f32], o: usize)
+where
+    l >= 1,
+    logic l
+    requires { i < length x.now × o + m ≤ length ys.old }
+    requires fits { specs.SegFits x.now w.now m r }
+    requires acc { specs.SegsAt x.now w.now m r i ys.old o }
+    ensures acc { specs.SegsAt x.now w.now m r (i + 1) ys.new o }
+    ensures kept { specs.SameOut ys.old ys.new o m }
+{
+    let xi = x[i];
+    let row = (r + i) * m;
+    let mut k = 0;
+    while k < m {
+        ys[o + k] = xi.mul_add(w[row + k], ys[o + k]);
+        k += 1;
+    }
+}
+
+/// The four rows of w from o, each n = x.len() long, against x: entry at + q of ys becomes
+/// Σᵢ x[i] · w[o + q·n + i], with the fused multiply-adds of `dot`. Entries outside at to at + 3
+/// stay as they were.
+#[total]
+pub fn rows4<level l>(x: &[f32], w: &[f32], o: usize, ys: &mut [f32], at: usize)
+where
+    l >= 1,
+    logic l
+    requires { at + 4 ≤ length ys.old × o + 4 * length x.now ≤ length w.now }
+    requires fits { (q : ℕ) → q < 4 → specs.DotFits x.now 0 1 w.now (o + q * length x.now) 1 (length x.now) }
+    ensures near { specs.Near4 x.now w.now o (length x.now) ys.new at }
+    ensures kept { specs.SameOut ys.old ys.new at 4 }
+{
+    let n = x.len();
+    let r0 = o;
+    let r1 = o + n;
+    let r2 = o + 2 * n;
+    let r3 = o + 3 * n;
+    let mut a0 = 0.0f32;
+    let mut a1 = 0.0f32;
+    let mut a2 = 0.0f32;
+    let mut a3 = 0.0f32;
+    let mut i = 0;
+    while i < n {
+        let xi = x[i];
+        a0 = xi.mul_add(w[r0 + i], a0);
+        a1 = xi.mul_add(w[r1 + i], a1);
+        a2 = xi.mul_add(w[r2 + i], a2);
+        a3 = xi.mul_add(w[r3 + i], a3);
+        i += 1;
+    }
+    ys[at] = a0;
+    ys[at + 1] = a1;
+    ys[at + 2] = a2;
+    ys[at + 3] = a3;
+}
+
+/// Entries o to o + c − 1 of ys become the bias of outputs first to first + c − 1: their sums of
+/// no terms yet. Entries outside them stay as they were.
+#[total]
+pub fn put_bias<level l>(x: &[f32], w: &[f32], b: &[f32], first: usize, ys: &mut [f32], o: usize, c: usize)
+where
+    l >= 1,
+    logic l
+    requires { o + c ≤ length ys.old × first + c ≤ length b.now }
+    requires fits { (q : ℕ) → q < c → specs.DenseFits x.now w.now b.now (length b.now) (first + q) }
+    ensures acc { specs.AccsAt x.now w.now b.now (length b.now) first c 0 ys.new o }
+    ensures kept { specs.SameOut ys.old ys.new o c }
+{
+    let mut j = 0;
+    while j < c {
+        ys[o + j] = b[first + j];
+        j += 1;
+    }
+}
+
+/// Entries o to o + m − 1 of ys become zero: every output's terms from no rows yet. Entries
+/// outside them stay as they were.
+#[total]
+pub fn put_zero<level l>(x: &[f32], w: &[f32], m: usize, r: usize, ys: &mut [f32], o: usize)
+where
+    l >= 1,
+    logic l
+    requires { o + m ≤ length ys.old }
+    ensures acc { specs.SegsAt x.now w.now m r 0 ys.new o }
+    ensures kept { specs.SameOut ys.old ys.new o m }
+{
+    let mut j = 0;
+    while j < m {
+        ys[o + j] = 0.0f32;
+        j += 1;
+    }
+}

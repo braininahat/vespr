@@ -1,0 +1,159 @@
+-- Several positions at once: the inputs' entries share one output list, input t's c entries in
+-- the window from t·c. A kernel call for input S changes only window S, so the facts of the other
+-- windows carry over.
+
+from Prim.Native.Nat use ℕ, ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
+from Rattle.lemmas.specs.Prelude use Float, inl, inr, subst, subst₂, sym, ◌∙◌, ◌≡◌, ◌⊎◌, refl, ap, List
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, length
+from std.List use []
+from std.Option use some, some-injective
+from Rattle.kernels.specs use SameOut, DenseAcc, NearDenseOne, SegOne, zero, IsFinite, real, value_upto, size_upto, tol
+from Rattle.lemmas.specs.Prelude use ℝ, ℝ_field, ◌*◌, ◌+◌, ◌-◌, ◌≤±◌, whole, whole-mul
+from vespr.Faithful use sum_tol, tiny, unit
+from vespr.Linear use dense
+from Rattle.blocks.specs use nth, PartOf
+from Rattle.kernels.specs use NearDenseFrom, NearDenseAt, SegsAt, NearSeg
+from native.List use set, get_or-set_same, get_or-set-ne, length-append, get_or-append
+from std.List use ◌++◌, ◌∷◌
+from Rattle.blocks.crate.proofs.Heads use pushed_at
+
+pub tol-is-sum_tol : (k : ℕ) (s : ℝ) → tol k s ≡ sum_tol k s
+tol-is-sum_tol k s = ap (λ c. c * unit * s + whole (k +ℕ 2) * tiny) (sym (whole-mul 2 (k +ℕ 2)))
+
+-- After the loop, acc stands for the whole output.
+pub dense_end : (xs ws bs : List Float) (m j i : ℕ) (acc : Float)
+    → i ≤ℕ length xs → length xs ≤ℕ i
+    → IsFinite acc
+    → real acc - value_upto xs ws bs m j i ≤± tol i (size_upto xs ws bs m j i)
+    → NearDenseOne xs ws bs m j acc
+unfolding dense
+dense_end xs ws bs m j i acc le ge facc close =
+    let all : i ≡ length xs = omega in
+    let n : ℕ = length xs in
+    (facc,
+      subst (λ e. real acc - value_upto xs ws bs m j n ≤± e) (tol-is-sum_tol n (size_upto xs ws bs m j n))
+        (subst (λ q. real acc - value_upto xs ws bs m j q ≤± tol q (size_upto xs ws bs m j q)) all close))
+
+-- Stream s read from the list is nth xs s.
+pub nth_is : (xs : List (List Float)) (s : ℕ) (v x : List Float)
+    → s <ℕ length xs → get_elem? xs s ≡ some v → x ≡ v → x ≡ nth xs s
+nth_is xs s v x ls g e = e ∙ sym (some-injective _ _ (sym (get_elem?-eq-get_or xs [] ls) ∙ g))
+
+-- Window arithmetic.
+pub win_lt : (t S c q : ℕ) → t <ℕ S → q <ℕ c → t *ℕ c +ℕ q <ℕ S *ℕ c
+win_lt t S c q ts qc = grind
+
+pub win_ge : (t S c q : ℕ) → S <ℕ t → S *ℕ c +ℕ c ≤ℕ t *ℕ c +ℕ q
+win_ge t S c q st = grind
+
+pub win_end : (S ns c : ℕ) → S <ℕ ns → S *ℕ c +ℕ c ≤ℕ ns *ℕ c
+win_end S ns c lt = grind
+
+pub win_in : (t ns c q : ℕ) → t <ℕ ns → q <ℕ c → t *ℕ c +ℕ q <ℕ ns *ℕ c
+win_in t ns c q tn qc = grind
+
+-- The facts of window t: P t q of each of its entries.
+abbrev pub Win : (P : ℕ → ℕ → Float → Type 0) (ys : List Float) (c t : ℕ) → Type 0
+Win P ys c t = (q : ℕ) → q <ℕ c → P t q (get_or ys (t *ℕ c +ℕ q) zero)
+
+-- A window other than S keeps its facts across a change to window S.
+pub win_kept : (P : ℕ → ℕ → Float → Type 0) (ns c S t : ℕ) (ys ys' : List Float)
+    → t <ℕ ns → (t <ℕ S) ⊎ (S <ℕ t) → length ys ≡ ns *ℕ c
+    → SameOut ys ys' (S *ℕ c) c → Win P ys c t → Win P ys' c t
+win_kept P ns c S t ys ys' tn side len same w q hq =
+    let inside : t *ℕ c +ℕ q <ℕ ns *ℕ c = win_in t ns c q tn hq in
+    let lk : t *ℕ c +ℕ q <ℕ length ys = subst (λ L. t *ℕ c +ℕ q <ℕ L) (sym len) inside in
+    let away : (t *ℕ c +ℕ q <ℕ S *ℕ c) ⊎ (S *ℕ c +ℕ c ≤ℕ t *ℕ c +ℕ q) =
+      elim side
+        [ inl a ↦ inl (win_lt t S c q a hq)
+        | inr b ↦ inr (win_ge t S c q b) ] in
+    subst (λ v. P t q v) (sym (same.1 (t *ℕ c +ℕ q) lk away)) (w q hq)
+
+-- One input's call: window S moves from P to Q, and the others keep theirs.
+pub win_step : (P Q : ℕ → ℕ → Float → Type 0) (ns c S : ℕ) (ys ys' : List Float)
+    → S <ℕ ns → length ys ≡ ns *ℕ c
+    → ((t : ℕ) → t <ℕ S → Win Q ys c t)
+    → ((t : ℕ) → S ≤ℕ t → t <ℕ ns → Win P ys c t)
+    → SameOut ys ys' (S *ℕ c) c
+    → Win Q ys' c S
+    → ((t : ℕ) → t <ℕ S +ℕ 1 → Win Q ys' c t) × ((t : ℕ) → S +ℕ 1 ≤ℕ t → t <ℕ ns → Win P ys' c t)
+      × (length ys' ≡ ns *ℕ c)
+win_step P Q ns c S ys ys' sn len done rest same now =
+    let l1 = same.0 in
+    (λ t ht.
+        let cases : (t ≡ S) ⊎ (t <ℕ S) = omega in
+        elim cases
+          [ inl e ↦ subst (λ u. Win Q ys' c u) (sym e) now
+          | inr less ↦ win_kept Q ns c S t ys ys' omega (inl less) len same (done t less) ],
+      λ t h1 h2. win_kept P ns c S t ys ys' h2 (inr omega) len same (rest t omega h2),
+      l1 ∙ len)
+
+-- The same, with nothing pending: windows below S done.
+pub win_step0 : (Q : ℕ → ℕ → Float → Type 0) (ns c S : ℕ) (ys ys' : List Float)
+    → S <ℕ ns → length ys ≡ ns *ℕ c
+    → ((t : ℕ) → t <ℕ S → Win Q ys c t)
+    → SameOut ys ys' (S *ℕ c) c
+    → Win Q ys' c S
+    → ((t : ℕ) → t <ℕ S +ℕ 1 → Win Q ys' c t) × (length ys' ≡ ns *ℕ c)
+win_step0 Q ns c S ys ys' sn len done same now =
+    let l1 = same.0 in
+    (λ t ht.
+        let cases : (t ≡ S) ⊎ (t <ℕ S) = omega in
+        elim cases
+          [ inl e ↦ subst (λ u. Win Q ys' c u) (sym e) now
+          | inr less ↦ win_kept Q ns c S t ys ys' omega (inl less) len same (done t less) ],
+      l1 ∙ len)
+
+-- After every row, an accumulator stands for its output.
+pub acc_end : (xs ws bs ys : List Float) (m f c i o : ℕ) → i ≡ length xs
+    → ((q : ℕ) → q <ℕ c → DenseAcc xs ws bs m (f +ℕ q) i (get_or ys (o +ℕ q) zero))
+    → (u : ℕ) → u <ℕ c → NearDenseOne xs ws bs m (f +ℕ u) (get_or ys (o +ℕ u) zero)
+acc_end xs ws bs ys m f c i o all done u hu =
+    let p = done u hu in
+    let le : i ≤ℕ length xs = omega in
+    let ge : length xs ≤ℕ i = omega in
+    dense_end xs ws bs m (f +ℕ u) i (get_or ys (o +ℕ u) zero) le ge p.0 p.1
+
+-- Copying entry o + q of ys into entry q of v.
+pub copy_off : (v ys : List Float) (o q : ℕ) (x : Float) → q <ℕ length v
+    → get_or ys (o +ℕ q) zero ≡ x
+    → ((u : ℕ) → u <ℕ q → get_or v u zero ≡ get_or ys (o +ℕ u) zero)
+    → (u : ℕ) → u <ℕ q +ℕ 1 → get_or (set v q x) u zero ≡ get_or ys (o +ℕ u) zero
+copy_off v ys o q x lq ex done u hu =
+    let cases : (u <ℕ q) ⊎ (u ≡ q) = omega in
+    elim cases [
+      | inl lo ↦ get_or-set-ne v q u x zero (λ e. absurd omega) ∙ done u lo
+      | inr same ↦ ap (λ k. get_or (set v q x) k zero) same ∙ get_or-set_same v q x zero lq ∙ sym ex
+          ∙ ap (λ k. get_or ys (o +ℕ k) zero) (sym same)
+    ]
+
+-- Pushing stream s's part onto the s parts before it.
+pub push_part : (out : List (List Float)) (v ys : List Float) (s c : ℕ) → length out ≡ s
+    → ((t : ℕ) → t <ℕ s → PartOf (nth out t) ys (t *ℕ c) c)
+    → PartOf v ys (s *ℕ c) c
+    → (length (out ++ [ v ]) ≡ s +ℕ 1) × ((t : ℕ) → t <ℕ s +ℕ 1 → PartOf (nth (out ++ [ v ]) t) ys (t *ℕ c) c)
+push_part out v ys s c len done now =
+    let la = length-append out [ v ] in
+    (omega,
+      λ t ht.
+        let cases : (t <ℕ s) ⊎ (t ≡ s) = omega in
+        elim cases [
+          | inl lo ↦ subst (λ L. PartOf L ys (t *ℕ c) c) (sym (get_or-append out [ v ] [] t omega)) (done t lo)
+          | inr e ↦ subst (λ L. PartOf L ys (t *ℕ c) c) (sym (pushed_at out v t (len ∙ sym e)))
+              (subst (λ k. PartOf v ys (k *ℕ c) c) (sym e) now)
+        ])
+
+-- A part of a shared output, read as its own list.
+pub dense_part : (xs ws bs v ys : List Float) (m f c o : ℕ) → PartOf v ys o c
+    → NearDenseFrom xs ws bs m f c ys o → NearDenseAt xs ws bs m f c v
+dense_part xs ws bs v ys m f c o part near u hu =
+    subst (λ z. NearDenseOne xs ws bs m (f +ℕ u) z) (sym (part.1 u hu)) (near u hu)
+
+pub seg_part : (xs ws v ys : List Float) (m r k o : ℕ) → PartOf v ys o m
+    → SegsAt xs ws m r k ys o → NearSeg xs ws m r k 0 v
+seg_part xs ws v ys m r k o part near j hj =
+    subst (λ z. SegOne xs ws m r j k 0 z) (sym (part.1 j hj)) (near j hj)
+
+-- At most eight streams of at most 65536 entries.
+pub few_wide : (a b : ℕ) → a ≤ℕ 8 → b ≤ℕ 65536 → a *ℕ b ≤ℕ 524288
+few_wide a b ha hb = grind
