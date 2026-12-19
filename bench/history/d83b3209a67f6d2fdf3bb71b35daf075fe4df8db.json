@@ -1,0 +1,42 @@
+{
+ "commit": "d83b3209a67f6d2fdf3bb71b35daf075fe4df8db",
+ "parent": "23143d01acf099ff6ebbceffc5fdabc53697f194",
+ "subject": "model: passes of up to 64 positions once a pass of 32 kept all its drafts; kernels: rows4 and rows4x2 read each row through a cut of exactly n floats",
+ "time_utc": "2026-12-19T15:29:41Z",
+ "tokens_per_second": 705.517,
+ "first_token_seconds": 0.5672,
+ "threads": 7,
+ "tokens": 128,
+ "bench_raw": {
+  "threads": 7,
+  "runs": 5,
+  "tokens": 128,
+  "first_token_seconds": 0.5672,
+  "tokens_per_second": 705.517,
+  "output_bytes": 550,
+  "pairs_base_candidate": [
+   [
+    630.073,
+    726.482
+   ],
+   [
+    595.417,
+    684.552
+   ]
+  ]
+ },
+ "build_seconds": 2.924675188,
+ "open_goals": 0,
+ "axioms": [],
+ "proof_lines": 31849,
+ "proof_files": 162,
+ "code_lines": 6017,
+ "spec_hash": "9dda9f4ef9475c3cd06d64fde116d1fb1f3104ec",
+ "contract_hash": "1540032d42444d3a3219177ed20e881ca40bc4fec1f1b162ff7a7b0a0dd5901c",
+ "notes": [
+  "prompt 5: base 146.039, candidate 151.794 tok/s",
+  "prompt 10: base 217.41, candidate 217.964 tok/s"
+ ],
+ "binary_sha256": "05982d8c40299bd6e023f41b1b231faaae479445bbb6d90787c87576788454e1",
+ "gate_version": 2
+}
