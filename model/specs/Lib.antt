@@ -63,6 +63,27 @@ NextDone w x v =
     → ((j : ℕ) → j < 768 → e.stream 12 t j ≡ vec x j)
     → (e' : Trace) × Faithful gpt2_small (meaning w) tokens t e' × IsFirstBest 50257 e'.logits v
 
+-- ---- Logits
+
+-- The logits L stand for the floats in ℓ: each finite, with L's value.
+abbrev pub AreLogits : Vector → List Float → Type 1
+AreLogits L ℓ = (v : ℕ) → v < 50257 → IsFinite (get_or ℓ v zero) × (L v ≡ vec ℓ v)
+
+-- After positions 0 to t of a Faithful evaluation, with x the stream after the last block at t,
+-- ℓ are the logits after t by a Faithful evaluation.
+abbrev pub LogitsDone : Weights → List Float → List Float → Type 1
+LogitsDone w x ℓ =
+    (tokens : ℕ → ℕ) (t : ℕ) (e : Trace)
+    → Prefix gpt2_small (meaning w) tokens (t + 1) e
+    → ((j : ℕ) → j < 768 → e.stream 12 t j ≡ vec x j)
+    → (e' : Trace) × Faithful gpt2_small (meaning w) tokens t e' × AreLogits e'.logits ℓ
+
+-- ℓ are the logits after the prompt's last position, by a Faithful evaluation of the prompt.
+abbrev pub LastLogits : Weights → List ℕ → List Float → Type 1
+LastLogits w prompt ℓ =
+    (e : Trace) × Faithful gpt2_small (meaning w) (λ k. get_or prompt k 0) (length prompt - 1) e
+      × AreLogits e.logits ℓ
+
 -- ---- Generation
 
 abbrev pub joined_at : List ℕ → List ℕ → ℕ → ℕ

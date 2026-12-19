@@ -4,7 +4,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
 from native.List use get_or, length
 from std.Path use ◌≡◌
-from Rattle.model.crate.given use position-given, position2-given, guess-given, generate-given
+from Rattle.model.crate.given use position-given, position2-given, guess-given, generate-given, last_logits-given
 from Rattle.model.crate.given use position_n-given, glue_n-given, next_tokens_n-given, drafts-given
 from Rattle.model.crate.closures use span_n-closure-2-Value
 from Rattle.model.specs use PosNLoop, PosFacts, StreamFits, NextDone, entry, nth, row
@@ -144,4 +144,13 @@ drafts = record {
       × (entry now.d 0 ≡ now.here)
       × ((q : ℕ) → q < length now.d → entry now.d q < 50257);
   loop-t-measure = λ now. now.k - now.t;
+}
+
+-- The prompt's positions before pos computed, whose rows the cache holds.
+abbrev pub last_logits {𝓁} : last_logits-given {𝓁, _}
+last_logits = record {
+  loop-pos = λ now.
+    (now.pos ≤ length now.prompt.now - 1) × AllRowsFit now.cache now.pos
+      × Ready now.w.now (λ k. get_or now.prompt.now k 0) now.pos now.cache;
+  loop-pos-measure = λ now. length now.prompt - now.pos;
 }

@@ -1,0 +1,150 @@
+-- The Spec's answer, from the facts that the calls in `main` give: the inputs it reads are the only
+-- ones that the bytes allow, so each failed check refuses them all, and the checks passed accept them.
+from RattleGenerated.Prelude use ThisTarget
+mod Answer ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.List use get_or, length
+from std.List use List
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+from compose.Agree use Agree
+from compose.Transfer use agree_sym, faithful_agree
+from vespr.Faithful use Faithful, Trace
+from vespr.Files use TablesOf, merges_of, vocab_of
+from vespr.Gpt2 use Weights, gpt2_small
+from vespr.Logits use Accepts, Inputs, Prints, Refuses, Writes, lines
+from vespr.Safetensors use WeightsOf
+from vespr.Tokenizer use Bytes, IsText, Tables, encode
+from Rattle.lemmas.specs.Prelude use Float
+from Rattle.kernels.specs use IsFinite, real, zero
+from Rattle.core.specs.Numbers.Bits use of_f32
+from RattleIeee.Bits use of_bits
+from RattleIeee.Float use binary32
+from Rattle.json.specs use decode1
+from Rattle.model.specs use AreLogits
+from Rattle.logits.specs use ReadsBack, float_lines
+from Rattle.logits.crate.proofs.Unique use same_text
+from Rattle.logits.crate.proofs.Utf8 use complete, decode_nil
+from Rattle.logits.crate.proofs.Bits use bits_value
+
+-- ---- Each Inputs that Accepts is the one that the code read
+
+-- The bytes are the UTF-8 of one text only.
+pub text_unique : {b t1 t2 : List ℕ} → IsText b t1 → IsText b t2 → t1 ≡ t2
+text_unique {t1 = t1} {t2} h1 h2 = same_text decode1 complete decode_nil t1 t2 h1.1 h2.1 (h1.0 ∙ sym h2.0)
+
+-- The two files hold one pair of tables only.
+pub tables_unique : {vf mf : Bytes} {T1 T2 : Tables} → TablesOf vf mf T1 → TablesOf vf mf T2 → T1 ≡ T2
+tables_unique {T1 = T1} {T2} (vt1, mt1, iv1, im1, ev1, em1) (vt2, mt2, iv2, im2, ev2, em2) =
+    let v : vt1 ≡ vt2 = text_unique iv1 iv2 in
+    let m : mt1 ≡ mt2 = text_unique im1 im2 in
+    let sv : some T1.vocab ≡ some T2.vocab = sym ev1 ∙ ap vocab_of v ∙ ev2 in
+    let sm : some T1.merges ≡ some T2.merges = sym em1 ∙ ap merges_of m ∙ em2 in
+    let ev : T1.vocab ≡ T2.vocab = cc only sv in
+    let em : T1.merges ≡ T2.merges = cc only sm in
+    λ k. record { vocab = ev k; merges = em k }
+
+abbrev pub InVocab : List ℕ → Type 0
+InVocab ids = (k : ℕ) → k < length ids → get_or ids k 0 < 50257
+
+-- What the checks passed say of any Inputs that Accepts.
+pub same_ids : {wf vf mf prompt : Bytes} {T : Tables} {t ids : List ℕ}
+    → TablesOf vf mf T → IsText prompt t → encode T t ≡ some ids
+    → (i : Inputs) → Accepts wf vf mf prompt i → i.ids ≡ ids
+same_ids {T = T} {t} {ids} has_t is_t enc i a =
+    let eT : i.tables ≡ T = tables_unique a.0 has_t in
+    let et : a.2 ≡ t = text_unique a.3 is_t in
+    let si : some i.ids ≡ some ids = sym a.4 ∙ ap₂ encode eT et ∙ enc in
+    cc only si
+
+-- ---- Refusals: no Inputs Accepts these bytes
+
+pub no_tables : {wf vf mf prompt : Bytes} → ((T : Tables) → TablesOf vf mf T → ⊥)
+    → Refuses wf vf mf prompt
+no_tables h = λ i a. h i.tables a.0
+
+pub no_weights : {wf vf mf prompt : Bytes} → ((W : Weights) → WeightsOf gpt2_small wf W → ⊥)
+    → Refuses wf vf mf prompt
+no_weights h = λ i a. h i.weights a.1
+
+pub no_text : {wf vf mf prompt : Bytes} → ((t : List ℕ) → IsText prompt t → ⊥)
+    → Refuses wf vf mf prompt
+no_text h = λ i a. h a.2 a.3
+
+pub no_encode : {wf vf mf prompt : Bytes} {T : Tables} {t : List ℕ}
+    → TablesOf vf mf T → IsText prompt t → encode T t ≡ none
+    → Refuses wf vf mf prompt
+no_encode {T = T} {t} has_t is_t enc = λ i a.
+    let eT : i.tables ≡ T = tables_unique a.0 has_t in
+    let et : a.2 ≡ t = text_unique a.3 is_t in
+    let x : some i.ids ≡ none = sym a.4 ∙ ap₂ encode eT et ∙ enc in
+    absurd (cc only x)
+
+pub no_ids : {wf vf mf prompt : Bytes} {T : Tables} {t ids : List ℕ}
+    → TablesOf vf mf T → IsText prompt t → encode T t ≡ some ids
+    → length ids ≡ 0
+    → Refuses wf vf mf prompt
+no_ids has_t is_t enc z = λ i a.
+    let s = same_ids has_t is_t enc i a in
+    let l = ap length s in
+    let p : 0 < length i.ids = a.5 in
+    absurd (omega only (l, p, z))
+
+pub no_room : {wf vf mf prompt : Bytes} {T : Tables} {t ids : List ℕ}
+    → TablesOf vf mf T → IsText prompt t → encode T t ≡ some ids
+    → 1024 < length ids
+    → Refuses wf vf mf prompt
+no_room has_t is_t enc over = λ i a.
+    let s = same_ids has_t is_t enc i a in
+    let l = ap length s in
+    let fits : length i.ids ≤ 1024 = a.6 in
+    absurd (omega only (l, fits, over))
+
+pub no_vocab : {wf vf mf prompt : Bytes} {T : Tables} {t ids : List ℕ}
+    → TablesOf vf mf T → IsText prompt t → encode T t ≡ some ids
+    → (InVocab ids → ⊥)
+    → Refuses wf vf mf prompt
+no_vocab has_t is_t enc out = λ i a.
+    let s = same_ids has_t is_t enc i a in
+    let inside : InVocab i.ids = a.7 in
+    out (subst InVocab s inside)
+
+-- ---- The inputs read, when every check passed
+
+abbrev pub inputs : Tables → Weights → List ℕ → Inputs
+inputs T W ids = record { tables = T; weights = W; ids = ids }
+
+pub accepts : {wf vf mf prompt : Bytes} {T : Tables} {W : Weights} {t ids : List ℕ}
+    → TablesOf vf mf T → WeightsOf gpt2_small wf W
+    → IsText prompt t → encode T t ≡ some ids
+    → 0 < length ids → length ids ≤ 1024 → InVocab ids
+    → Accepts wf vf mf prompt (inputs T W ids)
+accepts {t = t} has_t has_w is_t enc nonempty fits inside =
+    (has_t, has_w, t, is_t, enc, nonempty, fits, inside)
+
+-- The lines of floats that stand for the logits L write L.
+pub writes : (L : ℕ → _) (all : List Float) (out : List ℕ)
+    → AreLogits L all → length all ≡ 50257 → out ≡ float_lines all → ReadsBack all
+    → Writes L out
+writes L all out are len is back =
+    let b : ℕ → ℕ = λ v. of_f32 (get_or all v zero) in
+    (b, is ∙ ap (lines b) len,
+      λ v hv.
+        let r = back v (let h : v < length all = omega in h) in
+        let finite : IsFinite (of_bits binary32 (b v)) = subst IsFinite (sym r.1) (are v hv).0 in
+        let bv = bits_value (b v) r.0 finite in
+        (r.0, bv.0, sym bv.1 ∙ ap real r.1 ∙ sym (are v hv).1))
+
+-- The logits of a Faithful evaluation by weights that agree with the file's are the file's.
+pub answer : (T : Tables) (W Wm : Weights) (ids : List ℕ) (all : List Float) (out : List ℕ)
+    → Agree W Wm → 0 < length ids → length ids ≤ 1024 → InVocab ids
+    → (e : Trace) × Faithful gpt2_small Wm (λ k. get_or ids k 0) (length ids - 1) e × AreLogits e.logits all
+    → length all ≡ 50257 → out ≡ float_lines all → ReadsBack all
+    → (e : Trace) × Faithful gpt2_small W (λ k. get_or ids k 0) (length ids - 1) e × Writes e.logits out
+answer T W Wm ids all out agree nonempty fits inside (e, faithful, are) len is back =
+    let small : (u : ℕ) → u ≤ length ids - 1 → get_or ids u 0 < 50257 =
+      λ u hu. inside u (omega only (hu, nonempty)) in
+    (e,
+      faithful_agree Wm W (λ k. get_or ids k 0) (length ids - 1) e (agree_sym W Wm agree) small
+        (omega only (fits, nonempty)) faithful,
+      writes e.logits all out are len is back)

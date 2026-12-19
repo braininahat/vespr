@@ -18,7 +18,9 @@ import time
 
 MAIN_RT = "app/src/main.rt"
 # Every spec folder that main's contract names, so that no definition it relies on can change.
-SPECS_DIRS = ["app/specs", "files/specs"]
+SPECS_DIRS = ["app/specs", "files/specs", "logits/specs"]
+# Every program's main: each contract is held fixed.
+MAIN_RTS = ["app/src/main.rt", "logits/src/main.rt"]
 FN_MAIN = re.compile(r"^\s*(pub\s+)?(unsafe\s+)?fn\s+main\b")
 
 
@@ -47,16 +49,19 @@ def git(root, *args):
 
 
 def contract_hash(root, rev, strict):
-    rc, src = git(root, "show", f"{rev}:{MAIN_RT}")
-    if rc != 0:
-        part = "nomain"
-    else:
+    parts = []
+    for main_rt in MAIN_RTS:
+        rc, src = git(root, "show", f"{rev}:{main_rt}")
+        if rc != 0:
+            parts.append("nomain")
+            continue
         try:
-            part = hashlib.sha256(contract_text(src).encode()).hexdigest()
+            parts.append(hashlib.sha256(contract_text(src).encode()).hexdigest())
         except Malformed as e:
             if strict:
-                raise
-            part = "malformed:" + hashlib.sha256(src.encode()).hexdigest()
+                raise Malformed(f"{main_rt}: {e}")
+            parts.append("malformed:" + hashlib.sha256(src.encode()).hexdigest())
+    part = "\n".join(parts)
     specs = []
     for d in SPECS_DIRS:
         rc, tree = git(root, "rev-parse", f"{rev}:{d}")

@@ -4,6 +4,7 @@ pub mod Pure
 pub mod Glue
 pub mod Two
 pub mod Nway
+pub mod Last
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
@@ -58,6 +59,16 @@ from Rattle.model.crate.needs use
     next_tokens_n-loop-s-preserved-goal, next_tokens_n-span_n-gs-requires-clause-fits-goal,
     next_tokens_n-first_best-requires-clause-unnamed-1-goal, next_tokens_n-first_best-requires-clause-fits-goal,
     next_tokens_n-loop-s-2-preserved-goal
+from Rattle.model.crate.needs use
+    logits-layer_norm-requires-clause-fits-goal, logits-span-all-requires-clause-fits-goal,
+    logits-returns-clause-facts-goal,
+    last_logits-loop-pos-init-goal, last_logits-position-requires-clause-unnamed-1-goal,
+    last_logits-loop-pos-preserved-goal, last_logits-position-x-requires-clause-unnamed-1-goal,
+    last_logits-returns-clause-facts-goal
+from Rattle.model.crate.proofs.Last use logits_done
+from Rattle.model.specs use LogitsDone, LastLogits, Ready, AreLogits
+from vespr.Faithful use Faithful
+from vespr.Gpt2 use gpt2_small
 
 -- ---- token_at
 
@@ -1144,3 +1155,132 @@ generate-loop-go-preserved known =
             ]
       ] in
     (omega, omega, omega, gofacts, λ h. omega, r.0, r.1, r.2, r.3, r.4)
+
+-- ---- logits
+
+pub logits-layer_norm-requires-clause-fits {𝓁} : logits-layer_norm-requires-clause-fits-goal {𝓁}
+logits-layer_norm-requires-clause-fits known =
+    let w = known.args.w.now in
+    subst (λ q. NormFits known.args.x.now known.as_slice.result.now q) (sym known.as_slice-2.ensures.value)
+      (subst (λ q. NormFits known.args.x.now q w.ln_f_b) (sym known.as_slice.ensures.value)
+        (norm_fits w known.args.x.now known.requires.shaped known.requires.input))
+
+pub logits-span-all-requires-clause-fits {𝓁} : logits-span-all-requires-clause-fits-goal {𝓁}
+logits-span-all-requires-clause-fits known =
+    let w = known.args.w.now in
+    let last = known.borrow-as_mut_slice.new in
+    let same : known.borrow.new ≡ last = sym (known.as_mut_slice.ensures.after ∙ known.end-value) in
+    let len : length last ≡ 768 =
+      ap length (sym same) ∙ known.borrow.length ∙ ap length known.as_mut_slice.ensures.before
+        ∙ known.vec!from_zero-last.ensures.len in
+    let near = known.layer_norm.ensures.near in
+    let finite = subst (λ q. AllFinite q) same near.0 in
+    let bounded0 = subst (λ q. NormBounded known.as_slice.result.now known.as_slice-2.result.now q) same
+      known.layer_norm.ensures.bounded in
+    let bounded = subst (λ q. NormBounded w.ln_f_g q last) known.as_slice-2.ensures.value
+      (subst (λ q. NormBounded q known.as_slice-2.result.now last) known.as_slice.ensures.value bounded0) in
+    let base : RowsFit last w.wte 768 50257 = λ u hu. dot_fits w last u known.requires.shaped hu len finite bounded in
+    let a3 = known.as_slice-3.ensures.value in
+    let a4 = known.as_slice-4.ensures.value in
+    let xs = known.as_slice-3.result.now in
+    let ws = known.as_slice-4.result.now in
+    let lenx : length xs ≡ 768 = ap length a3 ∙ len in
+    let e : 50257 ≡ 0 + 50257 = omega in
+    subst (λ q. RowsFit xs ws (length xs) q) e
+      (subst (λ q. RowsFit xs ws q 50257) (sym lenx)
+        (subst (λ q. RowsFit xs q 768 50257) (sym a4)
+          (subst (λ q. RowsFit q w.wte 768 50257) (sym a3) base)))
+
+pub logits-returns-clause-facts {𝓁} : logits-returns-clause-facts-goal {𝓁}
+logits-returns-clause-facts known =
+    let w = known.args.w.now in
+    let last = known.borrow-as_mut_slice.new in
+    let logits = known.span-all.result in
+    let same : known.borrow.new ≡ last = sym (known.as_mut_slice.ensures.after ∙ known.end-value) in
+    let near0 = subst (λ q. NearNormAll known.args.x.now known.as_slice.result.now known.as_slice-2.result.now q) same
+      known.layer_norm.ensures.near in
+    let near = subst (λ q. NearNormAll known.args.x.now w.ln_f_g q last) known.as_slice-2.ensures.value
+      (subst (λ q. NearNormAll known.args.x.now q known.as_slice-2.result.now last) known.as_slice.ensures.value near0) in
+    let len : length last ≡ 768 =
+      ap length (sym same) ∙ known.borrow.length ∙ ap length known.as_mut_slice.ensures.before
+        ∙ known.vec!from_zero-last.ensures.len in
+    let a3 = known.as_slice-3.ensures.value in
+    let a4 = known.as_slice-4.ensures.value in
+    let xs = known.as_slice-3.result.now in
+    let ws = known.as_slice-4.result.now in
+    let lenx : length xs ≡ 768 = ap length a3 ∙ len in
+    let rows0 = known.span-all.ensures.near in
+    let rows1 = subst (λ q. NearRowsAt xs ws q 0 50257 logits) lenx rows0 in
+    let rows2 = subst (λ q. NearRowsAt q ws 768 0 50257 logits) a3 rows1 in
+    let rows3 = subst (λ q. NearRowsAt last q 768 0 50257 logits) a4 rows2 in
+    logits_done w known.args.x.now last logits known.requires.shaped known.requires.input.0 near
+      (λ u hu.
+        let e : 0 + u ≡ u = omega in
+        subst (λ q. NearDot last 0 1 w.wte (q * 768) 1 768 (get_or logits u zero)) e (rows3 u hu))
+
+-- ---- last_logits
+
+pub last_logits-loop-pos-init {𝓁} : last_logits-loop-pos-init-goal {𝓁}
+last_logits-loop-pos-init known =
+    let tokens : ℕ → ℕ = λ k. get_or known.args.prompt.now k 0 in
+    let start = gen_start known.args.w.now tokens known.vec!from_zero-cache.result [] _
+      known.vec!from_zero-cache.ensures.elements tt in
+    (omega, start.0, ready_of known.args.w.now tokens 0 known.vec!from_zero-cache.result [] start.1)
+
+pub last_logits-position-requires-clause-unnamed-1 {𝓁} : last_logits-position-requires-clause-unnamed-1-goal {𝓁}
+last_logits-position-requires-clause-unnamed-1 known =
+    let req = known.requires.unnamed-1 in
+    let lenp = known.len.ensures.value in
+    let test = known.loop-pos-test.is in
+    let at : get_or known.args.prompt.now known.loop-pos.pos 0 ≡ known.element-prompt.value =
+      elem_is known.args.prompt.now known.loop-pos.pos known.element-prompt.value 0 omega known.element-prompt.is in
+    let small = known.requires.tokens known.loop-pos.pos omega in
+    (subst (λ v. v < 50257) at small, omega)
+
+pub last_logits-loop-pos-preserved {𝓁} : last_logits-loop-pos-preserved-goal {𝓁}
+last_logits-loop-pos-preserved known =
+    let inv = known.loop-pos.invariant in
+    let test = known.loop-pos-test.is in
+    let lenp = known.len.ensures.value in
+    let next = known.pos.is in
+    let prompt = known.args.prompt.now in
+    let htok : get_or prompt known.loop-pos.pos 0 ≡ known.element-prompt.value =
+      elem_is prompt known.loop-pos.pos known.element-prompt.value 0 omega known.element-prompt.is in
+    let ens = known.position.ensures in
+    (omega,
+      subst (λ m. AllRowsFit known.borrow-position.new m) (sym next) ens.cache,
+      ready_step known.args.w.now (λ k. get_or prompt k 0) known.loop-pos.pos known.pos.result
+        known.element-prompt.value known.loop-pos.cache known.borrow-position.new known.position.result next htok
+        inv.2 ens.facts)
+
+pub last_logits-position-x-requires-clause-unnamed-1 {𝓁} : last_logits-position-x-requires-clause-unnamed-1-goal {𝓁}
+last_logits-position-x-requires-clause-unnamed-1 known =
+    let req = known.requires.unnamed-1 in
+    let inv = known.loop-pos.invariant in
+    let lenp = known.len.ensures.value in
+    let test = known.loop-pos-test.is in
+    let le = inv.0 in
+    let at : get_or known.args.prompt.now known.loop-pos.pos 0 ≡ known.element-prompt.value =
+      elem_is known.args.prompt.now known.loop-pos.pos known.element-prompt.value 0 omega known.element-prompt.is in
+    let small = known.requires.tokens known.loop-pos.pos omega in
+    (subst (λ v. v < 50257) at small, omega)
+
+pub last_logits-returns-clause-facts {𝓁} : last_logits-returns-clause-facts-goal {𝓁}
+last_logits-returns-clause-facts known =
+    let req = known.requires.unnamed-1 in
+    let inv = known.loop-pos.invariant in
+    let lenp = known.len.ensures.value in
+    let test = known.loop-pos-test.is in
+    let le = inv.0 in
+    let w = known.args.w.now in
+    let prompt = known.args.prompt.now in
+    let pos = known.loop-pos.pos in
+    let tokens : ℕ → ℕ = λ k. get_or prompt k 0 in
+    let htok : get_or prompt pos 0 ≡ known.element-prompt.value =
+      elem_is prompt pos known.element-prompt.value 0 omega known.element-prompt.is in
+    let r = known.position-x.ensures.facts tokens htok inv.2 in
+    let ld : LogitsDone w known.position-x.result known.logits.result =
+      subst (λ q. LogitsDone w q known.logits.result) known.as_slice.ensures.value known.logits.ensures.facts in
+    let s = ld tokens pos r.0 r.1 r.3 in
+    let at : pos ≡ length prompt - 1 = omega in
+    (s.0, subst (λ m. Faithful gpt2_small (meaning w) tokens m s.0) at s.1, s.2)

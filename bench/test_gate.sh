@@ -38,6 +38,9 @@ printf "bench/rejections.jsonl\nbench/out/\nbazel-bin\n" >.gitignore
 printf 'spec v1\n' >spec/src/S.antt
 printf 'fn main() -> u8\n    always io { specs.X }\n{\n    work(1);\n}\n' >app/src/main.rt
 printf 'pred lib\n' >app/specs/Lib.antt
+mkdir -p logits/src logits/specs
+printf 'fn main() -> u8\n    always io { specs.L }\n{\n    logits();\n}\n' >logits/src/main.rt
+printf 'pred logits\n' >logits/specs/Lib.antt
 printf 'proof a\nproof b\n' >kernels/proofs/K.antt
 printf 'judge\n' >tests/t.py; printf '{}\n' >reference/expected.json; printf 'bench\n' >bench/run.py
 echo 100 >kernels/src/speed.rt
@@ -49,6 +52,9 @@ mkdir -p bazel-bin/app
 echo "Verdict: 0 open goals"
 echo "Axioms:"
 if [ -f kernels/src/ax.rt ]; then sed 's/^/  - /' kernels/src/ax.rt; else echo "  (none)"; fi
+# as Rattle does, the list goes to NAME.verdict.axioms when the rule lists axioms; a fake whose log
+# says nothing (a cached build) must still be judged by that file
+[ ! -f kernels/src/ax2.rt ] || cp kernels/src/ax2.rt bazel-bin/app/vespr.verdict.axioms
 echo
 echo "Done"
 B
@@ -63,7 +69,7 @@ echo "{\"threads\": 7, \"tokens\": 128, \"first_token_seconds\": 0.5, \"tokens_p
 B
 chmod +x "$T"/fake/*.sh
 export GATE_BUILD_CMD="$T/fake/build.sh" GATE_TEST_CMD="$T/fake/test.sh <binary>" GATE_BENCH_CMD="$T/fake/bench.sh <binary>"
-export GATE_WORKTREE_PARENT=$T/wt GATE_PYTHON=$PY
+export GATE_WORKTREE_PARENT=$T/wt GATE_PYTHON=$PY GATE_LOGITS_TEST_CMD=
 mkdir -p "$GATE_WORKTREE_PARENT"
 git add -A; git commit -qm base
 cur=$(git rev-parse HEAD)
@@ -123,6 +129,10 @@ commit_with "contract" 'echo 200 >kernels/src/speed.rt; sed -i "s/always io/alwa
 expect "5a main contract change rejected" reject-contract
 commit_with "body only" 'echo 200 >kernels/src/speed.rt; sed -i "s/work(1)/work(2)/" app/src/main.rt'
 expect "5b change inside main body accepted" accept
+commit_with "logits contract" 'echo 300 >kernels/src/speed.rt; sed -i "s/specs.L/specs.M/" logits/src/main.rt'
+expect "5c the logits program's contract change rejected" reject-contract
+commit_with "logits specs" 'echo 300 >kernels/src/speed.rt; echo weaker >>logits/specs/Lib.antt'
+expect "5d logits/specs change rejected" reject-contract
 commit_with "app/specs" 'echo 300 >kernels/src/speed.rt; echo weaker >>app/specs/Lib.antt'
 expect "6 app/specs change rejected" reject-contract
 commit_with "axiom" 'echo 300 >kernels/src/speed.rt; echo "fn z() { axiom }" >app/src/z.rt'
@@ -143,6 +153,8 @@ commit_with "test" 'echo 400 >kernels/src/speed.rt; touch kernels/src/fail_test.
 expect "9 failing test rejected" reject-test
 commit_with "new axioms" 'echo 400 >kernels/src/speed.rt; echo Ax1 >kernels/src/ax.rt'
 expect "10 changed axiom list rejected" reject-axioms
+commit_with "axioms only in the verdict file" 'echo 400 >kernels/src/speed.rt; echo Ax2 >kernels/src/ax2.rt'
+expect "10b axiom in the verdict's file, not the log, rejected" reject-axioms
 commit_with "slower, records gone from disk" 'echo 150 >kernels/src/speed.rt'
 rm -rf bench/history
 expect "12 base record read from git, not the working tree" reject-speed

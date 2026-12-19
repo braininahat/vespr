@@ -28,8 +28,8 @@ TOOLS = [
     "Bash(bazel build:*)", "Bash(bazel query:*)", "Bash(git add:*)", "Bash(git commit:*)",
     "Bash(git diff:*)", "Bash(git status:*)", "Bash(git log:*)", "Bash(git show:*)",
     "Bash(git restore:*)", "Bash(ls:*)", "Bash(cat:*)", "Bash(head:*)", "Bash(tail:*)",
-    "Bash(grep:*)", "Bash(wc:*)", "Bash(python3 tests/binary_vs_oracle.py:*)",
-    "Bash(python3 bench/run.py:*)", "Bash(antt check:*)",
+    "Bash(grep:*)", "Bash(wc:*)", "Bash(python3 tests/binary_vs_oracle.py:*)", "Bash(python3 tests/logits_vs_hf.py:*)",
+    "Bash(python3 bench/run.py:*)", "Bash(antt check:*)", "Bash(objdump:*)",
 ]
 
 PROMPT = """You are improving Vespr, GPT-2 small inference written in Rattle and proved correct against
@@ -38,9 +38,14 @@ tokens faster, while it still builds with every proof goal closed.
 
 Make ONE focused change (or a few related ones) that you expect to speed it up, then commit it.
 A gate will check your commit and reject it unless ALL of these hold:
-- `bazel build //app:vespr //app:verdict` succeeds: every function's proof goals are answered.
-- spec/ is unchanged, app/specs/ is unchanged, and main's contract in app/src/main.rt (everything
-  from `fn main` to the line before its body's `{`) is unchanged, character for character.
+- `bazel build //app:vespr //app:verdict //logits:logits //logits:verdict` succeeds: every
+  function's proof goals are answered. //logits:logits is a second program (logits/src/main.rt)
+  that prints the last position's logits through model::last_logits; it must keep proving, and
+  its main's contract and logits/specs are held fixed like vespr's. If you change model's API,
+  keep last_logits and logits working.
+- spec/, app/specs/, files/specs/ and logits/specs/ are unchanged, and app/src/main.rt and
+  logits/src/main.rt are unchanged from their first line to the line before main's body's `{`,
+  character for character.
 - Your commit changes only `<crate>/src/*.rt`, `<crate>/proofs/*.antt`, `<crate>/specs/*.antt`
   and `compose/src/*.antt`: no BUILD.bazel, MODULE.bazel, .bazelrc, tests/, reference/, bench/ or
   docs/ changes, and no new crates. The test and benchmark are taken from the base commit.
@@ -48,7 +53,7 @@ A gate will check your commit and reject it unless ALL of these hold:
   `foreign`, `unsafe`, `unconfined`, `proves_on_build`, `allow-holes`, `--interfaces` or
   `native-extensions` anywhere (outside docs and bench).
 - `python3 tests/binary_vs_oracle.py bazel-bin/app/vespr` passes: the same text as the float64
-  oracle on 12 prompts.
+  oracle on 12 prompts; and `python3 tests/logits_vs_hf.py bazel-bin/logits/logits` passes.
 - Speed: the gate times the base's binary and yours alternately in one run (base, yours, base,
   yours) with `python3 bench/run.py <binary> 7` (benchmark prompt 1), and yours must be at least
   2% faster in both pairs. It also times prompts 5 and 10 (`python3 bench/run.py <binary> 7 5`),
@@ -66,7 +71,11 @@ one-token passes ran 109 tokens/s. llama.cpp f32 on the same cores: 129 tokens/s
 pass, keep the longest prefix greedy agrees with); (2) make each pass cheaper: the weights are
 500 MB of f32, so a pass is bound by memory bandwidth: read each weight once per pass for every
 position, keep all seven threads busy, avoid allocating per token. The Spec's tolerances hold in
-any order of summation, so blocking and AVX2 (8 f32 lanes) are open. Read docs/PROVING.md before
+any order of summation, so blocking and AVX2 are open: Rattle has `Simd<f32, 8>` (see "SIMD" in
+/run/media/varun/hdd-data/repos/rattle/rattle/docs/GUIDE.md and "Vectors" in docs/REFERENCE.md
+there; the lane contracts are in library/core/specs/Numbers/Simd.antt). Today the main dot
+products compile to scalar FMAs (`objdump -d bazel-bin/app/vespr` shows 8-lane FMAs only in the
+two-position kernels), so explicit 8-lane sums are likely a large win. Read docs/PROVING.md before
 writing proofs, and look at how the existing crates are proved (model/proofs/Two.antt proves the
 two-position pass).
 
@@ -104,7 +113,7 @@ def iteration(k, branch, model, timeout):
     git("worktree", "add", "-q", "-b", name, str(wt), base)
     # The model files are git-ignored: share them, so the agent can run the tests and the benchmark.
     (wt / "weights" / "gpt2").symlink_to(ROOT / "weights" / "gpt2")
-    env = dict(os.environ, PATH=f"{Path.home()}/.local/bin:{ROOT.parent}/rattle/rattle/build/cargo/release:{os.environ['PATH']}",
+    env = dict(os.environ, PATH=f"{ROOT}/.venv/bin:{Path.home()}/.local/bin:{ROOT.parent}/rattle/rattle/build/cargo/release:{os.environ['PATH']}",
                GIT_AUTHOR_NAME="Claude (agent loop)", GIT_AUTHOR_EMAIL="agent-loop@vespr.invalid",
                GIT_COMMITTER_NAME="Claude (agent loop)", GIT_COMMITTER_EMAIL="agent-loop@vespr.invalid")
     log = OUT / f"loop-{k}.json"

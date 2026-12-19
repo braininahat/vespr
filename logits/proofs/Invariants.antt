@@ -1,0 +1,30 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from native.List use get_or, length
+from std.Path use ◌≡◌
+from RattleIeee.Bits use of_bits
+from RattleIeee.Float use binary32
+from Rattle.core.specs.Numbers.Bits use of_f32
+from Rattle.kernels.specs use zero
+from Rattle.logits.crate.given use hex_lines-given, in_vocab-given
+from vespr.Logits use lines
+
+-- Every id before k is in the vocabulary.
+abbrev pub in_vocab {𝓁} : in_vocab-given {𝓁, _}
+in_vocab = record {
+  loop-k = λ now. (now.k ≤ length now.ids.now)
+      × ((j : ℕ) → j < now.k → get_or now.ids.now j 0 < 50257);
+  loop-k-measure = λ now. length now.ids - now.k;
+}
+
+-- The lines of the floats before v, each of which reads back from its bits.
+abbrev pub hex_lines {𝓁} : hex_lines-given {𝓁, _}
+hex_lines = record {
+  loop-v = λ now. (now.v ≤ length now.all.now)
+      × (now.out ≡ lines (λ j. of_f32 (get_or now.all.now j zero)) now.v)
+      × ((j : ℕ) → j < now.v
+          → (of_f32 (get_or now.all.now j zero) < 4294967296)
+            × (of_bits binary32 (of_f32 (get_or now.all.now j zero)) ≡ get_or now.all.now j zero));
+  loop-v-measure = λ now. length now.all - now.v;
+}
