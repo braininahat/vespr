@@ -1,10 +1,30 @@
 # Vespr
 
-**GPT-2, formally verified, end to end.** Vespr is a GPT-2 small inference binary written in [Rattle](https://github.com/anthropics/rattle), a Rust-like language whose proofs reach the machine code. Its contract says that the tokens it prints come from a faithful f32 evaluation of GPT-2 on your prompt, that it read only the three files you named and standard input, and that it wrote only to standard output and standard error. Then an AI agent made it fast, and every speed-up it kept had to pass the same proofs.
+**GPT-2, formally verified, end to end.** Vespr is a GPT-2 small inference binary written in [Rattle](https://github.com/anthropics/rattle), a Rust-like language whose proofs reach the machine code. Its contract says that the tokens it prints come from a faithful f32 evaluation of GPT-2 on your prompt, that it read only the three files you named and standard input, and that it wrote only to standard output and standard error. Then AI agents made it fast, unattended, and every speed-up they kept had to pass the same proofs.
 
-> Work in progress. This README states what the finished release will show; sections marked *pending* are not done yet.
+> Pre-release. Numbers below are from the commit named with each table; they are measured again for the release.
 
 ## What is proved
+
+`main` in [`app/src/main.rt`](app/src/main.rt) carries the whole claim:
+
+```
+fn main<level l>() -> u8
+    always io { Own (Safe (specs.paths_in this-call.inputs.arguments)) io.log }
+    ensures io {
+        ExitsWith (specs.paths_in this-call.inputs.arguments) (specs.TooFew this-call.inputs.arguments)
+          (specs.Answers this-call.inputs.arguments) (specs.Refuses this-call.inputs.arguments)
+          result (all_calls io.log)
+    }
+```
+
+In words, for `vespr WEIGHTS VOCAB MERGES N < prompt`:
+
+- **Exit 0** only if it read the three files and the prompt whole, and printed the bytes of N tokens that are a faithful greedy continuation of the prompt ([`Run.Prints`](spec/src/Run.antt)).
+- **Exit 3** only if the Spec allows a refusal ([`Run.Refuses`](spec/src/Run.antt)): a file not in GPT-2's form, N not in decimal, a prompt that is empty, not UTF-8 or leaves no room for N more tokens in the 1,024-token context, or generated tokens the vocabulary cannot spell.
+- **Exit 2** only for too few arguments; **exit 1** only when a system call failed or a path was unusable.
+- On every run, the only files it opens are the three it was named, and it reads standard input and writes only standard output and standard error ([`files/specs/Claims.antt`](files/specs/Claims.antt)).
+- No undefined behavior, on any input and any interleaving of its threads.
 
 The Spec in [`spec/src`](spec/src) is about 1,400 lines of AnTT, Rattle's proof language, meant to be read by a person:
 
@@ -14,50 +34,98 @@ The Spec in [`spec/src`](spec/src) is about 1,400 lines of AnTT, Rattle's proof 
 | [`Faithful.antt`](spec/src/Faithful.antt) | What a floating-point run may compute: each stage within its own tolerance of the exact math, on its own inputs |
 | [`Tokenizer.antt`](spec/src/Tokenizer.antt), [`Unicode.antt`](spec/src/Unicode.antt) | GPT-2's byte-level BPE, with its pre-split rule and Unicode classes |
 | [`Json.antt`](spec/src/Json.antt), [`Files.antt`](spec/src/Files.antt), [`Safetensors.antt`](spec/src/Safetensors.antt) | How `vocab.json`, `merges.txt` and `model.safetensors` are read |
-| [`Run.antt`](spec/src/Run.antt) | What the program prints for given files, prompt and count, and when it must refuse |
+| [`Run.antt`](spec/src/Run.antt) | What the program prints for given files, prompt and count, and when it may refuse |
 
 Why "faithful" and not "within ε of the real numbers": [ADR 0006](docs/adr/0006-faithful-evaluation-not-a-global-bound.md) shows that any error bound composed through GPT-2's twelve blocks is about 10⁵⁶, true and useless. The tolerances were checked against a real f32 run ([`reference/faithful_check.out`](reference/faithful_check.out)); honest code uses at most half of any of them.
 
-*Pending:* the binary's verdict and its axiom list.
+**Axioms: none.** Rattle lets a proof use an axiom (excluded middle, choice, or a foreign function's contract) only if the build rule lists it, and then writes the list to `vespr.verdict.axioms`. No rule in this repository lists one, and the gate below refuses any change to a build file. There are no foreign functions or unproved modules. The one `unsafe` block closes a file descriptor; in Rattle, `unsafe` marks code whose safety is proved in the logic rather than by the borrow checker, so it is proved like the rest.
 
 ## How it got fast
 
-*Pending:* the time-lapse, rendered from [`bench/history`](bench/history), with the gate that accepted each change.
+Every step below is a commit by a headless Claude Code agent, made with no human in the loop, and accepted by a gate ([`bench/gate.sh`](bench/gate.sh)) that a change passes only if:
+
+- `bazel build` proves every goal, so `main`'s contract still holds;
+- `spec/`, `app/specs/`, `files/specs/` and everything in `app/src/main.rt` above `main`'s body are byte-identical to the base;
+- it touches only `*/src/*.rt`, `*/proofs/*.antt`, `*/specs/*.antt` and `compose/src/*.antt`: no build files, tests, reference data, benchmark or gate;
+- no trust word appears more often than before (`axiom`, `unsafe`, `proved = False`, `foreign`, ...), and the verdict's axiom list is unchanged;
+- the test and the benchmark, taken from the base commit and not the candidate, pass: the same text as a float64 NumPy oracle on 12 prompts, and more tokens per second.
+
+| Commit | Change (from the agent's commit message) | Tokens/s | Proof lines |
+|---|---|---:|---:|
+| `bf0a207` | The first proved binary: no cache, one thread | 0.071 | 17,515 |
+| `00b78ef` | Keep the attention cache across generated tokens (a KV cache) | 4.0 | 17,552 |
+| `6f15904` | Dense layers row by row, so the weights are read in order and the sums are independent | 24.6 | 17,662 |
+| `c869a14` | The logits eight rows at a time | 46.0 | 17,880 |
+| `70cf7ac` | The logits on seven threads, by fork and join | 54.0 | 17,977 |
+| `a9e76f4` | The dense layers on seven threads | 81.0 | 18,215 |
+| `21cfb0b` | Attention's scores and mix as independent sums | 87.2 | 18,698 |
+| `35da7cf` | Dense columns eight rows at a time | 95.9 | 18,894 |
+| `a13c425` | The MLP in six shares of rows, one fork per block | 103.6 | 20,089 |
+| `ba2b274` | Attention by pairs of heads, one fork per block | 109.3 | 21,180 |
+| `ca12c9d` | Two positions per pass: the second checks a guess copied from earlier text | 164.3 | 23,033 |
+| `5a99874` | Both positions' attention in one fork, each weight read once for both | 171.9 | 24,648 |
+
+One attempt was rejected (it changed `kernels/BUILD.bazel`). The page [`bench/timelapse.html`](bench/timelapse.html) draws speed and proof effort per commit, rendered by [`bench/render.py`](bench/render.py) from the raw records in [`bench/history`](bench/history) and [`bench/rejections.jsonl`](bench/rejections.jsonl) alone.
+
+The guess in `ca12c9d` is prompt-lookup decoding: the token that followed the last earlier occurrence of the current token is computed alongside it, and kept only when greedy decoding agrees. The proof covers it, so the output is the greedy output, token for token. How much it helps depends on how repetitive the text is, which is why the benchmarks below report every prompt.
+
+Since `5a99874` the gate times the base's binary and the candidate's alternately in the same run, so other load on the machine falls on both, and also checks that the candidate is not slower on prompts 5 and 10, where guessing helps least.
 
 ## Benchmarks
 
-GPT-2 small, f32, CPU only, on an i9-14900KF (seven performance cores online), 128 tokens after a 26-token prompt. *Pending:* Vespr's numbers, and the baselines measured again on an idle machine.
+GPT-2 small, f32, CPU only, on an i9-14900KF with seven performance cores (CPUs 0, 2, 4, 6, 10, 12, 14), 128 tokens after prompt 1 of [`reference/prompts.json`](reference/prompts.json) (11 tokens). Measured by [`bench/baselines.sh`](bench/baselines.sh), which writes [`bench/baselines.json`](bench/baselines.json) with each command.
 
-```sh
-bench/baselines.sh   # llama.cpp (f32 GGUF) and PyTorch (HF transformers), 1 and 7 threads
-```
+| System | 7 cores | 1 core |
+|---|---:|---:|
+| llama.cpp f32, greedy | 129 | 50 |
+| PyTorch f32 (HF transformers, KV cache) | 107 | 56 |
+| llama.cpp f32, prompt lookup drafting 1 token | 229 | 90 |
+| llama.cpp f32, prompt lookup drafting 3 tokens | 371 | 129 |
+| **Vespr** (`5a99874`, guessing 1 token) | **~185** | 64 |
+
+Vespr always runs seven threads; on one core they share it. On all 12 prompts at seven cores, `5a99874` runs 89 to 196 tokens/s, depending on how often the guess holds.
+
+So, honestly: at `5a99874` Vespr beats plain llama.cpp and PyTorch on this machine, and loses to llama.cpp's own prompt-lookup decoding, which drafts more than one token.
 
 ## Checking it yourself
 
-*Pending:* build and run instructions.
-
 ```sh
-git clone https://github.com/anthropics/rattle    # next to this repository
+git clone https://github.com/anthropics/rattle    # next to this repository; tested at 3237c14
 (cd rattle/rattle && ./bootstrap.sh)              # builds the compiler; takes hours
 git clone https://github.com/braininahat/vespr
 cd vespr
-bazel build //spec                                # checks the Spec
+bazel build //app:vespr //app:verdict //spec      # proves everything; the first run takes a long while
 ```
 
-The weights are not in this repository. Download `model.safetensors`, `vocab.json`, `merges.txt` and `config.json` from [openai-community/gpt2](https://huggingface.co/openai-community/gpt2) into `weights/gpt2/`.
+The weights are not in this repository. Download `model.safetensors`, `vocab.json`, `merges.txt` and `config.json` from [openai-community/gpt2](https://huggingface.co/openai-community/gpt2) into `weights/gpt2/`. Then:
 
-Tests that tie the Spec to the rest of the world, run with the Python environment in `.venv` (torch, transformers, numpy, safetensors):
+```sh
+echo -n "Once upon a time" | bazel-bin/app/vespr weights/gpt2/model.safetensors weights/gpt2/vocab.json weights/gpt2/merges.txt 40
+```
+
+Tests that tie the binary and the Spec to the rest of the world, run with a Python environment that has torch, transformers, numpy and safetensors:
 
 | Test | What it checks |
 |---|---|
+| `tests/binary_vs_oracle.py BINARY` | 16 greedy tokens on each of 12 prompts, against the float64 oracle; the gate runs it on every commit |
+| `tests/binary_vs_hf.py BINARY` | 128 greedy tokens on each of 12 prompts, byte for byte against HF transformers |
+| `tests/oracle_vs_hf.py` | The float64 oracle against HF transformers: largest logit difference 7.4 × 10⁻¹³ |
 | `reference/spec_tokenizer.py` | The tokenizer Spec, transcribed, against HF's tokenizer on 20,013 texts |
 | `reference/spec_files.py` | The JSON and file Specs, transcribed, against Python's `json` on 100,000 texts, and on the real files |
-| `tests/oracle_vs_hf.py` | The float64 oracle against HF transformers: largest logit difference 7.4 × 10⁻¹³ |
 | `reference/faithful_check.py` | The Spec's tolerances against a real f32 run |
+| `bench/test_gate.sh` | The gate, in a throwaway repository, against each way around it that we know of |
+
+To run the agent loop: `python3 bench/agent_loop.py --iterations N` (it needs the `claude` CLI).
 
 ## What you still trust
 
-*Pending:* the verdict's list. At least: AnTT's kernel, Rattle's front end and code generator (whose output the proofs speak about, but which is not itself proved), Linux's system calls behaving as Rattle's model says, and the x86-64 processor model.
+- **The Spec.** The proofs show the binary meets it; only reading it shows it says what you want. It is short for that reason.
+- **AnTT's kernel**, which checks every proof, and its native extension for natural numbers (`nat`), turned on in the Spec's project file: the kernel takes that extension's Rust arithmetic on trust to compute what the definitions say.
+- **Rattle's front end**, from source to MIR, which is not proved: the verdict is a theorem about the MIR it produced. The step from MIR to machine code is proved, but the compiler binary that ran it was built without a verdict of its own. Rattle's [threat model](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md) has the details.
+- **Linux** behaving as Rattle's model of its system calls says, and the **x86-64 processor** behaving as its model says.
+- **Running out of memory or stack**, and panics, are not ruled out: a run may abort, though it cannot exit 0 with a wrong answer.
+
+The tests above are evidence that these hold for the model files people actually use; they are not part of the proof.
 
 ## License
 
