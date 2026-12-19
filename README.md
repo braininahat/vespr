@@ -38,17 +38,19 @@ The Spec in [`spec/src`](spec/src) is about 1,400 lines of AnTT, Rattle's proof 
 
 Why "faithful" and not "within ε of the real numbers": [ADR 0006](docs/adr/0006-faithful-evaluation-not-a-global-bound.md) shows that any error bound composed through GPT-2's twelve blocks is about 10⁵⁶, true and useless. The tolerances were checked against a real f32 run ([`reference/faithful_check.out`](reference/faithful_check.out)); honest code uses at most half of any of them.
 
+A second program, `logits` ([`logits/src/main.rt`](logits/src/main.rt)), makes the same promises about files and exit statuses, and prints the logits after the prompt's last position: 50,257 lines, each an f32's bits in hex, whose values are the logits of a faithful evaluation ([`spec/src/Logits.antt`](spec/src/Logits.antt)). It exists so that the numbers, and not only the chosen tokens, can be compared with other implementations.
+
 **Axioms: none.** Rattle lets a proof use an axiom (excluded middle, choice, or a foreign function's contract) only if the build rule lists it, and then writes the list to `vespr.verdict.axioms`. No rule in this repository lists one, and the gate below refuses any change to a build file. There are no foreign functions or unproved modules. The one `unsafe` block closes a file descriptor; in Rattle, `unsafe` marks code whose safety is proved in the logic rather than by the borrow checker, so it is proved like the rest.
 
 ## How it got fast
 
 Every step below is a commit by a headless Claude Code agent, made with no human in the loop, and accepted by a gate ([`bench/gate.sh`](bench/gate.sh)) that a change passes only if:
 
-- `bazel build` proves every goal, so `main`'s contract still holds;
-- `spec/`, `app/specs/`, `files/specs/` and everything in `app/src/main.rt` above `main`'s body are byte-identical to the base;
+- `bazel build` proves every goal, so both programs' `main` contracts still hold;
+- `spec/`, the programs' own specs and everything in each `main.rt` above `main`'s body are byte-identical to the base;
 - it touches only `*/src/*.rt`, `*/proofs/*.antt`, `*/specs/*.antt` and `compose/src/*.antt`: no build files, tests, reference data, benchmark or gate;
 - no trust word appears more often than before (`axiom`, `unsafe`, `proved = False`, `foreign`, ...), and the verdict's axiom list is unchanged;
-- the test and the benchmark, taken from the base commit and not the candidate, pass: the same text as a float64 NumPy oracle on 12 prompts, and more tokens per second.
+- the tests and the benchmark, taken from the base commit and not the candidate, pass: the same text as a float64 NumPy oracle on 12 prompts, logits within tolerance of HF transformers (once the `logits` program exists), and more tokens per second.
 
 | Commit | Change (from the agent's commit message) | Tokens/s | Proof lines |
 |---|---|---:|---:|
@@ -94,7 +96,7 @@ git clone https://github.com/anthropics/rattle    # next to this repository; tes
 (cd rattle/rattle && ./bootstrap.sh)              # builds the compiler; takes hours
 git clone https://github.com/braininahat/vespr
 cd vespr
-bazel build //app:vespr //app:verdict //spec      # proves everything; the first run takes a long while
+bazel build //app:vespr //logits:logits //spec   # proves everything; the first run takes a long while
 ```
 
 The weights are not in this repository. Download `model.safetensors`, `vocab.json`, `merges.txt` and `config.json` from [openai-community/gpt2](https://huggingface.co/openai-community/gpt2) into `weights/gpt2/`. Then:
@@ -109,6 +111,7 @@ Tests that tie the binary and the Spec to the rest of the world, run with a Pyth
 |---|---|
 | `tests/binary_vs_oracle.py BINARY` | 16 greedy tokens on each of 12 prompts, against the float64 oracle; the gate runs it on every commit |
 | `tests/binary_vs_hf.py BINARY` | 128 greedy tokens on each of 12 prompts, byte for byte against HF transformers |
+| `tests/logits_vs_hf.py BINARY` | The `logits` program on 12 prompts, against HF transformers (f32) and the oracle: at most 10⁻³ apart and 10⁻⁵ of the largest logit (measured: 3.5 × 10⁻⁴ and 2.3 × 10⁻⁶), the same best token; the gate runs it on every commit |
 | `tests/oracle_vs_hf.py` | The float64 oracle against HF transformers: largest logit difference 7.4 × 10⁻¹³ |
 | `reference/spec_tokenizer.py` | The tokenizer Spec, transcribed, against HF's tokenizer on 20,013 texts |
 | `reference/spec_files.py` | The JSON and file Specs, transcribed, against Python's `json` on 100,000 texts, and on the real files |
