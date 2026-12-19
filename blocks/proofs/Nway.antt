@@ -235,7 +235,7 @@ pub stream_done : (b : Block) (C x normed qkv mixed part att mid n2 wid act mpar
     → RowIs C l pos qkv
     → PairsN b C l pos 0 6 5 mixed part
     → AttnTail b l x mixed att mid n2
-    → MlpPart n2 b 0 3072 5 wid act mpart
+    → MlpPart n2 b 0 3072 6 wid act mpart
     → MlpTail b l mid act nar y
     → BlockDone b C l pos x y
 stream_done b C x normed qkv mixed part att mid n2 wid act mpart nar y l pos lx ni qn rw pn at mp mt =

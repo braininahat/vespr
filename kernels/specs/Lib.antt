@@ -322,6 +322,19 @@ abbrev pub TwoFour : (xs zs ws : List Float) (o n : ℕ) (old new : List Float) 
 TwoFour xs zs ws o n old new a b =
     (mid : List Float) × SameOut old mid a 4 × Near4 xs ws o n mid a × SameOut mid new b 4 × Near4 zs ws o n new b
 
+-- Entries o to o + c − 1 of new hold xs's outputs f to f + c − 1 with i terms, and entries p to
+-- p + c − 1 those of zs, and only those changed: as if first xs's, giving mid, then zs's.
+abbrev pub TwoAccs : (xs zs ws bs : List Float) (m f c i : ℕ) (old new : List Float) (o p : ℕ) → Type 0
+TwoAccs xs zs ws bs m f c i old new o p =
+    (mid : List Float) × SameOut old mid o c × AccsAt xs ws bs m f c i mid o × SameOut mid new p c
+      × AccsAt zs ws bs m f c i new p
+
+-- The same for the terms from rows r to r + i − 1 of all m outputs.
+abbrev pub TwoSegs : (xs zs ws : List Float) (m r i : ℕ) (old new : List Float) (o p : ℕ) → Type 0
+TwoSegs xs zs ws m r i old new o p =
+    (mid : List Float) × SameOut old mid o m × SegsAt xs ws m r i mid o × SameOut mid new p m
+      × SegsAt zs ws m r i new p
+
 -- Entries o to o + k − 1 of ys stand for a dense layer's outputs f to f + k − 1.
 abbrev pub NearDenseFrom : (xs ws bs : List Float) (m f k : ℕ) (ys : List Float) (o : ℕ) → Type 0
 NearDenseFrom xs ws bs m f k ys o = (u : ℕ) → u < k → NearDenseOne xs ws bs m (f + u) (get_or ys (o + u) zero)

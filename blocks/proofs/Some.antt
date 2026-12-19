@@ -73,18 +73,18 @@ some_join x b first ca cb da db lp hp part da8 db8 pa pb room sh lo hi lpart J =
 -- The second layer from its sums and bias, for any first layer and GELU that gave the sums: its
 -- outputs are within their bound.
 pub nar_fits : (b : Block) (n2 part nar wid act : List Float)
-    → BlockShaped b → MlpPart n2 b 0 3072 5 wid act part → length nar ≡ 768 → FinishesAny part b.out_b nar
+    → BlockShaped b → MlpPart n2 b 0 3072 6 wid act part → length nar ≡ 768 → FinishesAny part b.out_b nar
     → Fits narrowed_bound 768 nar × NearDenseAll act b.out_w b.out_b 768 nar
 nar_fits b n2 part nar wid act sh mp lnar F =
     let fact : Fits mixed_bound 3072 act = (mp.1, mp.4.0, mp.5) in
     let fits : DenseFitsAll act b.out_w b.out_b 768 =
       dense_call_in act b.out_w b.out_b act b.out_w b.out_b 3072 768 768 mixed_bound refl refl refl refl
         fact sh.10 sh.11 omega (λ i j hi hj. omega) narrowed_sizes.0 in
-    let near : NearSeg act b.out_w 768 0 (length act) 5 part =
-      subst (λ k. NearSeg act b.out_w 768 0 k 5 part) (sym mp.1) mp.6 in
+    let near : NearSeg act b.out_w 768 0 (length act) 6 part =
+      subst (λ k. NearSeg act b.out_w 768 0 k 6 part) (sym mp.1) mp.6 in
     let em : 768 ≡ length nar = sym lnar in
-    let dn0 = F act b.out_w 5 (subst (λ m. DenseFitsAll act b.out_w b.out_b m) em fits) omega
-      (subst (λ m. NearSeg act b.out_w m 0 (length act) 5 part) em near) in
+    let dn0 = F act b.out_w 6 (subst (λ m. DenseFitsAll act b.out_w b.out_b m) em fits) omega
+      (subst (λ m. NearSeg act b.out_w m 0 (length act) 6 part) em near) in
     let dn : NearDenseAll act b.out_w b.out_b 768 nar = subst (λ m. NearDenseAll act b.out_w b.out_b m nar) lnar dn0 in
     dense_call_out act b.out_w b.out_b nar act b.out_w b.out_b nar 3072 768 768 mixed_bound narrowed_bound
       refl refl refl refl refl lnar dn fact sh.10 sh.11 (λ i j hi hj. omega) narrowed_sizes.1

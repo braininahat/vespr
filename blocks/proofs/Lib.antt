@@ -32,6 +32,12 @@ from Rattle.blocks.crate.needs use
     cols_flat-put_bias-requires-clause-fits-goal, cols_flat-loop-s-preserved-goal,
     cols_flat-cols8-requires-clause-unnamed-1-goal, cols_flat-cols8-requires-clause-fits-goal,
     cols_flat-cols8-requires-clause-acc-goal, cols_flat-loop-s-2-preserved-goal,
+    cols_flat-cols8x2-requires-clause-unnamed-1-goal, cols_flat-cols8x2-requires-clause-fits-goal,
+    cols_flat-cols8x2-requires-clause-fits_z-goal, cols_flat-cols8x2-requires-clause-acc-goal,
+    cols_flat-cols8x2-requires-clause-acc_z-goal,
+    rows_flat-segs8x2-requires-clause-unnamed-1-goal, rows_flat-segs8x2-requires-clause-fits-goal,
+    rows_flat-segs8x2-requires-clause-fits_z-goal, rows_flat-segs8x2-requires-clause-acc-goal,
+    rows_flat-segs8x2-requires-clause-acc_z-goal,
     cols_flat-cols1-requires-clause-unnamed-1-goal, cols_flat-cols1-requires-clause-fits-goal,
     cols_flat-cols1-requires-clause-acc-goal, cols_flat-loop-s-3-preserved-goal,
     cols_flat-returns-clause-near-goal,
@@ -2981,10 +2987,10 @@ cols_flat-cols8-requires-clause-unnamed-1 known =
     let xs = known.args.xs.now in
     let c = known.args.c in
     let ls : S < length xs = omega in
-    let e = nth_is xs S known.element-xs-2.value known.as_slice-2.result.now ls known.element-xs-2.is
-      known.as_slice-2.ensures.value in
+    let e = nth_is xs S known.element-xs-2.value known.as_slice-else-s-ns.result.now ls known.element-xs-2.is
+      known.as_slice-else-s-ns.ensures.value in
     let sz = known.requires.sizes in
-    let lx : length known.as_slice-2.result.now ≡ length (nth xs 0) = ap length e ∙ sz.1 S ls in
+    let lx : length known.as_slice-else-s-ns.result.now ≡ length (nth xs 0) = ap length e ∙ sz.1 S ls in
     let lys : length known.loop-s-2.ys ≡ length xs * c = inv.1 ∙ known.requires.unnamed-1.2 in
     let room = known.requires.unnamed-1.1 in
     (omega, subst (λ L. S * c + c ≤ L) (sym lys) (win_end S (length xs) c ls),
@@ -3000,8 +3006,8 @@ cols_flat-cols8-requires-clause-fits known =
     let S = known.loop-s-2.s in
     let xs = known.args.xs.now in
     let ls : S < length xs = omega in
-    let e = nth_is xs S known.element-xs-2.value known.as_slice-2.result.now ls known.element-xs-2.is
-      known.as_slice-2.ensures.value in
+    let e = nth_is xs S known.element-xs-2.value known.as_slice-else-s-ns.result.now ls known.element-xs-2.is
+      known.as_slice-else-s-ns.ensures.value in
     let room = known.requires.unnamed-1.1 in
     λ q hq.
       subst₂ (λ X M. DenseFits X known.args.w.now known.args.b.now M (known.args.first + q)) (sym e) (sym ml)
@@ -3016,8 +3022,8 @@ cols_flat-cols8-requires-clause-acc known =
     let S = known.loop-s-2.s in
     let xs = known.args.xs.now in
     let ls : S < length xs = omega in
-    let e = nth_is xs S known.element-xs-2.value known.as_slice-2.result.now ls known.element-xs-2.is
-      known.as_slice-2.ensures.value in
+    let e = nth_is xs S known.element-xs-2.value known.as_slice-else-s-ns.result.now ls known.element-xs-2.is
+      known.as_slice-else-s-ns.ensures.value in
     subst (λ X. AccsAt X known.args.w.now known.args.b.now known.len-m.result known.args.first known.args.c known.loop-i.i
         known.loop-s-2.ys (S * known.args.c)) (sym e) (inv.3 S omega lt)
 
@@ -3026,7 +3032,6 @@ cols_flat-loop-s-2-preserved known =
     let iinv = known.loop-i.invariant in
     let inv = known.loop-s-2.invariant in
     let lt = known.loop-s-2-test.is in
-    let ss = known.s.is in
     let nsl = iinv.2 in
     let S = known.loop-s-2.s in
     let xs = known.args.xs.now in
@@ -3036,19 +3041,149 @@ cols_flat-loop-s-2-preserved known =
     let c = known.args.c in
     let m = known.len-m.result in
     let i = known.loop-i.i in
+    let ns = known.len-ns.result in
+    let ys = known.loop-s-2.ys in
     let ls : S < length xs = omega in
-    let e = nth_is xs S known.element-xs-2.value known.as_slice-2.result.now ls known.element-xs-2.is
-      known.as_slice-2.ensures.value in
-    let Y = known.borrow-cols8.new in
+    let lys : length ys ≡ length xs * c = inv.1 ∙ known.requires.unnamed-1.2 in
+    let Inv : List Float → ℕ → Type 0 = λ Y k.
+      (k ≤ ns) × (length Y ≡ length known.args.ys.old)
+        × ((t : ℕ) → t < k → AccsAt (nth xs t) w b m f c (i + 8) Y (t * c))
+        × ((t : ℕ) → k ≤ t → t < ns → AccsAt (nth xs t) w b m f c i Y (t * c)) in
+    elim known.if-s-ns.branch [
+      | inl way ↦
+          let t2 = way.if-s-ns.is in
+          let ss = way.s.is in
+          let ls1 : S + 1 < length xs = omega in
+          let X = way.as_slice-then-s-ns.result.now in
+          let Z = way.as_slice-then-s-ns-2.result.now in
+          let ex = nth_is xs S way.element-xs-2.value X ls way.element-xs-2.is way.as_slice-then-s-ns.ensures.value in
+          let ez = nth_is xs (S + 1) way.element-xs-3.value Z ls1 way.element-xs-3.is
+            way.as_slice-then-s-ns-2.ensures.value in
+          let Y' = way.borrow-cols8x2.new in
+          let two = way.cols8x2.ensures.pair in
+          let mid = two.0 in
+          let now1 : AccsAt (nth xs S) w b m f c (i + 8) mid (S * c) =
+            subst (λ X. AccsAt X w b m f c (i + 8) mid (S * c)) ex two.2 in
+          let st1 = win_step (λ t q v. DenseAcc (nth xs t) w b m (f + q) i v)
+            (λ t q v. DenseAcc (nth xs t) w b m (f + q) (i + 8) v)
+            (length xs) c S ys mid ls lys inv.2 (λ t h1 h2. inv.3 t h1 (subst (λ L. t < L) (sym nsl) h2)) two.1 now1 in
+          let now2 : AccsAt (nth xs (S + 1)) w b m f c (i + 8) Y' ((S + 1) * c) =
+            subst (λ X. AccsAt X w b m f c (i + 8) Y' ((S + 1) * c)) ez two.4 in
+          let st2 = win_step (λ t q v. DenseAcc (nth xs t) w b m (f + q) i v)
+            (λ t q v. DenseAcc (nth xs t) w b m (f + q) (i + 8) v)
+            (length xs) c (S + 1) mid Y' ls1 st1.2 st1.0 st1.1 two.3 now2 in
+          let e2 : S + 1 + 1 ≡ way.s.result = omega in
+          subst₂ Inv (sym way.ys-is) (sym way.s-is)
+            (omega, st2.2 ∙ sym known.requires.unnamed-1.2,
+              subst (λ k. (t : ℕ) → t < k → AccsAt (nth xs t) w b m f c (i + 8) Y' (t * c)) e2 st2.0,
+              subst (λ k. (t : ℕ) → k ≤ t → t < ns → AccsAt (nth xs t) w b m f c i Y' (t * c)) e2
+                (λ t h1 h2. st2.1 t h1 (subst (λ L. t < L) nsl h2)))
+      | inr way ↦
+          let ss = way.s.is in
+          let X = way.as_slice-else-s-ns.result.now in
+          let ex = nth_is xs S way.element-xs-2.value X ls way.element-xs-2.is way.as_slice-else-s-ns.ensures.value in
+          let Y' = way.borrow-cols8.new in
+          let now : AccsAt (nth xs S) w b m f c (i + 8) Y' (S * c) =
+            subst (λ X. AccsAt X w b m f c (i + 8) Y' (S * c)) ex way.cols8.ensures.acc in
+          let step = win_step (λ t q v. DenseAcc (nth xs t) w b m (f + q) i v)
+            (λ t q v. DenseAcc (nth xs t) w b m (f + q) (i + 8) v)
+            (length xs) c S ys Y' ls lys inv.2 (λ t h1 h2. inv.3 t h1 (subst (λ L. t < L) (sym nsl) h2))
+            way.cols8.ensures.kept now in
+          subst₂ Inv (sym way.ys-is) (sym way.s-is)
+            (omega, step.2 ∙ sym known.requires.unnamed-1.2,
+              subst (λ k. (t : ℕ) → t < k → AccsAt (nth xs t) w b m f c (i + 8) Y' (t * c)) (sym ss) step.0,
+              subst (λ k. (t : ℕ) → k ≤ t → t < ns → AccsAt (nth xs t) w b m f c i Y' (t * c)) (sym ss)
+                (λ t h1 h2. step.1 t h1 (subst (λ L. t < L) nsl h2)))
+    ]
+
+pub cols_flat-cols8x2-requires-clause-unnamed-1 {𝓁} : cols_flat-cols8x2-requires-clause-unnamed-1-goal {𝓁}
+cols_flat-cols8x2-requires-clause-unnamed-1 known =
+    let iinv = known.loop-i.invariant in
+    let inv = known.loop-s-2.invariant in
+    let lt = known.loop-s-2-test.is in
+    let t2 = known.if-s-ns.is in
+    let it = known.loop-i-test.is in
+    let nsl = iinv.2 in
+    let ml = iinv.3 in
+    let nl = iinv.1 in
+    let S = known.loop-s-2.s in
+    let xs = known.args.xs.now in
+    let c = known.args.c in
+    let X = known.as_slice-then-s-ns.result.now in
+    let Z = known.as_slice-then-s-ns-2.result.now in
+    let ls : S < length xs = omega in
+    let ls1 : S + 1 < length xs = omega in
+    let ex = nth_is xs S known.element-xs-2.value X ls known.element-xs-2.is known.as_slice-then-s-ns.ensures.value in
+    let ez = nth_is xs (S + 1) known.element-xs-3.value Z ls1 known.element-xs-3.is
+      known.as_slice-then-s-ns-2.ensures.value in
+    let sz = known.requires.sizes in
+    let lx : length X ≡ length (nth xs 0) = ap length ex ∙ sz.1 S ls in
+    let lz : length Z ≡ length (nth xs 0) = ap length ez ∙ sz.1 (S + 1) ls1 in
     let lys : length known.loop-s-2.ys ≡ length xs * c = inv.1 ∙ known.requires.unnamed-1.2 in
-    let now : AccsAt (nth xs S) w b m f c (i + 8) Y (S * c) =
-      subst (λ X. AccsAt X w b m f c (i + 8) Y (S * c)) e known.cols8.ensures.acc in
-    let step = win_step (λ t q v. DenseAcc (nth xs t) w b m (f + q) i v) (λ t q v. DenseAcc (nth xs t) w b m (f + q) (i + 8) v)
-      (length xs) c S known.loop-s-2.ys Y ls lys inv.2 (λ t h1 h2. inv.3 t h1 (subst (λ L. t < L) (sym nsl) h2)) known.cols8.ensures.kept now in
-    (omega, step.2 ∙ sym known.requires.unnamed-1.2,
-      subst (λ k. (t : ℕ) → t < k → AccsAt (nth xs t) w b m f c (i + 8) Y (t * c)) (sym ss) step.0,
-      subst (λ k. (t : ℕ) → k ≤ t → t < known.len-ns.result → AccsAt (nth xs t) w b m f c i Y (t * c)) (sym ss)
-        (λ t h1 h2. step.1 t h1 (subst (λ L. t < L) nsl h2)))
+    let room = known.requires.unnamed-1.1 in
+    let e1 : (S + 1) * c ≡ S * c + c = omega in
+    (omega, omega, subst (λ L. (S + 1) * c + c ≤ L) (sym lys) (win_end (S + 1) (length xs) c ls1),
+      subst (λ M. known.args.first + c ≤ M) (sym ml) room,
+      subst₂ (λ A B. length known.args.w.now ≡ A * B) (sym lx) (sym ml) sz.0,
+      lz ∙ sym lx)
+
+pub cols_flat-cols8x2-requires-clause-fits {𝓁} : cols_flat-cols8x2-requires-clause-fits-goal {𝓁}
+cols_flat-cols8x2-requires-clause-fits known =
+    let iinv = known.loop-i.invariant in
+    let lt = known.loop-s-2-test.is in
+    let nsl = iinv.2 in
+    let ml = iinv.3 in
+    let S = known.loop-s-2.s in
+    let xs = known.args.xs.now in
+    let ls : S < length xs = omega in
+    let ex = nth_is xs S known.element-xs-2.value known.as_slice-then-s-ns.result.now ls known.element-xs-2.is
+      known.as_slice-then-s-ns.ensures.value in
+    λ q hq.
+      subst₂ (λ X M. DenseFits X known.args.w.now known.args.b.now M (known.args.first + q)) (sym ex) (sym ml)
+        (known.requires.fits S ls (known.args.first + q) omega)
+
+pub cols_flat-cols8x2-requires-clause-fits_z {𝓁} : cols_flat-cols8x2-requires-clause-fits_z-goal {𝓁}
+cols_flat-cols8x2-requires-clause-fits_z known =
+    let iinv = known.loop-i.invariant in
+    let t2 = known.if-s-ns.is in
+    let nsl = iinv.2 in
+    let ml = iinv.3 in
+    let S = known.loop-s-2.s in
+    let xs = known.args.xs.now in
+    let ls1 : S + 1 < length xs = omega in
+    let ez = nth_is xs (S + 1) known.element-xs-3.value known.as_slice-then-s-ns-2.result.now ls1 known.element-xs-3.is
+      known.as_slice-then-s-ns-2.ensures.value in
+    λ q hq.
+      subst₂ (λ X M. DenseFits X known.args.w.now known.args.b.now M (known.args.first + q)) (sym ez) (sym ml)
+        (known.requires.fits (S + 1) ls1 (known.args.first + q) omega)
+
+pub cols_flat-cols8x2-requires-clause-acc {𝓁} : cols_flat-cols8x2-requires-clause-acc-goal {𝓁}
+cols_flat-cols8x2-requires-clause-acc known =
+    let iinv = known.loop-i.invariant in
+    let inv = known.loop-s-2.invariant in
+    let lt = known.loop-s-2-test.is in
+    let nsl = iinv.2 in
+    let S = known.loop-s-2.s in
+    let xs = known.args.xs.now in
+    let ls : S < length xs = omega in
+    let ex = nth_is xs S known.element-xs-2.value known.as_slice-then-s-ns.result.now ls known.element-xs-2.is
+      known.as_slice-then-s-ns.ensures.value in
+    subst (λ X. AccsAt X known.args.w.now known.args.b.now known.len-m.result known.args.first known.args.c known.loop-i.i
+        known.loop-s-2.ys (S * known.args.c)) (sym ex) (inv.3 S omega lt)
+
+pub cols_flat-cols8x2-requires-clause-acc_z {𝓁} : cols_flat-cols8x2-requires-clause-acc_z-goal {𝓁}
+cols_flat-cols8x2-requires-clause-acc_z known =
+    let iinv = known.loop-i.invariant in
+    let inv = known.loop-s-2.invariant in
+    let t2 = known.if-s-ns.is in
+    let nsl = iinv.2 in
+    let S = known.loop-s-2.s in
+    let xs = known.args.xs.now in
+    let ls1 : S + 1 < length xs = omega in
+    let ez = nth_is xs (S + 1) known.element-xs-3.value known.as_slice-then-s-ns-2.result.now ls1 known.element-xs-3.is
+      known.as_slice-then-s-ns-2.ensures.value in
+    subst (λ X. AccsAt X known.args.w.now known.args.b.now known.len-m.result known.args.first known.args.c known.loop-i.i
+        known.loop-s-2.ys ((S + 1) * known.args.c)) (sym ez) (inv.3 (S + 1) omega t2)
 
 pub cols_flat-cols1-requires-clause-unnamed-1 {𝓁} : cols_flat-cols1-requires-clause-unnamed-1-goal {𝓁}
 cols_flat-cols1-requires-clause-unnamed-1 known =
@@ -3063,10 +3198,10 @@ cols_flat-cols1-requires-clause-unnamed-1 known =
     let xs = known.args.xs.now in
     let c = known.args.c in
     let ls : S < length xs = omega in
-    let e = nth_is xs S known.element-xs-2.value known.as_slice-3.result.now ls known.element-xs-2.is
-      known.as_slice-3.ensures.value in
+    let e = nth_is xs S known.element-xs-2.value known.as_slice-2.result.now ls known.element-xs-2.is
+      known.as_slice-2.ensures.value in
     let sz = known.requires.sizes in
-    let lx : length known.as_slice-3.result.now ≡ length (nth xs 0) = ap length e ∙ sz.1 S ls in
+    let lx : length known.as_slice-2.result.now ≡ length (nth xs 0) = ap length e ∙ sz.1 S ls in
     let lys : length known.loop-s-3.ys ≡ length xs * c = inv.1 ∙ known.requires.unnamed-1.2 in
     let room = known.requires.unnamed-1.1 in
     (omega, subst (λ L. S * c + c ≤ L) (sym lys) (win_end S (length xs) c ls),
@@ -3082,8 +3217,8 @@ cols_flat-cols1-requires-clause-fits known =
     let S = known.loop-s-3.s in
     let xs = known.args.xs.now in
     let ls : S < length xs = omega in
-    let e = nth_is xs S known.element-xs-2.value known.as_slice-3.result.now ls known.element-xs-2.is
-      known.as_slice-3.ensures.value in
+    let e = nth_is xs S known.element-xs-2.value known.as_slice-2.result.now ls known.element-xs-2.is
+      known.as_slice-2.ensures.value in
     let room = known.requires.unnamed-1.1 in
     λ q hq.
       subst₂ (λ X M. DenseFits X known.args.w.now known.args.b.now M (known.args.first + q)) (sym e) (sym ml)
@@ -3098,8 +3233,8 @@ cols_flat-cols1-requires-clause-acc known =
     let S = known.loop-s-3.s in
     let xs = known.args.xs.now in
     let ls : S < length xs = omega in
-    let e = nth_is xs S known.element-xs-2.value known.as_slice-3.result.now ls known.element-xs-2.is
-      known.as_slice-3.ensures.value in
+    let e = nth_is xs S known.element-xs-2.value known.as_slice-2.result.now ls known.element-xs-2.is
+      known.as_slice-2.ensures.value in
     subst (λ X. AccsAt X known.args.w.now known.args.b.now known.len-m.result known.args.first known.args.c known.loop-i-2.i
         known.loop-s-3.ys (S * known.args.c)) (sym e) (inv.3 S omega lt)
 
@@ -3119,8 +3254,8 @@ cols_flat-loop-s-3-preserved known =
     let m = known.len-m.result in
     let i = known.loop-i-2.i in
     let ls : S < length xs = omega in
-    let e = nth_is xs S known.element-xs-2.value known.as_slice-3.result.now ls known.element-xs-2.is
-      known.as_slice-3.ensures.value in
+    let e = nth_is xs S known.element-xs-2.value known.as_slice-2.result.now ls known.element-xs-2.is
+      known.as_slice-2.ensures.value in
     let Y = known.borrow-cols1.new in
     let lys : length known.loop-s-3.ys ≡ length xs * c = inv.1 ∙ known.requires.unnamed-1.2 in
     let now : AccsAt (nth xs S) w b m f c (i + 1) Y (S * c) =
@@ -3191,9 +3326,9 @@ rows_flat-segs8-requires-clause-unnamed-1 known =
     let xs = known.args.xs.now in
     let m = known.args.m in
     let ls : S < length xs = omega in
-    let e = nth_is xs S known.element-xs-2.value known.as_slice-2.result.now ls known.element-xs-2.is
-      known.as_slice-2.ensures.value in
-    let lx : length known.as_slice-2.result.now ≡ length (nth xs 0) = ap length e ∙ known.requires.sizes S ls in
+    let e = nth_is xs S known.element-xs-2.value known.as_slice-else-s-ns.result.now ls known.element-xs-2.is
+      known.as_slice-else-s-ns.ensures.value in
+    let lx : length known.as_slice-else-s-ns.result.now ≡ length (nth xs 0) = ap length e ∙ known.requires.sizes S ls in
     let lys : length known.loop-s-2.ys ≡ length xs * m = inv.1 ∙ known.requires.unnamed-1.1 in
     (omega, subst (λ L. S * m + m ≤ L) (sym lys) (win_end S (length xs) m ls))
 
@@ -3205,8 +3340,8 @@ rows_flat-segs8-requires-clause-fits known =
     let S = known.loop-s-2.s in
     let xs = known.args.xs.now in
     let ls : S < length xs = omega in
-    let e = nth_is xs S known.element-xs-2.value known.as_slice-2.result.now ls known.element-xs-2.is
-      known.as_slice-2.ensures.value in
+    let e = nth_is xs S known.element-xs-2.value known.as_slice-else-s-ns.result.now ls known.element-xs-2.is
+      known.as_slice-else-s-ns.ensures.value in
     subst (λ X. SegFits X known.args.w.now known.args.m known.args.r) (sym e) (known.requires.fits S ls)
 
 pub rows_flat-segs8-requires-clause-acc {𝓁} : rows_flat-segs8-requires-clause-acc-goal {𝓁}
@@ -3218,8 +3353,8 @@ rows_flat-segs8-requires-clause-acc known =
     let S = known.loop-s-2.s in
     let xs = known.args.xs.now in
     let ls : S < length xs = omega in
-    let e = nth_is xs S known.element-xs-2.value known.as_slice-2.result.now ls known.element-xs-2.is
-      known.as_slice-2.ensures.value in
+    let e = nth_is xs S known.element-xs-2.value known.as_slice-else-s-ns.result.now ls known.element-xs-2.is
+      known.as_slice-else-s-ns.ensures.value in
     subst (λ X. SegsAt X known.args.w.now known.args.m known.args.r known.loop-i.i known.loop-s-2.ys (S * known.args.m))
       (sym e) (inv.3 S omega lt)
 
@@ -3228,7 +3363,6 @@ rows_flat-loop-s-2-preserved known =
     let iinv = known.loop-i.invariant in
     let inv = known.loop-s-2.invariant in
     let lt = known.loop-s-2-test.is in
-    let ss = known.s.is in
     let nsl = iinv.2 in
     let S = known.loop-s-2.s in
     let xs = known.args.xs.now in
@@ -3236,20 +3370,134 @@ rows_flat-loop-s-2-preserved known =
     let m = known.args.m in
     let r = known.args.r in
     let i = known.loop-i.i in
+    let ns = known.len-ns.result in
+    let ys = known.loop-s-2.ys in
     let ls : S < length xs = omega in
-    let e = nth_is xs S known.element-xs-2.value known.as_slice-2.result.now ls known.element-xs-2.is
-      known.as_slice-2.ensures.value in
-    let Y = known.borrow-segs8.new in
+    let lys : length ys ≡ length xs * m = inv.1 ∙ known.requires.unnamed-1.1 in
+    let Inv : List Float → ℕ → Type 0 = λ Y k.
+      (k ≤ ns) × (length Y ≡ length known.args.ys.old)
+        × ((t : ℕ) → t < k → SegsAt (nth xs t) w m r (i + 8) Y (t * m))
+        × ((t : ℕ) → k ≤ t → t < ns → SegsAt (nth xs t) w m r i Y (t * m)) in
+    elim known.if-s-ns.branch [
+      | inl way ↦
+          let t2 = way.if-s-ns.is in
+          let ss = way.s.is in
+          let ls1 : S + 1 < length xs = omega in
+          let X = way.as_slice-then-s-ns.result.now in
+          let Z = way.as_slice-then-s-ns-2.result.now in
+          let ex = nth_is xs S way.element-xs-2.value X ls way.element-xs-2.is way.as_slice-then-s-ns.ensures.value in
+          let ez = nth_is xs (S + 1) way.element-xs-3.value Z ls1 way.element-xs-3.is
+            way.as_slice-then-s-ns-2.ensures.value in
+          let Y' = way.borrow-segs8x2.new in
+          let two = way.segs8x2.ensures.pair in
+          let mid = two.0 in
+          let now1 : SegsAt (nth xs S) w m r (i + 8) mid (S * m) =
+            subst (λ X. SegsAt X w m r (i + 8) mid (S * m)) ex two.2 in
+          let st1 = win_step (λ t q v. SegOne (nth xs t) w m r q i 0 v) (λ t q v. SegOne (nth xs t) w m r q (i + 8) 0 v)
+            (length xs) m S ys mid ls lys inv.2 (λ t h1 h2. inv.3 t h1 (subst (λ L. t < L) (sym nsl) h2)) two.1 now1 in
+          let now2 : SegsAt (nth xs (S + 1)) w m r (i + 8) Y' ((S + 1) * m) =
+            subst (λ X. SegsAt X w m r (i + 8) Y' ((S + 1) * m)) ez two.4 in
+          let st2 = win_step (λ t q v. SegOne (nth xs t) w m r q i 0 v) (λ t q v. SegOne (nth xs t) w m r q (i + 8) 0 v)
+            (length xs) m (S + 1) mid Y' ls1 st1.2 st1.0 st1.1 two.3 now2 in
+          let e2 : S + 1 + 1 ≡ way.s.result = omega in
+          subst₂ Inv (sym way.ys-is) (sym way.s-is)
+            (omega, st2.2 ∙ sym known.requires.unnamed-1.1,
+              subst (λ k. (t : ℕ) → t < k → SegsAt (nth xs t) w m r (i + 8) Y' (t * m)) e2 st2.0,
+              subst (λ k. (t : ℕ) → k ≤ t → t < ns → SegsAt (nth xs t) w m r i Y' (t * m)) e2
+                (λ t h1 h2. st2.1 t h1 (subst (λ L. t < L) nsl h2)))
+      | inr way ↦
+          let ss = way.s.is in
+          let X = way.as_slice-else-s-ns.result.now in
+          let ex = nth_is xs S way.element-xs-2.value X ls way.element-xs-2.is way.as_slice-else-s-ns.ensures.value in
+          let Y' = way.borrow-segs8.new in
+          let now : SegsAt (nth xs S) w m r (i + 8) Y' (S * m) =
+            subst (λ X. SegsAt X w m r (i + 8) Y' (S * m)) ex way.segs8.ensures.acc in
+          let step = win_step (λ t q v. SegOne (nth xs t) w m r q i 0 v) (λ t q v. SegOne (nth xs t) w m r q (i + 8) 0 v)
+            (length xs) m S ys Y' ls lys inv.2 (λ t h1 h2. inv.3 t h1 (subst (λ L. t < L) (sym nsl) h2))
+            way.segs8.ensures.kept now in
+          subst₂ Inv (sym way.ys-is) (sym way.s-is)
+            (omega, step.2 ∙ sym known.requires.unnamed-1.1,
+              subst (λ k. (t : ℕ) → t < k → SegsAt (nth xs t) w m r (i + 8) Y' (t * m)) (sym ss) step.0,
+              subst (λ k. (t : ℕ) → k ≤ t → t < ns → SegsAt (nth xs t) w m r i Y' (t * m)) (sym ss)
+                (λ t h1 h2. step.1 t h1 (subst (λ L. t < L) nsl h2)))
+    ]
+
+pub rows_flat-segs8x2-requires-clause-unnamed-1 {𝓁} : rows_flat-segs8x2-requires-clause-unnamed-1-goal {𝓁}
+rows_flat-segs8x2-requires-clause-unnamed-1 known =
+    let iinv = known.loop-i.invariant in
+    let inv = known.loop-s-2.invariant in
+    let lt = known.loop-s-2-test.is in
+    let t2 = known.if-s-ns.is in
+    let it = known.loop-i-test.is in
+    let nl = iinv.1 in
+    let nsl = iinv.2 in
+    let S = known.loop-s-2.s in
+    let xs = known.args.xs.now in
+    let m = known.args.m in
+    let X = known.as_slice-then-s-ns.result.now in
+    let Z = known.as_slice-then-s-ns-2.result.now in
+    let ls : S < length xs = omega in
+    let ls1 : S + 1 < length xs = omega in
+    let ex = nth_is xs S known.element-xs-2.value X ls known.element-xs-2.is known.as_slice-then-s-ns.ensures.value in
+    let ez = nth_is xs (S + 1) known.element-xs-3.value Z ls1 known.element-xs-3.is
+      known.as_slice-then-s-ns-2.ensures.value in
+    let lx : length X ≡ length (nth xs 0) = ap length ex ∙ known.requires.sizes S ls in
+    let lz : length Z ≡ length (nth xs 0) = ap length ez ∙ known.requires.sizes (S + 1) ls1 in
     let lys : length known.loop-s-2.ys ≡ length xs * m = inv.1 ∙ known.requires.unnamed-1.1 in
-    let now : SegsAt (nth xs S) w m r (i + 8) Y (S * m) =
-      subst (λ X. SegsAt X w m r (i + 8) Y (S * m)) e known.segs8.ensures.acc in
-    let step = win_step (λ t q v. SegOne (nth xs t) w m r q i 0 v) (λ t q v. SegOne (nth xs t) w m r q (i + 8) 0 v)
-      (length xs) m S known.loop-s-2.ys Y ls lys inv.2
-      (λ t h1 h2. inv.3 t h1 (subst (λ L. t < L) (sym nsl) h2)) known.segs8.ensures.kept now in
-    (omega, step.2 ∙ sym known.requires.unnamed-1.1,
-      subst (λ k. (t : ℕ) → t < k → SegsAt (nth xs t) w m r (i + 8) Y (t * m)) (sym ss) step.0,
-      subst (λ k. (t : ℕ) → k ≤ t → t < known.len-ns.result → SegsAt (nth xs t) w m r i Y (t * m)) (sym ss)
-        (λ t h1 h2. step.1 t h1 (subst (λ L. t < L) nsl h2)))
+    let e1 : (S + 1) * m ≡ S * m + m = omega in
+    (omega, omega, subst (λ L. (S + 1) * m + m ≤ L) (sym lys) (win_end (S + 1) (length xs) m ls1), lz ∙ sym lx)
+
+pub rows_flat-segs8x2-requires-clause-fits {𝓁} : rows_flat-segs8x2-requires-clause-fits-goal {𝓁}
+rows_flat-segs8x2-requires-clause-fits known =
+    let iinv = known.loop-i.invariant in
+    let lt = known.loop-s-2-test.is in
+    let nsl = iinv.2 in
+    let S = known.loop-s-2.s in
+    let xs = known.args.xs.now in
+    let ls : S < length xs = omega in
+    let ex = nth_is xs S known.element-xs-2.value known.as_slice-then-s-ns.result.now ls known.element-xs-2.is
+      known.as_slice-then-s-ns.ensures.value in
+    subst (λ X. SegFits X known.args.w.now known.args.m known.args.r) (sym ex) (known.requires.fits S ls)
+
+pub rows_flat-segs8x2-requires-clause-fits_z {𝓁} : rows_flat-segs8x2-requires-clause-fits_z-goal {𝓁}
+rows_flat-segs8x2-requires-clause-fits_z known =
+    let iinv = known.loop-i.invariant in
+    let t2 = known.if-s-ns.is in
+    let nsl = iinv.2 in
+    let S = known.loop-s-2.s in
+    let xs = known.args.xs.now in
+    let ls1 : S + 1 < length xs = omega in
+    let ez = nth_is xs (S + 1) known.element-xs-3.value known.as_slice-then-s-ns-2.result.now ls1 known.element-xs-3.is
+      known.as_slice-then-s-ns-2.ensures.value in
+    subst (λ X. SegFits X known.args.w.now known.args.m known.args.r) (sym ez) (known.requires.fits (S + 1) ls1)
+
+pub rows_flat-segs8x2-requires-clause-acc {𝓁} : rows_flat-segs8x2-requires-clause-acc-goal {𝓁}
+rows_flat-segs8x2-requires-clause-acc known =
+    let iinv = known.loop-i.invariant in
+    let inv = known.loop-s-2.invariant in
+    let lt = known.loop-s-2-test.is in
+    let nsl = iinv.2 in
+    let S = known.loop-s-2.s in
+    let xs = known.args.xs.now in
+    let ls : S < length xs = omega in
+    let ex = nth_is xs S known.element-xs-2.value known.as_slice-then-s-ns.result.now ls known.element-xs-2.is
+      known.as_slice-then-s-ns.ensures.value in
+    subst (λ X. SegsAt X known.args.w.now known.args.m known.args.r known.loop-i.i known.loop-s-2.ys (S * known.args.m))
+      (sym ex) (inv.3 S omega lt)
+
+pub rows_flat-segs8x2-requires-clause-acc_z {𝓁} : rows_flat-segs8x2-requires-clause-acc_z-goal {𝓁}
+rows_flat-segs8x2-requires-clause-acc_z known =
+    let iinv = known.loop-i.invariant in
+    let inv = known.loop-s-2.invariant in
+    let t2 = known.if-s-ns.is in
+    let nsl = iinv.2 in
+    let S = known.loop-s-2.s in
+    let xs = known.args.xs.now in
+    let ls1 : S + 1 < length xs = omega in
+    let ez = nth_is xs (S + 1) known.element-xs-3.value known.as_slice-then-s-ns-2.result.now ls1 known.element-xs-3.is
+      known.as_slice-then-s-ns-2.ensures.value in
+    subst (λ X. SegsAt X known.args.w.now known.args.m known.args.r known.loop-i.i known.loop-s-2.ys
+        ((S + 1) * known.args.m)) (sym ez) (inv.3 (S + 1) omega t2)
 
 pub rows_flat-segs1-requires-clause-unnamed-1 {𝓁} : rows_flat-segs1-requires-clause-unnamed-1-goal {𝓁}
 rows_flat-segs1-requires-clause-unnamed-1 known =
@@ -3263,9 +3511,9 @@ rows_flat-segs1-requires-clause-unnamed-1 known =
     let xs = known.args.xs.now in
     let m = known.args.m in
     let ls : S < length xs = omega in
-    let e = nth_is xs S known.element-xs-2.value known.as_slice-3.result.now ls known.element-xs-2.is
-      known.as_slice-3.ensures.value in
-    let lx : length known.as_slice-3.result.now ≡ length (nth xs 0) = ap length e ∙ known.requires.sizes S ls in
+    let e = nth_is xs S known.element-xs-2.value known.as_slice-2.result.now ls known.element-xs-2.is
+      known.as_slice-2.ensures.value in
+    let lx : length known.as_slice-2.result.now ≡ length (nth xs 0) = ap length e ∙ known.requires.sizes S ls in
     let lys : length known.loop-s-3.ys ≡ length xs * m = inv.1 ∙ known.requires.unnamed-1.1 in
     (omega, subst (λ L. S * m + m ≤ L) (sym lys) (win_end S (length xs) m ls))
 
@@ -3277,8 +3525,8 @@ rows_flat-segs1-requires-clause-fits known =
     let S = known.loop-s-3.s in
     let xs = known.args.xs.now in
     let ls : S < length xs = omega in
-    let e = nth_is xs S known.element-xs-2.value known.as_slice-3.result.now ls known.element-xs-2.is
-      known.as_slice-3.ensures.value in
+    let e = nth_is xs S known.element-xs-2.value known.as_slice-2.result.now ls known.element-xs-2.is
+      known.as_slice-2.ensures.value in
     subst (λ X. SegFits X known.args.w.now known.args.m known.args.r) (sym e) (known.requires.fits S ls)
 
 pub rows_flat-segs1-requires-clause-acc {𝓁} : rows_flat-segs1-requires-clause-acc-goal {𝓁}
@@ -3290,8 +3538,8 @@ rows_flat-segs1-requires-clause-acc known =
     let S = known.loop-s-3.s in
     let xs = known.args.xs.now in
     let ls : S < length xs = omega in
-    let e = nth_is xs S known.element-xs-2.value known.as_slice-3.result.now ls known.element-xs-2.is
-      known.as_slice-3.ensures.value in
+    let e = nth_is xs S known.element-xs-2.value known.as_slice-2.result.now ls known.element-xs-2.is
+      known.as_slice-2.ensures.value in
     subst (λ X. SegsAt X known.args.w.now known.args.m known.args.r known.loop-i-2.i known.loop-s-3.ys (S * known.args.m))
       (sym e) (inv.3 S omega lt)
 
@@ -3309,8 +3557,8 @@ rows_flat-loop-s-3-preserved known =
     let r = known.args.r in
     let i = known.loop-i-2.i in
     let ls : S < length xs = omega in
-    let e = nth_is xs S known.element-xs-2.value known.as_slice-3.result.now ls known.element-xs-2.is
-      known.as_slice-3.ensures.value in
+    let e = nth_is xs S known.element-xs-2.value known.as_slice-2.result.now ls known.element-xs-2.is
+      known.as_slice-2.ensures.value in
     let Y = known.borrow-segs1.new in
     let lys : length known.loop-s-3.ys ≡ length xs * m = inv.1 ∙ known.requires.unnamed-1.1 in
     let now : SegsAt (nth xs S) w m r (i + 1) Y (S * m) =
@@ -4205,7 +4453,7 @@ block_n-mlp_tail_some-nar-requires-clause-mlp known =
       known.as_slice-10.ensures.value in
     let mp = known.mlp_span_some-mpart.ensures.facts S omega in
     let ex : known.as_slice-9.result.now ≡ nth known.as_slice-7.result.now S = e9 ∙ sym (ap (λ X. nth X S) e7) in
-    subst₂ (λ X P. MlpSome X b 0 3072 5 P) (sym ex) (sym e10) mp
+    subst₂ (λ X P. MlpSome X b 0 3072 6 P) (sym ex) (sym e10) mp
 
 pub block_n-loop-s-4-preserved {𝓁} : block_n-loop-s-4-preserved-goal {𝓁}
 block_n-loop-s-4-preserved known =
@@ -4283,10 +4531,10 @@ block_n-returns-clause-facts known =
       let qn : NearDenseAt (nth Nm s) b.attn_w b.attn_b 2304 0 2304 (nth Q s) =
         subst (λ X. NearDenseAt (nth X s) b.attn_w b.attn_b 2304 0 2304 (nth Q s)) en qn0.1 in
       let ms0 = known.mlp_span_some-mpart.ensures.facts s omega in
-      let ms : MlpSome (nth N2 s) b 0 3072 5 (nth R s) = subst (λ X. MlpSome (nth X s) b 0 3072 5 (nth R s)) e7 ms0 in
+      let ms : MlpSome (nth N2 s) b 0 3072 6 (nth R s) = subst (λ X. MlpSome (nth X s) b 0 3072 6 (nth R s)) e7 ms0 in
       let W = ms.0 in
       let A = ms.1 in
-      let mp : MlpPart (nth N2 s) b 0 3072 5 W A (nth R s) = ms.2 in
+      let mp : MlpPart (nth N2 s) b 0 3072 6 W A (nth R s) = ms.2 in
       let mt = i4.3 s omega W A mp in
       (mt.4, subst (λ c. BlockDone b c l (pos + s) (nth xs s) (nth Out s)) (sym known.end-cache)
         (stream_done b C (nth xs s) (nth Nm s) (nth Q s) (nth M s) (nth Pt s) (nth known.loop-s-3.attended s)
@@ -4601,7 +4849,7 @@ mlp_join_n-mlp_join_s-requires-clause-near_lo known =
     let e2 = nth_is known.args.lo S known.element-value.value known.as_slice-2.result.now l0
       (subst (λ z. get_elem? z S ≡ some known.element-value.value) known.deref.ensures.value known.element-value.is)
       known.as_slice-2.ensures.value in
-    subst₂ (λ X P. MlpSome X known.args.b.now known.args.first 512 0 P) (sym ex) (sym e2) (known.requires.near_lo S hs)
+    subst₂ (λ X P. MlpSome X known.args.b.now known.args.first 440 0 P) (sym ex) (sym e2) (known.requires.near_lo S hs)
 
 pub mlp_join_n-mlp_join_s-requires-clause-near_hi {𝓁} : mlp_join_n-mlp_join_s-requires-clause-near_hi-goal {𝓁}
 mlp_join_n-mlp_join_s-requires-clause-near_hi known =
@@ -4618,7 +4866,7 @@ mlp_join_n-mlp_join_s-requires-clause-near_hi known =
     let e3 = nth_is known.args.hi S known.element-value-2.value known.as_slice-3.result.now h0
       (subst (λ z. get_elem? z S ≡ some known.element-value-2.value) known.deref-2.ensures.value known.element-value-2.is)
       known.as_slice-3.ensures.value in
-    subst₂ (λ X P. MlpSome X known.args.b.now (known.args.first + 512) (known.args.count - 512) known.args.db P)
+    subst₂ (λ X P. MlpSome X known.args.b.now (known.args.first + 440) (known.args.count - 440) known.args.db P)
       (sym ex) (sym e3) (known.requires.near_hi S hs)
 
 pub mlp_join_n-loop-s-preserved {𝓁} : mlp_join_n-loop-s-preserved-goal {𝓁}
@@ -4639,7 +4887,7 @@ mlp_join_n-loop-s-preserved known =
     let ex = nth_is xs S known.element-xs.value known.as_slice.result.now hs known.element-xs.is known.as_slice.ensures.value in
     let R = known.mlp_join_s.result in
     let mp0 = known.mlp_join_s.ensures.value in
-    let ec : 512 + (count - 512) ≡ count = omega in
+    let ec : 440 + (count - 440) ≡ count = omega in
     let ed : 0 + db + 1 ≡ db + 1 = omega in
     let mp : MlpSome (nth xs S) b first count (db + 1) R =
       subst (λ X. MlpSome X b first count (db + 1) R) ex

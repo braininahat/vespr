@@ -781,6 +781,84 @@ where
     }
 }
 
+/// `cols8` for two inputs at once, x into entries o to o + c − 1 of ys and z into p to p + c − 1:
+/// each float of w is loaded once for both, so sixteen multiply-adds go per eight loads instead of
+/// eight. Each output gets the same fused multiply-adds in the same order as `cols8` gives it.
+#[total]
+pub fn cols8x2<level l>(
+    x: &[f32],
+    z: &[f32],
+    w: &[f32],
+    b: &[f32],
+    m: usize,
+    first: usize,
+    i: usize,
+    ys: &mut [f32],
+    o: usize,
+    p: usize,
+    c: usize,
+)
+where
+    l >= 1,
+    logic l
+    requires {
+        i + 8 ≤ length x.now × o + c ≤ p × p + c ≤ length ys.old × first + c ≤ m × length w.now ≡ length x.now * m
+          × length z.now ≡ length x.now
+    }
+    requires fits { (q : ℕ) → q < c → specs.DenseFits x.now w.now b.now m (first + q) }
+    requires fits_z { (q : ℕ) → q < c → specs.DenseFits z.now w.now b.now m (first + q) }
+    requires acc { specs.AccsAt x.now w.now b.now m first c i ys.old o }
+    requires acc_z { specs.AccsAt z.now w.now b.now m first c i ys.old p }
+    ensures pair { specs.TwoAccs x.now z.now w.now b.now m first c (i + 8) ys.old ys.new o p }
+{
+    let x0 = x[i];
+    let x1 = x[i + 1];
+    let x2 = x[i + 2];
+    let x3 = x[i + 3];
+    let x4 = x[i + 4];
+    let x5 = x[i + 5];
+    let x6 = x[i + 6];
+    let x7 = x[i + 7];
+    let z0 = z[i];
+    let z1 = z[i + 1];
+    let z2 = z[i + 2];
+    let z3 = z[i + 3];
+    let z4 = z[i + 4];
+    let z5 = z[i + 5];
+    let z6 = z[i + 6];
+    let z7 = z[i + 7];
+    let r0 = i * m + first;
+    let r1 = (i + 1) * m + first;
+    let r2 = (i + 2) * m + first;
+    let r3 = (i + 3) * m + first;
+    let r4 = (i + 4) * m + first;
+    let r5 = (i + 5) * m + first;
+    let r6 = (i + 6) * m + first;
+    let r7 = (i + 7) * m + first;
+    let mut k = 0;
+    while k < c {
+        let a0 = x0.mul_add(w[r0 + k], ys[o + k]);
+        let a1 = x1.mul_add(w[r1 + k], a0);
+        let a2 = x2.mul_add(w[r2 + k], a1);
+        let a3 = x3.mul_add(w[r3 + k], a2);
+        let a4 = x4.mul_add(w[r4 + k], a3);
+        let a5 = x5.mul_add(w[r5 + k], a4);
+        let a6 = x6.mul_add(w[r6 + k], a5);
+        let a7 = x7.mul_add(w[r7 + k], a6);
+        let b0 = z0.mul_add(w[r0 + k], ys[p + k]);
+        let b1 = z1.mul_add(w[r1 + k], b0);
+        let b2 = z2.mul_add(w[r2 + k], b1);
+        let b3 = z3.mul_add(w[r3 + k], b2);
+        let b4 = z4.mul_add(w[r4 + k], b3);
+        let b5 = z5.mul_add(w[r5 + k], b4);
+        let b6 = z6.mul_add(w[r6 + k], b5);
+        let b7 = z7.mul_add(w[r7 + k], b6);
+        ys[o + k] = a7;
+        ys[p + k] = b7;
+        k += 1;
+    }
+}
+
 /// Row i of w against x, as `cols8` for one row.
 #[total]
 pub fn cols1<level l>(x: &[f32], w: &[f32], b: &[f32], m: usize, first: usize, i: usize, ys: &mut [f32], o: usize, c: usize)
@@ -842,6 +920,69 @@ where
         let a5 = x5.mul_add(w[r5 + k], a4);
         let a6 = x6.mul_add(w[r6 + k], a5);
         ys[o + k] = x7.mul_add(w[r7 + k], a6);
+        k += 1;
+    }
+}
+
+/// `segs8` for two inputs at once, x into entries o to o + m − 1 of ys and z into p to p + m − 1:
+/// each float of w is loaded once for both. Each output gets the same fused multiply-adds in the
+/// same order as `segs8` gives it.
+#[total]
+pub fn segs8x2<level l>(x: &[f32], z: &[f32], w: &[f32], m: usize, r: usize, i: usize, ys: &mut [f32], o: usize, p: usize)
+where
+    l >= 1,
+    logic l
+    requires { i + 8 ≤ length x.now × o + m ≤ p × p + m ≤ length ys.old × length z.now ≡ length x.now }
+    requires fits { specs.SegFits x.now w.now m r }
+    requires fits_z { specs.SegFits z.now w.now m r }
+    requires acc { specs.SegsAt x.now w.now m r i ys.old o }
+    requires acc_z { specs.SegsAt z.now w.now m r i ys.old p }
+    ensures pair { specs.TwoSegs x.now z.now w.now m r (i + 8) ys.old ys.new o p }
+{
+    let x0 = x[i];
+    let x1 = x[i + 1];
+    let x2 = x[i + 2];
+    let x3 = x[i + 3];
+    let x4 = x[i + 4];
+    let x5 = x[i + 5];
+    let x6 = x[i + 6];
+    let x7 = x[i + 7];
+    let z0 = z[i];
+    let z1 = z[i + 1];
+    let z2 = z[i + 2];
+    let z3 = z[i + 3];
+    let z4 = z[i + 4];
+    let z5 = z[i + 5];
+    let z6 = z[i + 6];
+    let z7 = z[i + 7];
+    let r0 = (r + i) * m;
+    let r1 = (r + i + 1) * m;
+    let r2 = (r + i + 2) * m;
+    let r3 = (r + i + 3) * m;
+    let r4 = (r + i + 4) * m;
+    let r5 = (r + i + 5) * m;
+    let r6 = (r + i + 6) * m;
+    let r7 = (r + i + 7) * m;
+    let mut k = 0;
+    while k < m {
+        let a0 = x0.mul_add(w[r0 + k], ys[o + k]);
+        let a1 = x1.mul_add(w[r1 + k], a0);
+        let a2 = x2.mul_add(w[r2 + k], a1);
+        let a3 = x3.mul_add(w[r3 + k], a2);
+        let a4 = x4.mul_add(w[r4 + k], a3);
+        let a5 = x5.mul_add(w[r5 + k], a4);
+        let a6 = x6.mul_add(w[r6 + k], a5);
+        let a7 = x7.mul_add(w[r7 + k], a6);
+        let b0 = z0.mul_add(w[r0 + k], ys[p + k]);
+        let b1 = z1.mul_add(w[r1 + k], b0);
+        let b2 = z2.mul_add(w[r2 + k], b1);
+        let b3 = z3.mul_add(w[r3 + k], b2);
+        let b4 = z4.mul_add(w[r4 + k], b3);
+        let b5 = z5.mul_add(w[r5 + k], b4);
+        let b6 = z6.mul_add(w[r6 + k], b5);
+        let b7 = z7.mul_add(w[r7 + k], b6);
+        ys[o + k] = a7;
+        ys[p + k] = b7;
         k += 1;
     }
 }

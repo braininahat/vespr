@@ -6,13 +6,14 @@ from native.List use get_or, length
 from std.Path use ◌≡◌
 from Rattle.model.crate.given use position-given, position2-given, guess-given, generate-given, last_logits-given
 from Rattle.model.crate.given use position_n-given, next_tokens_n-given, drafts-given, skip_at-given
+from Rattle.model.crate.given use longest_match-given
 from Rattle.model.crate.given use best_part-given, best_join-given
 from Rattle.model.crate.closures use best_span-closure-2-Value
 from Rattle.model.specs use PosNLoop, PosFacts, StreamFits, NextDone, entry, nth, row, BestRows, value
 from Rattle.kernels.specs use NearRowsAt, AllFinite, vec
 from Rattle.norm.specs use NearNormAll, NormBounded
 from Rattle.layout.specs use meaning
-from std.Bool use true, false
+from std.Bool use true, false, cond
 from std.Logic use Lift
 from Rattle.model.specs use
     Computed, Continues, InVocab, PosLoop, Pos2Loop, Ready, AllRowsFit, joined_at
@@ -95,7 +96,7 @@ generate = record {
     (now.i ≤ now.n) × (length now.out ≡ now.i) × InVocab now.out × Continues now.w.now now.prompt.now now.out
       × (now.pos ≡ length now.prompt.now - 1 + now.i) × AllRowsFit now.cache now.pos
       × Ready now.w.now (joined_at now.prompt.now now.out) now.pos now.cache
-      × (0 < now.width) × (now.width ≤ 64);
+      × (0 < now.width) × (now.width ≤ 128);
   loop-i-measure = λ now. now.n - now.i;
   loop-go = λ now.
     (now.j ≤ length now.d) × (now.i ≡ now.i-initial + now.j) × (now.pos ≡ now.pos-initial + now.j)
@@ -138,12 +139,20 @@ skip_at = record {
   loop-j-measure = λ now. now.j;
 }
 
+-- The earlier positions above j searched, the best match among them at at, of best ≤ 8 tokens;
+-- inside, l tokens before j agree with those before pos, and a false go ends the count.
+abbrev pub longest_match {𝓁} : longest_match-given {𝓁, _}
+longest_match = record {
+  loop-j = λ now. (now.j ≤ now.pos) × (now.at ≤ now.pos) × (now.best ≤ 8);
+  loop-j-measure = λ now. now.j;
+  loop-go = λ now. (1 ≤ now.l) × (now.l ≤ 8) × (now.j < now.pos) × (now.at ≤ now.pos) × (now.best ≤ 8);
+  loop-go-measure = λ now. 8 - now.l + cond now.go 1 0;
+}
+
 abbrev pub drafts {𝓁} : drafts-given {𝓁, _}
 drafts = record {
-  loop-j = λ now. (now.j ≤ now.pos) × (now.at ≤ now.pos);
-  loop-j-measure = λ now. now.j;
   loop-t = λ now.
-    (1 ≤ now.t) × (now.t ≤ now.k) × (now.k ≤ now.most) × (0 < length now.d) × (length now.d ≤ now.t)
+    (1 ≤ now.t) × (now.t ≤ now.k) × (now.k ≤ now.args.big) × (0 < length now.d) × (length now.d ≤ now.t)
       × (entry now.d 0 ≡ now.here)
       × ((q : ℕ) → q < length now.d → entry now.d q < 50257);
   loop-t-measure = λ now. now.k - now.t;

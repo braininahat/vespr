@@ -154,6 +154,6 @@ pub seg_part : (xs ws v ys : List Float) (m r k o : ℕ) → PartOf v ys o m
 seg_part xs ws v ys m r k o part near j hj =
     subst (λ z. SegOne xs ws m r j k 0 z) (sym (part.1 j hj)) (near j hj)
 
--- At most 64 streams of at most 65536 entries.
-pub few_wide : (a b : ℕ) → a ≤ℕ 64 → b ≤ℕ 65536 → a *ℕ b ≤ℕ 4194304
+-- At most 128 streams of at most 65536 entries.
+pub few_wide : (a b : ℕ) → a ≤ℕ 128 → b ≤ℕ 65536 → a *ℕ b ≤ℕ 8388608
 few_wide a b ha hb = grind

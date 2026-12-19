@@ -13,6 +13,7 @@ pub mod Multi
 pub mod Lanes
 pub mod Four
 pub mod Slice
+pub mod Pair
 
 from Rattle.kernels.crate.needs use
     dot_cols-loop-j-preserved-goal, dot_cols-loop-k-preserved-goal, dot_cols-returns-clause-near-goal
@@ -142,6 +143,15 @@ from Rattle.kernels.crate.needs use
     rows4x2-fma8-u2-requires-clause-acc-goal, rows4x2-fma8-u3-requires-clause-acc-goal,
     rows4x2-loop-k-preserved-goal
 from Rattle.kernels.crate.proofs.Slice use cut_fits, cut_acc, cut_next, cut_loaded
+from Rattle.kernels.crate.needs use
+    cols8x2-loop-k-preserved-goal, cols8x2-returns-clause-pair-goal,
+    cols8x2-in_bounds-w-goal, cols8x2-in_bounds-w-2-goal, cols8x2-in_bounds-w-3-goal, cols8x2-in_bounds-w-4-goal,
+    cols8x2-in_bounds-w-5-goal, cols8x2-in_bounds-w-6-goal, cols8x2-in_bounds-w-7-goal, cols8x2-in_bounds-w-8-goal,
+    segs8x2-loop-k-preserved-goal, segs8x2-returns-clause-pair-goal,
+    segs8x2-in_bounds-w-goal, segs8x2-in_bounds-w-2-goal, segs8x2-in_bounds-w-3-goal, segs8x2-in_bounds-w-4-goal,
+    segs8x2-in_bounds-w-5-goal, segs8x2-in_bounds-w-6-goal, segs8x2-in_bounds-w-7-goal, segs8x2-in_bounds-w-8-goal
+from Rattle.kernels.crate.proofs.Pair use put_in2, two_end
+from Rattle.kernels.specs use TwoAccs, TwoSegs
 
 pub dense_one-loop-i-init {𝓁} : dense_one-loop-i-init-goal {𝓁}
 dense_one-loop-i-init known =
@@ -2587,3 +2597,336 @@ rows4x2-loop-k-preserved known =
         known.index-t2.ensures.value known.index-w2.ensures.value test ek known.fma8-u2.ensures.acc,
       cut_next z w known.index-t3.result.now known.index-w3.result.now known.fma8-u3.result known.r3.result n k k'
         known.index-t3.ensures.value known.index-w3.ensures.value test ek known.fma8-u3.ensures.acc)
+
+-- ---- cols8x2 and segs8x2: two inputs on the same rows
+
+pub cols8x2-loop-k-preserved {𝓁} : cols8x2-loop-k-preserved-goal {𝓁}
+cols8x2-loop-k-preserved known =
+    let kinv = known.loop-k.invariant in
+    let lt = known.loop-k-test.is in
+    let kk = known.k.is in
+    let xs = known.args.x.now in
+    let zs = known.args.z.now in
+    let ws = known.args.w.now in
+    let bs = known.args.b.now in
+    let f = known.args.first in
+    let m = known.args.m in
+    let c = known.args.c in
+    let o = known.args.o in
+    let p = known.args.p in
+    let i = known.args.i in
+    let k = known.loop-k.k in
+    let req = known.requires.unnamed-1 in
+    let top = req.0 in
+    let op = req.1 in
+    let room = req.2 in
+    let zl = req.5 in
+    let out = kinv.5 in
+    let ly : length known.loop-k.ys ≡ length known.args.ys.old = out.0 in
+    let lo : o + k < length known.loop-k.ys = omega in
+    let lp : p + k < length known.loop-k.ys = omega in
+    let roomy : p + c ≤ length known.loop-k.ys = omega in
+    let fits : DenseFits xs ws bs m (f + k) = known.requires.fits k lt in
+    let fitz : DenseFits zs ws bs m (f + k) = known.requires.fits_z k lt in
+    let a : AccAt xs ws bs m (f + k) i known.element-ys.value =
+      got_at (λ v. AccAt xs ws bs m (f + k) i v) known.loop-k.ys (o + k) known.element-ys.value lo
+        known.element-ys.is (kinv.2 k omega lt) in
+    let bz : AccAt zs ws bs m (f + k) i known.element-ys-2.value =
+      got_at (λ v. AccAt zs ws bs m (f + k) i v) known.loop-k.ys (p + k) known.element-ys-2.value lp
+        known.element-ys-2.is (kinv.4 k omega lt) in
+    let h0 = hop xs ws bs m f k i (i + 1) known.r0.result known.element-ys.value known.element-x.value
+      known.element-w.value known.mul_add-a0.result refl fits omega known.element-x.is known.r0.is
+      known.element-w.is a known.mul_add-a0.ensures.number in
+    let h1 = hop xs ws bs m f k (i + 1) (i + 2) known.r1.result known.mul_add-a0.result known.element-x-2.value
+      known.element-w-2.value known.mul_add-a1.result omega fits omega known.element-x-2.is known.r1.is
+      known.element-w-2.is h0 known.mul_add-a1.ensures.number in
+    let h2 = hop xs ws bs m f k (i + 2) (i + 3) known.r2.result known.mul_add-a1.result known.element-x-3.value
+      known.element-w-3.value known.mul_add-a2.result omega fits omega known.element-x-3.is known.r2.is
+      known.element-w-3.is h1 known.mul_add-a2.ensures.number in
+    let h3 = hop xs ws bs m f k (i + 3) (i + 4) known.r3.result known.mul_add-a2.result known.element-x-4.value
+      known.element-w-4.value known.mul_add-a3.result omega fits omega known.element-x-4.is known.r3.is
+      known.element-w-4.is h2 known.mul_add-a3.ensures.number in
+    let h4 = hop xs ws bs m f k (i + 4) (i + 5) known.r4.result known.mul_add-a3.result known.element-x-5.value
+      known.element-w-5.value known.mul_add-a4.result omega fits omega known.element-x-5.is known.r4.is
+      known.element-w-5.is h3 known.mul_add-a4.ensures.number in
+    let h5 = hop xs ws bs m f k (i + 5) (i + 6) known.r5.result known.mul_add-a4.result known.element-x-6.value
+      known.element-w-6.value known.mul_add-a5.result omega fits omega known.element-x-6.is known.r5.is
+      known.element-w-6.is h4 known.mul_add-a5.ensures.number in
+    let h6 = hop xs ws bs m f k (i + 6) (i + 7) known.r6.result known.mul_add-a5.result known.element-x-7.value
+      known.element-w-7.value known.mul_add-a6.result omega fits omega known.element-x-7.is known.r6.is
+      known.element-w-7.is h5 known.mul_add-a6.ensures.number in
+    let h7 = hop xs ws bs m f k (i + 7) (i + 8) known.r7.result known.mul_add-a6.result known.element-x-8.value
+      known.element-w-8.value known.mul_add-a7.result omega fits omega known.element-x-8.is known.r7.is
+      known.element-w-8.is h6 known.mul_add-a7.ensures.number in
+    let g0 = hop zs ws bs m f k i (i + 1) known.r0.result known.element-ys-2.value known.element-z.value
+      known.element-w.value known.mul_add-b0.result refl fitz omega known.element-z.is known.r0.is
+      known.element-w.is bz known.mul_add-b0.ensures.number in
+    let g1 = hop zs ws bs m f k (i + 1) (i + 2) known.r1.result known.mul_add-b0.result known.element-z-2.value
+      known.element-w-2.value known.mul_add-b1.result omega fitz omega known.element-z-2.is known.r1.is
+      known.element-w-2.is g0 known.mul_add-b1.ensures.number in
+    let g2 = hop zs ws bs m f k (i + 2) (i + 3) known.r2.result known.mul_add-b1.result known.element-z-3.value
+      known.element-w-3.value known.mul_add-b2.result omega fitz omega known.element-z-3.is known.r2.is
+      known.element-w-3.is g1 known.mul_add-b2.ensures.number in
+    let g3 = hop zs ws bs m f k (i + 3) (i + 4) known.r3.result known.mul_add-b2.result known.element-z-4.value
+      known.element-w-4.value known.mul_add-b3.result omega fitz omega known.element-z-4.is known.r3.is
+      known.element-w-4.is g2 known.mul_add-b3.ensures.number in
+    let g4 = hop zs ws bs m f k (i + 4) (i + 5) known.r4.result known.mul_add-b3.result known.element-z-5.value
+      known.element-w-5.value known.mul_add-b4.result omega fitz omega known.element-z-5.is known.r4.is
+      known.element-w-5.is g3 known.mul_add-b4.ensures.number in
+    let g5 = hop zs ws bs m f k (i + 5) (i + 6) known.r5.result known.mul_add-b4.result known.element-z-6.value
+      known.element-w-6.value known.mul_add-b5.result omega fitz omega known.element-z-6.is known.r5.is
+      known.element-w-6.is g4 known.mul_add-b5.ensures.number in
+    let g6 = hop zs ws bs m f k (i + 6) (i + 7) known.r6.result known.mul_add-b5.result known.element-z-7.value
+      known.element-w-7.value known.mul_add-b6.result omega fitz omega known.element-z-7.is known.r6.is
+      known.element-w-7.is g5 known.mul_add-b6.ensures.number in
+    let g7 = hop zs ws bs m f k (i + 7) (i + 8) known.r7.result known.mul_add-b6.result known.element-z-8.value
+      known.element-w-8.value known.mul_add-b7.result omega fitz omega known.element-z-8.is known.r7.is
+      known.element-w-8.is g6 known.mul_add-b7.ensures.number in
+    let both = put_in2 (λ q j v. AccAt xs ws bs m (f + q) j v) (λ q j v. AccAt zs ws bs m (f + q) j v) c i (i + 8) o p k
+      known.k.result known.loop-k.ys known.args.ys.old known.mul_add-a7.result known.mul_add-b7.result kk lt op roomy
+      kinv.1 kinv.2 kinv.3 kinv.4 out h7 g7 in
+    (omega, both.0, both.1, both.2, both.3, both.4)
+
+pub cols8x2-returns-clause-pair {𝓁} : cols8x2-returns-clause-pair-goal {𝓁}
+cols8x2-returns-clause-pair known =
+    let inv = known.loop-k.invariant in
+    let ge = known.loop-k-test.is in
+    let le = inv.0 in
+    let xs = known.args.x.now in
+    let zs = known.args.z.now in
+    let ws = known.args.w.now in
+    let bs = known.args.b.now in
+    let f = known.args.first in
+    let m = known.args.m in
+    let c = known.args.c in
+    let i = known.args.i in
+    let Y0 = known.args.ys.old in
+    let Y = known.loop-k.ys in
+    let req = known.requires.unnamed-1 in
+    let r = two_end (λ q v. DenseAcc xs ws bs m (f + q) (i + 8) v) (λ q v. DenseAcc zs ws bs m (f + q) (i + 8) v) c
+      known.args.o known.args.p Y0 Y req.1 req.2 (λ q hq. inv.1 q omega) (λ q hq. inv.3 q omega) inv.5 in
+    subst (λ Z. TwoAccs xs zs ws bs m f c (i + 8) Y0 Z known.args.o known.args.p) (sym known.end-ys) r
+
+pub cols8x2-in_bounds-w {𝓁} : cols8x2-in_bounds-w-goal {𝓁}
+cols8x2-in_bounds-w known =
+    let req = known.requires.unnamed-1 in
+    let top = req.0 in
+    let fc = req.3 in
+    let lt = known.loop-k-test.is in
+    w_in_range (length known.args.x.now) known.args.m known.args.i known.args.first known.loop-k.k known.r0.result
+      (length known.args.w.now) req.4 omega omega known.r0.is
+
+pub cols8x2-in_bounds-w-2 {𝓁} : cols8x2-in_bounds-w-2-goal {𝓁}
+cols8x2-in_bounds-w-2 known =
+    let req = known.requires.unnamed-1 in
+    let top = req.0 in
+    let fc = req.3 in
+    let lt = known.loop-k-test.is in
+    w_in_range (length known.args.x.now) known.args.m (known.args.i + 1) known.args.first known.loop-k.k known.r1.result
+      (length known.args.w.now) req.4 omega omega known.r1.is
+
+pub cols8x2-in_bounds-w-3 {𝓁} : cols8x2-in_bounds-w-3-goal {𝓁}
+cols8x2-in_bounds-w-3 known =
+    let req = known.requires.unnamed-1 in
+    let top = req.0 in
+    let fc = req.3 in
+    let lt = known.loop-k-test.is in
+    w_in_range (length known.args.x.now) known.args.m (known.args.i + 2) known.args.first known.loop-k.k known.r2.result
+      (length known.args.w.now) req.4 omega omega known.r2.is
+
+pub cols8x2-in_bounds-w-4 {𝓁} : cols8x2-in_bounds-w-4-goal {𝓁}
+cols8x2-in_bounds-w-4 known =
+    let req = known.requires.unnamed-1 in
+    let top = req.0 in
+    let fc = req.3 in
+    let lt = known.loop-k-test.is in
+    w_in_range (length known.args.x.now) known.args.m (known.args.i + 3) known.args.first known.loop-k.k known.r3.result
+      (length known.args.w.now) req.4 omega omega known.r3.is
+
+pub cols8x2-in_bounds-w-5 {𝓁} : cols8x2-in_bounds-w-5-goal {𝓁}
+cols8x2-in_bounds-w-5 known =
+    let req = known.requires.unnamed-1 in
+    let top = req.0 in
+    let fc = req.3 in
+    let lt = known.loop-k-test.is in
+    w_in_range (length known.args.x.now) known.args.m (known.args.i + 4) known.args.first known.loop-k.k known.r4.result
+      (length known.args.w.now) req.4 omega omega known.r4.is
+
+pub cols8x2-in_bounds-w-6 {𝓁} : cols8x2-in_bounds-w-6-goal {𝓁}
+cols8x2-in_bounds-w-6 known =
+    let req = known.requires.unnamed-1 in
+    let top = req.0 in
+    let fc = req.3 in
+    let lt = known.loop-k-test.is in
+    w_in_range (length known.args.x.now) known.args.m (known.args.i + 5) known.args.first known.loop-k.k known.r5.result
+      (length known.args.w.now) req.4 omega omega known.r5.is
+
+pub cols8x2-in_bounds-w-7 {𝓁} : cols8x2-in_bounds-w-7-goal {𝓁}
+cols8x2-in_bounds-w-7 known =
+    let req = known.requires.unnamed-1 in
+    let top = req.0 in
+    let fc = req.3 in
+    let lt = known.loop-k-test.is in
+    w_in_range (length known.args.x.now) known.args.m (known.args.i + 6) known.args.first known.loop-k.k known.r6.result
+      (length known.args.w.now) req.4 omega omega known.r6.is
+
+pub cols8x2-in_bounds-w-8 {𝓁} : cols8x2-in_bounds-w-8-goal {𝓁}
+cols8x2-in_bounds-w-8 known =
+    let req = known.requires.unnamed-1 in
+    let top = req.0 in
+    let fc = req.3 in
+    let lt = known.loop-k-test.is in
+    w_in_range (length known.args.x.now) known.args.m (known.args.i + 7) known.args.first known.loop-k.k known.r7.result
+      (length known.args.w.now) req.4 omega omega known.r7.is
+
+pub segs8x2-loop-k-preserved {𝓁} : segs8x2-loop-k-preserved-goal {𝓁}
+segs8x2-loop-k-preserved known =
+    let kinv = known.loop-k.invariant in
+    let lt = known.loop-k-test.is in
+    let kk = known.k.is in
+    let xs = known.args.x.now in
+    let zs = known.args.z.now in
+    let ws = known.args.w.now in
+    let r = known.args.r in
+    let m = known.args.m in
+    let o = known.args.o in
+    let p = known.args.p in
+    let i = known.args.i in
+    let k = known.loop-k.k in
+    let req = known.requires.unnamed-1 in
+    let top = req.0 in
+    let op = req.1 in
+    let room = req.2 in
+    let zl = req.3 in
+    let out = kinv.5 in
+    let ly : length known.loop-k.ys ≡ length known.args.ys.old = out.0 in
+    let lo : o + k < length known.loop-k.ys = omega in
+    let lp : p + k < length known.loop-k.ys = omega in
+    let roomy : p + m ≤ length known.loop-k.ys = omega in
+    let fits = known.requires.fits in
+    let fitz = known.requires.fits_z in
+    let a : SegOne xs ws m r k i 0 known.element-ys.value =
+      got_at (λ v. SegOne xs ws m r k i 0 v) known.loop-k.ys (o + k) known.element-ys.value lo
+        known.element-ys.is (kinv.2 k omega lt) in
+    let bz : SegOne zs ws m r k i 0 known.element-ys-2.value =
+      got_at (λ v. SegOne zs ws m r k i 0 v) known.loop-k.ys (p + k) known.element-ys-2.value lp
+        known.element-ys-2.is (kinv.4 k omega lt) in
+    let h0 = seg_hop xs ws m r k i (i + 1) known.r0.result known.element-ys.value known.element-x.value
+      known.element-w.value known.mul_add-a0.result refl fits lt omega known.element-x.is
+      known.r0.is known.element-w.is a known.mul_add-a0.ensures.number in
+    let h1 = seg_hop xs ws m r k (i + 1) (i + 2) known.r1.result known.mul_add-a0.result known.element-x-2.value
+      known.element-w-2.value known.mul_add-a1.result omega fits lt omega known.element-x-2.is
+      (row_at r i 1 m known.r1.result known.r1.is) known.element-w-2.is h0 known.mul_add-a1.ensures.number in
+    let h2 = seg_hop xs ws m r k (i + 2) (i + 3) known.r2.result known.mul_add-a1.result known.element-x-3.value
+      known.element-w-3.value known.mul_add-a2.result omega fits lt omega known.element-x-3.is
+      (row_at r i 2 m known.r2.result known.r2.is) known.element-w-3.is h1 known.mul_add-a2.ensures.number in
+    let h3 = seg_hop xs ws m r k (i + 3) (i + 4) known.r3.result known.mul_add-a2.result known.element-x-4.value
+      known.element-w-4.value known.mul_add-a3.result omega fits lt omega known.element-x-4.is
+      (row_at r i 3 m known.r3.result known.r3.is) known.element-w-4.is h2 known.mul_add-a3.ensures.number in
+    let h4 = seg_hop xs ws m r k (i + 4) (i + 5) known.r4.result known.mul_add-a3.result known.element-x-5.value
+      known.element-w-5.value known.mul_add-a4.result omega fits lt omega known.element-x-5.is
+      (row_at r i 4 m known.r4.result known.r4.is) known.element-w-5.is h3 known.mul_add-a4.ensures.number in
+    let h5 = seg_hop xs ws m r k (i + 5) (i + 6) known.r5.result known.mul_add-a4.result known.element-x-6.value
+      known.element-w-6.value known.mul_add-a5.result omega fits lt omega known.element-x-6.is
+      (row_at r i 5 m known.r5.result known.r5.is) known.element-w-6.is h4 known.mul_add-a5.ensures.number in
+    let h6 = seg_hop xs ws m r k (i + 6) (i + 7) known.r6.result known.mul_add-a5.result known.element-x-7.value
+      known.element-w-7.value known.mul_add-a6.result omega fits lt omega known.element-x-7.is
+      (row_at r i 6 m known.r6.result known.r6.is) known.element-w-7.is h5 known.mul_add-a6.ensures.number in
+    let h7 = seg_hop xs ws m r k (i + 7) (i + 8) known.r7.result known.mul_add-a6.result known.element-x-8.value
+      known.element-w-8.value known.mul_add-a7.result omega fits lt omega known.element-x-8.is
+      (row_at r i 7 m known.r7.result known.r7.is) known.element-w-8.is h6 known.mul_add-a7.ensures.number in
+    let g0 = seg_hop zs ws m r k i (i + 1) known.r0.result known.element-ys-2.value known.element-z.value
+      known.element-w.value known.mul_add-b0.result refl fitz lt omega known.element-z.is
+      known.r0.is known.element-w.is bz known.mul_add-b0.ensures.number in
+    let g1 = seg_hop zs ws m r k (i + 1) (i + 2) known.r1.result known.mul_add-b0.result known.element-z-2.value
+      known.element-w-2.value known.mul_add-b1.result omega fitz lt omega known.element-z-2.is
+      (row_at r i 1 m known.r1.result known.r1.is) known.element-w-2.is g0 known.mul_add-b1.ensures.number in
+    let g2 = seg_hop zs ws m r k (i + 2) (i + 3) known.r2.result known.mul_add-b1.result known.element-z-3.value
+      known.element-w-3.value known.mul_add-b2.result omega fitz lt omega known.element-z-3.is
+      (row_at r i 2 m known.r2.result known.r2.is) known.element-w-3.is g1 known.mul_add-b2.ensures.number in
+    let g3 = seg_hop zs ws m r k (i + 3) (i + 4) known.r3.result known.mul_add-b2.result known.element-z-4.value
+      known.element-w-4.value known.mul_add-b3.result omega fitz lt omega known.element-z-4.is
+      (row_at r i 3 m known.r3.result known.r3.is) known.element-w-4.is g2 known.mul_add-b3.ensures.number in
+    let g4 = seg_hop zs ws m r k (i + 4) (i + 5) known.r4.result known.mul_add-b3.result known.element-z-5.value
+      known.element-w-5.value known.mul_add-b4.result omega fitz lt omega known.element-z-5.is
+      (row_at r i 4 m known.r4.result known.r4.is) known.element-w-5.is g3 known.mul_add-b4.ensures.number in
+    let g5 = seg_hop zs ws m r k (i + 5) (i + 6) known.r5.result known.mul_add-b4.result known.element-z-6.value
+      known.element-w-6.value known.mul_add-b5.result omega fitz lt omega known.element-z-6.is
+      (row_at r i 5 m known.r5.result known.r5.is) known.element-w-6.is g4 known.mul_add-b5.ensures.number in
+    let g6 = seg_hop zs ws m r k (i + 6) (i + 7) known.r6.result known.mul_add-b5.result known.element-z-7.value
+      known.element-w-7.value known.mul_add-b6.result omega fitz lt omega known.element-z-7.is
+      (row_at r i 6 m known.r6.result known.r6.is) known.element-w-7.is g5 known.mul_add-b6.ensures.number in
+    let g7 = seg_hop zs ws m r k (i + 7) (i + 8) known.r7.result known.mul_add-b6.result known.element-z-8.value
+      known.element-w-8.value known.mul_add-b7.result omega fitz lt omega known.element-z-8.is
+      (row_at r i 7 m known.r7.result known.r7.is) known.element-w-8.is g6 known.mul_add-b7.ensures.number in
+    let both = put_in2 (λ q j v. SegOne xs ws m r q j 0 v) (λ q j v. SegOne zs ws m r q j 0 v) m i (i + 8) o p k
+      known.k.result known.loop-k.ys known.args.ys.old known.mul_add-a7.result known.mul_add-b7.result kk lt op roomy
+      kinv.1 kinv.2 kinv.3 kinv.4 out h7 g7 in
+    (omega, both.0, both.1, both.2, both.3, both.4)
+
+pub segs8x2-returns-clause-pair {𝓁} : segs8x2-returns-clause-pair-goal {𝓁}
+segs8x2-returns-clause-pair known =
+    let inv = known.loop-k.invariant in
+    let ge = known.loop-k-test.is in
+    let le = inv.0 in
+    let xs = known.args.x.now in
+    let zs = known.args.z.now in
+    let ws = known.args.w.now in
+    let r = known.args.r in
+    let m = known.args.m in
+    let i = known.args.i in
+    let Y0 = known.args.ys.old in
+    let Y = known.loop-k.ys in
+    let req = known.requires.unnamed-1 in
+    let res = two_end (λ q v. SegOne xs ws m r q (i + 8) 0 v) (λ q v. SegOne zs ws m r q (i + 8) 0 v) m
+      known.args.o known.args.p Y0 Y req.1 req.2 (λ q hq. inv.1 q omega) (λ q hq. inv.3 q omega) inv.5 in
+    subst (λ Z. TwoSegs xs zs ws m r (i + 8) Y0 Z known.args.o known.args.p) (sym known.end-ys) res
+
+pub segs8x2-in_bounds-w {𝓁} : segs8x2-in_bounds-w-goal {𝓁}
+segs8x2-in_bounds-w known =
+    seg_w_row known.args.r known.args.i 0 (length known.args.x.now) known.args.m known.loop-k.k known.r0.result
+      (length known.args.w.now) (length known.args.x.now) known.args.m known.requires.fits.3 refl refl
+      known.requires.unnamed-1.0 omega known.loop-k-test.is (known.r0.is ∙ zero_row known.args.r known.args.i known.args.m)
+
+pub segs8x2-in_bounds-w-2 {𝓁} : segs8x2-in_bounds-w-2-goal {𝓁}
+segs8x2-in_bounds-w-2 known =
+    seg_w_row known.args.r known.args.i 1 (length known.args.x.now) known.args.m known.loop-k.k known.r1.result
+      (length known.args.w.now) (length known.args.x.now) known.args.m known.requires.fits.3 refl refl
+      known.requires.unnamed-1.0 omega known.loop-k-test.is known.r1.is
+
+pub segs8x2-in_bounds-w-3 {𝓁} : segs8x2-in_bounds-w-3-goal {𝓁}
+segs8x2-in_bounds-w-3 known =
+    seg_w_row known.args.r known.args.i 2 (length known.args.x.now) known.args.m known.loop-k.k known.r2.result
+      (length known.args.w.now) (length known.args.x.now) known.args.m known.requires.fits.3 refl refl
+      known.requires.unnamed-1.0 omega known.loop-k-test.is known.r2.is
+
+pub segs8x2-in_bounds-w-4 {𝓁} : segs8x2-in_bounds-w-4-goal {𝓁}
+segs8x2-in_bounds-w-4 known =
+    seg_w_row known.args.r known.args.i 3 (length known.args.x.now) known.args.m known.loop-k.k known.r3.result
+      (length known.args.w.now) (length known.args.x.now) known.args.m known.requires.fits.3 refl refl
+      known.requires.unnamed-1.0 omega known.loop-k-test.is known.r3.is
+
+pub segs8x2-in_bounds-w-5 {𝓁} : segs8x2-in_bounds-w-5-goal {𝓁}
+segs8x2-in_bounds-w-5 known =
+    seg_w_row known.args.r known.args.i 4 (length known.args.x.now) known.args.m known.loop-k.k known.r4.result
+      (length known.args.w.now) (length known.args.x.now) known.args.m known.requires.fits.3 refl refl
+      known.requires.unnamed-1.0 omega known.loop-k-test.is known.r4.is
+
+pub segs8x2-in_bounds-w-6 {𝓁} : segs8x2-in_bounds-w-6-goal {𝓁}
+segs8x2-in_bounds-w-6 known =
+    seg_w_row known.args.r known.args.i 5 (length known.args.x.now) known.args.m known.loop-k.k known.r5.result
+      (length known.args.w.now) (length known.args.x.now) known.args.m known.requires.fits.3 refl refl
+      known.requires.unnamed-1.0 omega known.loop-k-test.is known.r5.is
+
+pub segs8x2-in_bounds-w-7 {𝓁} : segs8x2-in_bounds-w-7-goal {𝓁}
+segs8x2-in_bounds-w-7 known =
+    seg_w_row known.args.r known.args.i 6 (length known.args.x.now) known.args.m known.loop-k.k known.r6.result
+      (length known.args.w.now) (length known.args.x.now) known.args.m known.requires.fits.3 refl refl
+      known.requires.unnamed-1.0 omega known.loop-k-test.is known.r6.is
+
+pub segs8x2-in_bounds-w-8 {𝓁} : segs8x2-in_bounds-w-8-goal {𝓁}
+segs8x2-in_bounds-w-8 known =
+    seg_w_row known.args.r known.args.i 7 (length known.args.x.now) known.args.m known.loop-k.k known.r7.result
+      (length known.args.w.now) (length known.args.x.now) known.args.m known.requires.fits.3 refl refl
+      known.requires.unnamed-1.0 omega known.loop-k-test.is known.r7.is
+

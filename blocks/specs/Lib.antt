@@ -418,7 +418,7 @@ MlpSome x b first count d part = (wid : List Float) × (act : List Float) × Mlp
 -- The rest of block l's MLP for the stream middle, whichever first layer and GELU gave the sums part.
 abbrev pub TailOf : (b : Block) (l : ℕ) (normed_2 part middle narrowed y : List Float) → Type 0
 TailOf b l normed_2 part middle narrowed y =
-    (wid act : List Float) → MlpPart normed_2 b 0 3072 5 wid act part → MlpTail b l middle act narrowed y
+    (wid act : List Float) → MlpPart normed_2 b 0 3072 6 wid act part → MlpTail b l middle act narrowed y
 
 -- v's first n entries are c's from entry at on.
 abbrev pub TakenFrom : (v c : List Float) (at n : ℕ) → Type 0

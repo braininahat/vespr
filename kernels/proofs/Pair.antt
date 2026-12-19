@@ -1,0 +1,132 @@
+-- Two inputs at once (cols8x2, segs8x2): x's entries from o and z's from p of one shared output,
+-- the ranges apart. Each step writes entry o + k, then p + k; at the end the list in between, mid,
+-- is the old one with only x's range changed.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.kernels.specs use SameOut, zero
+from Rattle.lemmas.specs.Prelude use Float, inl, inr, subst, sym, ◌∙◌, ◌≡◌, ◌⊎◌, refl, ap
+from std.Logic use ◌≢◌
+from native.List use
+    get_or, get_or-set-ne, get_or-set_same, length, length-set, set, take, drop,
+    get_or-append, get_or-append_right, get_or-take, get_or-drop, length-append, length-take_of_le, length-drop
+from std.List use List, ◌++◌
+
+-- Entries outside o to o + c − 1 and p to p + c − 1 are as they were.
+abbrev pub Out2 : (old new : List Float) (o p c : ℕ) → Type 0
+Out2 old new o p c =
+    (length new ≡ length old)
+      × ((j : ℕ) → j < length old → (j < o) ⊎ (((o + c ≤ j) × (j < p)) ⊎ (p + c ≤ j))
+          → get_or new j zero ≡ get_or old j zero)
+
+-- Nothing changed yet.
+pub out2_refl : (ys : List Float) (o p c : ℕ) → Out2 ys ys o p c
+out2_refl ys o p c = (refl, λ j hj side. refl)
+
+-- Entry o + k becomes r and entry p + k becomes s, which hold i2 rows: in both ranges the entries
+-- before k' hold i2 rows, the ones after it still i, and the entries outside both stay.
+pub put_in2 : (P Q : ℕ → ℕ → Float → Type 0) (c i i2 o p k k' : ℕ) (ys ys0 : List Float) (r s : Float)
+    → k' ≡ k + 1 → k < c → o + c ≤ p → p + c ≤ length ys
+    → ((q : ℕ) → q < k → P q i2 (get_or ys (o + q) zero))
+    → ((q : ℕ) → k ≤ q → q < c → P q i (get_or ys (o + q) zero))
+    → ((q : ℕ) → q < k → Q q i2 (get_or ys (p + q) zero))
+    → ((q : ℕ) → k ≤ q → q < c → Q q i (get_or ys (p + q) zero))
+    → Out2 ys0 ys o p c
+    → P k i2 r
+    → Q k i2 s
+    → ((q : ℕ) → q < k' → P q i2 (get_or (set (set ys (o + k) r) (p + k) s) (o + q) zero))
+      × ((q : ℕ) → k' ≤ q → q < c → P q i (get_or (set (set ys (o + k) r) (p + k) s) (o + q) zero))
+      × ((q : ℕ) → q < k' → Q q i2 (get_or (set (set ys (o + k) r) (p + k) s) (p + q) zero))
+      × ((q : ℕ) → k' ≤ q → q < c → Q q i (get_or (set (set ys (o + k) r) (p + k) s) (p + q) zero))
+      × Out2 ys0 (set (set ys (o + k) r) (p + k) s) o p c
+put_in2 P Q c i i2 o p k k' ys ys0 r s kk lt op room doneP restP doneQ restQ out nowP nowQ =
+    let y1 = set ys (o + k) r in
+    let y2 = set y1 (p + k) s in
+    let l1 : length y1 ≡ length ys = length-set ys (o + k) r in
+    let l2 : length y2 ≡ length ys = length-set y1 (p + k) s ∙ l1 in
+    -- x's entries: the write at p + k is past them.
+    let atO : (q : ℕ) → q < c → get_or y2 (o + q) zero ≡ get_or y1 (o + q) zero =
+      λ q hq. get_or-set-ne y1 (p + k) (o + q) s zero (λ e. absurd omega) in
+    -- z's entries: the write at o + k is before them.
+    let atP : (q : ℕ) → q < c → q ≢ k → get_or y2 (p + q) zero ≡ get_or ys (p + q) zero =
+      λ q hq ne.
+        get_or-set-ne y1 (p + k) (p + q) s zero (λ e. ne omega)
+          ∙ get_or-set-ne ys (o + k) (p + q) r zero (λ e. absurd omega) in
+    let gotR : get_or y2 (o + k) zero ≡ r = atO k lt ∙ get_or-set_same ys (o + k) r zero omega in
+    let gotS : get_or y2 (p + k) zero ≡ s = get_or-set_same y1 (p + k) s zero omega in
+    let oldO : (q : ℕ) → q < c → q ≢ k → get_or y2 (o + q) zero ≡ get_or ys (o + q) zero =
+      λ q hq ne. atO q hq ∙ get_or-set-ne ys (o + k) (o + q) r zero (λ e. ne omega) in
+    (λ q hq.
+        let cases : (q ≡ k) ⊎ (q < k) = omega in
+        elim cases
+          [ inl e ↦
+              subst (λ t. P t i2 (get_or y2 (o + t) zero)) (sym e) (subst (λ v. P k i2 v) (sym gotR) nowP)
+          | inr less ↦ subst (λ v. P q i2 v) (sym (oldO q omega (λ e. absurd omega))) (doneP q less) ],
+      λ q h1 h2. subst (λ v. P q i v) (sym (oldO q h2 (λ e. absurd omega))) (restP q omega h2),
+      λ q hq.
+        let cases : (q ≡ k) ⊎ (q < k) = omega in
+        elim cases
+          [ inl e ↦
+              subst (λ t. Q t i2 (get_or y2 (p + t) zero)) (sym e) (subst (λ v. Q k i2 v) (sym gotS) nowQ)
+          | inr less ↦ subst (λ v. Q q i2 v) (sym (atP q omega (λ e. absurd omega))) (doneQ q less) ],
+      λ q h1 h2. subst (λ v. Q q i v) (sym (atP q h2 (λ e. absurd omega))) (restQ q omega h2),
+      (l2 ∙ out.0,
+        λ j hj side.
+          let lj : j < length ys = subst (λ L. j < L) (sym out.0) hj in
+          let neO : o + k ≢ j =
+            λ e. elim side
+              [ | inl a ↦ absurd omega
+                | inr b ↦ elim b [ | inl b1 ↦ let b10 = b1.0 in let b11 = b1.1 in absurd omega | inr b2 ↦ absurd omega ] ] in
+          let neP : p + k ≢ j =
+            λ e. elim side
+              [ | inl a ↦ absurd omega
+                | inr b ↦ elim b [ | inl b1 ↦ let b10 = b1.0 in let b11 = b1.1 in absurd omega | inr b2 ↦ absurd omega ] ] in
+          get_or-set-ne y1 (p + k) j s zero neP ∙ get_or-set-ne ys (o + k) j r zero neO ∙ out.1 j hj side))
+
+-- After the last step: the list mid that has x's range from new and the rest from old.
+pub two_end : (P Q : ℕ → Float → Type 0) (c o p : ℕ) (old new : List Float)
+    → o + c ≤ p → p + c ≤ length old
+    → ((q : ℕ) → q < c → P q (get_or new (o + q) zero))
+    → ((q : ℕ) → q < c → Q q (get_or new (p + q) zero))
+    → Out2 old new o p c
+    → (mid : List Float) × SameOut old mid o c × ((q : ℕ) → q < c → P q (get_or mid (o + q) zero))
+      × SameOut mid new p c × ((q : ℕ) → q < c → Q q (get_or new (p + q) zero))
+two_end P Q c o p old new op room doneP doneQ out =
+    let ln : length new ≡ length old = out.0 in
+    let pn : p ≤ length new = subst (λ L. p ≤ L) (sym ln) omega in
+    let front = take p new in
+    let back = drop p old in
+    let mid = front ++ back in
+    let lf : length front ≡ p = length-take_of_le p new pn in
+    let lb : length back ≡ length old - p = length-drop p old in
+    let sum : length front + length back ≡ length old = let h1 = lf in let h2 = lb in omega in
+    let lm : length mid ≡ length old = length-append front back ∙ sum in
+    -- below p, mid is new; from p on, it is old.
+    let low : (j : ℕ) → j < p → get_or mid j zero ≡ get_or new j zero =
+      λ j hj.
+        get_or-append front back zero j (subst (λ L. j < L) (sym lf) hj) ∙ get_or-take p new j zero hj in
+    let high : (j : ℕ) → p ≤ j → get_or mid j zero ≡ get_or old j zero =
+      λ j hj.
+        let e : j - length front ≡ j - p = ap (λ L. j - L) lf in
+        let f : p + (j - p) ≡ j = omega in
+        get_or-append_right front back zero j (subst (λ L. L ≤ j) (sym lf) hj)
+          ∙ ap (λ t. get_or back t zero) e
+          ∙ get_or-drop p old (j - p) zero
+          ∙ ap (λ t. get_or old t zero) f in
+    (mid,
+      (lm,
+        λ j hj side.
+          let cases : (j < p) ⊎ (p ≤ j) = omega in
+          elim cases
+            [ inl a ↦
+                let side2 : (j < o) ⊎ (((o + c ≤ j) × (j < p)) ⊎ (p + c ≤ j)) =
+                  elim side [ inl x ↦ inl x | inr y ↦ inr (inl (y, a)) ] in
+                low j a ∙ out.1 j hj side2
+            | inr b ↦ high j b ]),
+      λ q hq. subst (λ v. P q v) (sym (low (o + q) omega)) (doneP q hq),
+      (ln ∙ sym lm,
+        λ j hj side.
+          let hj' : j < length old = subst (λ L. j < L) lm hj in
+          elim side
+            [ inl a ↦ sym (low j a)
+            | inr b ↦ out.1 j hj' (inr (inr b)) ∙ sym (high j omega) ]),
+      doneQ)

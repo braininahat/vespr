@@ -341,11 +341,11 @@ generate-loop-pos-preserved known =
 
 pub drafts-overflow_add-a {𝓁} : drafts-overflow_add-a-goal {𝓁}
 drafts-overflow_add-a known =
-    let ij = known.loop-j.invariant in
+    let lm = known.longest_match-at.ensures.value in
     let it = known.loop-t.invariant in
     let tt = known.loop-t-test.is in
     let sm = known.requires.small in
-    let a0 = ij.1 in
+    let a0 = lm.0 in
     let t1 = it.1 in
     let t2 = it.2 in
     let wide = known.wide_words.address_space in
@@ -358,7 +358,7 @@ drafts-loop-t-preserved known =
     let ts = known.t.is in
     let here = known.args.here in
     let k = known.if-f-eq3.k in
-    let most = known.args.most in
+    let most = known.args.big in
     let T = known.t.result in
     let i0 = inv.0 in
     let i1 = inv.1 in
@@ -378,12 +378,12 @@ drafts-loop-t-preserved known =
             (omega, omega, i2, r.0, l1, r.2, r.3)
       | inr way ↦
           let D = known.loop-t.d in
-          let ln = way.len.ensures.value in
+          let ln = way.len-else-a-pos.ensures.value in
           elim way.if-a-len.branch [
             -- Past pos: a copy of an earlier draft, so a token too.
             | inl way2 ↦
                 let v = way2.element-value.value in
-                let q = known.if-found-eq0-2.a + known.loop-t.t - known.args.pos in
+                let q = known.if-found-eq0.a + known.loop-t.t - known.args.pos in
                 let hq = way2.if-a-len.is in
                 let lq : q < length D = omega in
                 let ev : entry D q ≡ v =

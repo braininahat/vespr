@@ -262,15 +262,61 @@ fn skip_at(prompt: &[u32], out: &[u32], pos: usize) -> usize
     0
 }
 
+/// Tokens a match between the text before pos and earlier text counts at most.
+const MATCH: usize = 8;
+
+/// The earlier occurrence j < pos of the token here at pos that the most tokens before pos agree
+/// with, the last one of those, and how many agree, here among them, up to MATCH; or (0, 0) if here
+/// never occurred before.
+fn longest_match(prompt: &[u32], out: &[u32], pos: usize, here: usize) -> (usize, usize)
+    requires { 0 < length prompt.now × pos < length prompt.now + length out.now }
+    ensures { result.0 ≤ pos × result.1 ≤ 8 }
+    total_if { ⊤ }
+    panics_only_if { ⊥ }
+{
+    let mut best = 0;
+    let mut at = 0;
+    let mut j = pos;
+    while j > 0 {
+        j -= 1;
+        if token_at(prompt, out, j) == here {
+            let mut l = 1;
+            let mut go = true;
+            while go {
+                if l < MATCH && l <= j {
+                    if token_at(prompt, out, j - l) == token_at(prompt, out, pos - l) {
+                        l += 1;
+                    } else {
+                        go = false;
+                    }
+                } else {
+                    go = false;
+                }
+            }
+            if l > best {
+                best = l;
+                at = j;
+                if l == MATCH {
+                    j = 0;
+                }
+            }
+        }
+    }
+    (at, best)
+}
+
 /// The token at pos, then guesses at the ones after it, up to most tokens in all: the tokens that
-/// followed the last earlier occurrence of the last two tokens, or failing that of the last one
-/// (then at most one guess). Any guess will do: a wrong one costs only time. Past pos the copy
-/// reads its own guesses, so text that repeats with a short period fills a wide pass. If the token
-/// at pos was never seen before, the one guess is by skip_at. A narrow pass guesses only that way.
-fn drafts(prompt: &[u32], out: &[u32], pos: usize, here: usize, most: usize, narrow: bool) -> Vec<usize>
+/// followed the earlier occurrence of the token at pos that the most tokens before it agree with
+/// (by longest_match), at most one guess if only the token itself does. Any guess will do: a wrong
+/// one costs only time. Past pos the copy reads its own guesses, so text that repeats with a short
+/// period fills a wide pass. If the token at pos was never seen before, the one guess is by
+/// skip_at. If both tokens of that earlier occurrence were generated, not given, the text is
+/// repeating what greedy itself produced, which it tends to keep doing, and the copy may go on to
+/// big tokens.
+fn drafts(prompt: &[u32], out: &[u32], pos: usize, here: usize, most: usize, big: usize) -> Vec<usize>
     requires { 0 < length prompt.now × pos < length prompt.now + length out.now × here < 50257 × 0 < most }
-    requires small { pos < 1024 × most ≤ 64 }
-    ensures { 0 < length result × length result ≤ most }
+    requires small { pos < 1024 × most ≤ big × big ≤ 128 }
+    ensures { 0 < length result × length result ≤ big }
     ensures first { specs.entry result 0 ≡ here }
     ensures vocab { (k : ℕ) → k < length result → specs.entry result k < 50257 }
     total_if { ⊤ }
@@ -278,34 +324,17 @@ fn drafts(prompt: &[u32], out: &[u32], pos: usize, here: usize, most: usize, nar
 {
     let mut d: Vec<usize> = Vec::new();
     d.push(here);
-    let mut found = 0;
-    let mut at = 0;
-    let mut j = pos;
-    while j > 0 {
-        j -= 1;
-        if token_at(prompt, out, j) == here {
-            if found == 0 {
-                found = 1;
-                at = j;
-            }
-            if j > 0 {
-                if token_at(prompt, out, j - 1) == token_at(prompt, out, pos - 1) {
-                    found = 2;
-                    at = j;
-                    j = 0;
-                }
-            }
-        }
-    }
+    let (at, len) = longest_match(prompt, out, pos, here);
+    let found = if len == 0 { 0 } else if len == 1 { 1 } else { 2 };
     let s = skip_at(prompt, out, pos);
     let a = if found == 0 { s } else { at };
     let f = if found != 0 { found } else if s > 0 { 3 } else { 0 };
     let k = if f == 3 {
         if most < 2 { most } else { 2 }
-    } else if narrow {
-        1
     } else if f == 1 {
         if most < 2 { most } else { 2 }
+    } else if at > prompt.len() {
+        big
     } else {
         most
     };
@@ -324,9 +353,14 @@ fn drafts(prompt: &[u32], out: &[u32], pos: usize, here: usize, most: usize, nar
     d
 }
 
-/// Positions in a pass at most. A pass may take more than 32 only after one of at least 32 drafted
-/// positions kept them all.
+/// Positions in a pass at most, but for one that copies text greedy generated itself. A pass may
+/// take more than 32 only after one of at least 32 drafted positions kept them all.
 const MAX_WIDTH: usize = 64;
+
+/// Positions in a pass at most, from width 32 on, when its drafts copy text that greedy generated
+/// itself: such text tends to go on repeating, and a pass of n positions costs far less than two of
+/// n / 2.
+const LOOP_WIDTH: usize = 128;
 
 /// The positions pos to pos + n − 1 for the n tokens there, and the first best after each: the
 /// blocks by `position` for one, by `position2` for two, and by `position_n` for more, and the
@@ -335,7 +369,7 @@ pub fn pass<level k>(w: &Weights, cache: &mut Vec<f32>, tokens: &[usize], pos: u
 where
     k >= 1,
     logic k
-    requires { 0 < length tokens.now × length tokens.now ≤ 64 × pos + length tokens.now ≤ 1024 }
+    requires { 0 < length tokens.now × length tokens.now ≤ 128 × pos + length tokens.now ≤ 1024 }
     requires vocab { (s : ℕ) → s < length tokens.now → specs.entry tokens.now s < 50257 }
     requires shaped { specs.Shaped w.now }
     requires cache { specs.AllRowsFit cache.old pos }
@@ -367,7 +401,8 @@ where
 /// is kept as long as the drafts before it were. A pass takes one position more than the last one
 /// kept, and after one that kept all its drafts twice as many as it could, up to 32, or up to
 /// MAX_WIDTH once a pass of at least 32 kept them all. After a pass of one, the next may still take
-/// two for a guess by skip_at.
+/// two for a guess. From 32 on, a pass whose drafts copy text that greedy generated
+/// itself may take up to LOOP_WIDTH at once (see `drafts`).
 pub fn generate<level k>(w: &Weights, prompt: &[u32], n: usize) -> Vec<u32>
 where
     k >= 1,
@@ -393,8 +428,9 @@ where
     while i < n {
         let wide = if width < 2 { 2 } else { width };
         let most = if wide < n - i { wide } else { n - i };
+        let big = if width < 32 { most } else if LOOP_WIDTH < n - i { LOOP_WIDTH } else { n - i };
         let token = token_at(prompt, out.as_slice(), pos);
-        let d = drafts(prompt, out.as_slice(), pos, token, most, width < 2);
+        let d = drafts(prompt, out.as_slice(), pos, token, most, big);
         let (xs, best) = pass(w, &mut cache, d.as_slice(), pos);
         let mut j = 0;
         let mut go = true;
@@ -431,7 +467,7 @@ pub fn position_n<level k>(w: &Weights, cache: &mut Vec<f32>, tokens: &[usize], 
 where
     k >= 1,
     logic k
-    requires { 0 < length tokens.now × length tokens.now ≤ 64 × pos + length tokens.now ≤ 1024 }
+    requires { 0 < length tokens.now × length tokens.now ≤ 128 × pos + length tokens.now ≤ 1024 }
     requires vocab { (s : ℕ) → s < length tokens.now → specs.entry tokens.now s < 50257 }
     requires shaped { specs.Shaped w.now }
     requires cache { specs.AllRowsFit cache.old pos }
@@ -468,7 +504,7 @@ pub fn next_tokens_n<level k>(w: &Weights, xs: &[Vec<f32>]) -> Vec<usize>
 where
     k >= 1,
     logic k
-    requires { 0 < length xs.now × length xs.now ≤ 64 }
+    requires { 0 < length xs.now × length xs.now ≤ 128 }
     requires shaped { specs.Shaped w.now }
     requires input { (s : ℕ) → s < length xs.now → specs.StreamFits 12 (specs.nth xs.now s) }
     ensures { length result ≡ length xs.now }
@@ -505,7 +541,7 @@ fn best_part<level k>(xs: &[Vec<f32>], w: &[f32], first: usize, count: usize) ->
 where
     k >= 1,
     logic k
-    requires { 0 < length xs.now × length xs.now ≤ 64 × 0 < count × count ≤ 65536 }
+    requires { 0 < length xs.now × length xs.now ≤ 128 × 0 < count × count ≤ 65536 }
     requires sizes { (s : ℕ) → s < length xs.now → length (specs.nth xs.now s) ≡ 768 }
     requires fits { (s : ℕ) → s < length xs.now → specs.RowsFit (specs.nth xs.now s) w.now 768 (first + count) }
     ensures { (length result.0 ≡ length xs.now) × (length result.1 ≡ length xs.now) }
@@ -588,7 +624,7 @@ fn best_span<level k>(xs: &[Vec<f32>], w: &[f32], first: usize, count: usize, wa
 where
     k >= 1,
     logic k
-    requires { 0 < length xs.now × length xs.now ≤ 64 × 0 < ways × 7180 * (ways - 1) < count × count ≤ 65536 }
+    requires { 0 < length xs.now × length xs.now ≤ 128 × 0 < ways × 7180 * (ways - 1) < count × count ≤ 65536 }
     requires sizes { (s : ℕ) → s < length xs.now → length (specs.nth xs.now s) ≡ 768 }
     requires fits { (s : ℕ) → s < length xs.now → specs.RowsFit (specs.nth xs.now s) w.now 768 (first + count) }
     ensures { (length result.0 ≡ length xs.now) × (length result.1 ≡ length xs.now) }
@@ -605,7 +641,7 @@ where
     let (a, b) = thread::join(
         ||
             requires {
-                0 < length xs.now × length xs.now ≤ 64
+                0 < length xs.now × length xs.now ≤ 128
                   × ((s : ℕ) → s < length xs.now → length (specs.nth xs.now s) ≡ 768)
                   × ((s : ℕ) → s < length xs.now → specs.RowsFit (specs.nth xs.now s) w.now 768 (first.now + 7180))
             }
@@ -620,7 +656,7 @@ where
         { best_part(xs, w, first, LOGIT_SHARE) },
         ||
             requires {
-                0 < length xs.now × length xs.now ≤ 64 × 1 < ways.now × 7180 * (ways.now - 1) < count.now
+                0 < length xs.now × length xs.now ≤ 128 × 1 < ways.now × 7180 * (ways.now - 1) < count.now
                   × count.now ≤ 65536
                   × ((s : ℕ) → s < length xs.now → length (specs.nth xs.now s) ≡ 768)
                   × ((s : ℕ) → s < length xs.now → specs.RowsFit (specs.nth xs.now s) w.now 768 (first.now + count.now))

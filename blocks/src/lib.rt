@@ -8,7 +8,7 @@
 use gelu::gelu;
 use kernels::{
     add, cols1, cols8, dense_cols, dense_cols2, dense_rows, dense_rows2, dot, dot_cols, dots_from, put_all, put_bias, rows4, rows4x2,
-    put_zero, seg_finish, seg_join, segs1, segs8, add_parts,
+    put_zero, seg_finish, seg_join, segs1, segs8, add_parts, cols8x2, segs8x2,
 };
 use layout::Block;
 use norm::layer_norm;
@@ -1055,8 +1055,13 @@ where
     while i + 8 <= n {
         let mut s = 0;
         while s < ns {
-            cols8(xs[s].as_slice(), w, b, m, first, i, ys, s * c, c);
-            s += 1;
+            if s + 1 < ns {
+                cols8x2(xs[s].as_slice(), xs[s + 1].as_slice(), w, b, m, first, i, ys, s * c, (s + 1) * c, c);
+                s += 2;
+            } else {
+                cols8(xs[s].as_slice(), w, b, m, first, i, ys, s * c, c);
+                s += 1;
+            }
         }
         i += 8;
     }
@@ -1098,8 +1103,13 @@ where
     while i + 8 <= n {
         let mut s = 0;
         while s < ns {
-            segs8(xs[s].as_slice(), w, m, r, i, ys, s * m);
-            s += 1;
+            if s + 1 < ns {
+                segs8x2(xs[s].as_slice(), xs[s + 1].as_slice(), w, m, r, i, ys, s * m, (s + 1) * m);
+                s += 2;
+            } else {
+                segs8(xs[s].as_slice(), w, m, r, i, ys, s * m);
+                s += 1;
+            }
         }
         i += 8;
     }
@@ -1146,7 +1156,7 @@ where
     k >= 1,
     logic k
     requires { 0 < length xs.now × first + c ≤ length b.now }
-    requires small { (length xs.now ≤ 64) × (c ≤ 65536) }
+    requires small { (length xs.now ≤ 128) × (c ≤ 65536) }
     requires sizes {
         (length w.now ≡ length (specs.nth xs.now 0) * length b.now)
           × ((s : ℕ) → s < length xs.now → length (specs.nth xs.now s) ≡ length (specs.nth xs.now 0))
@@ -1173,7 +1183,7 @@ where
     k >= 1,
     logic k
     requires { 0 < length xs.now }
-    requires small { (length xs.now ≤ 64) × (m ≤ 65536) }
+    requires small { (length xs.now ≤ 128) × (m ≤ 65536) }
     requires sizes { (s : ℕ) → s < length xs.now → length (specs.nth xs.now s) ≡ length (specs.nth xs.now 0) }
     requires fits { (s : ℕ) → s < length xs.now → specs.SegFits (specs.nth xs.now s) w.now m r }
     ensures { length result ≡ length xs.now }
@@ -1195,6 +1205,14 @@ where
 
 /// Columns in each share of attention's first dense layer but the last: a sixth of 2304.
 const QKV_SHARE: usize = 384;
+
+/// Threads that compute the MLP for three streams or more: all seven performance cores. With that
+/// many streams a share is bound by the cores' multiply-adds, not by memory, so a seventh pays.
+const WAYS_N: usize = 7;
+
+/// Rows in each share of that MLP but the last: 3072 / 7 rounded up to a multiple of eight, so the
+/// last share has 432.
+const SHARE_N: usize = 440;
 
 /// The first layer norm of x.
 #[total]
@@ -1255,7 +1273,7 @@ where
     k >= 1,
     logic k
     requires { 0 < ways × ways ≤ 8 × 384 * (ways - 1) < count × first + count ≤ 2304 }
-    requires few { 0 < length xs.now × length xs.now ≤ 64 }
+    requires few { 0 < length xs.now × length xs.now ≤ 128 }
     requires shaped { specs.BlockShaped b.now }
     requires input { (s : ℕ) → s < length xs.now → specs.NormedFits (specs.nth xs.now s) }
     ensures { length result ≡ length xs.now }
@@ -1273,7 +1291,7 @@ where
     let (lo, hi) = thread::join(
         ||
             requires {
-                first.now + 384 ≤ 2304 × 0 < length xs.now × length xs.now ≤ 64 × specs.BlockShaped b.now
+                first.now + 384 ≤ 2304 × 0 < length xs.now × length xs.now ≤ 128 × specs.BlockShaped b.now
                   × ((s : ℕ) → s < length xs.now → specs.NormedFits (specs.nth xs.now s))
             }
             ensures {
@@ -1289,7 +1307,7 @@ where
         ||
             requires {
                 1 < ways.now × ways.now ≤ 8 × 384 * (ways.now - 1) < count.now × first.now + count.now ≤ 2304
-                  × 0 < length xs.now × length xs.now ≤ 64 × specs.BlockShaped b.now
+                  × 0 < length xs.now × length xs.now ≤ 128 × specs.BlockShaped b.now
                   × ((s : ℕ) → s < length xs.now → specs.NormedFits (specs.nth xs.now s))
             }
             ensures {
@@ -1355,7 +1373,7 @@ fn pair_n<level k>(b: &Block, cache: &[f32], l: usize, pos: usize, ns: usize, t:
 where
     k >= 1,
     logic k
-    requires { l < 12 × 0 < ns × ns ≤ 64 × pos + ns ≤ 1024 × t < 6 }
+    requires { l < 12 × 0 < ns × ns ≤ 128 × pos + ns ≤ 1024 × t < 6 }
     requires shaped { specs.BlockShaped b.now }
     requires cache { specs.RowsFit cache.now l (pos + ns) }
     ensures { (length result.0 ≡ ns) × (length result.1 ≡ ns) }
@@ -1463,7 +1481,7 @@ fn heads_span_n<level k>(b: &Block, cache: &[f32], l: usize, pos: usize, ns: usi
 where
     k >= 1,
     logic k
-    requires { l < 12 × 0 < ns × ns ≤ 64 × pos + ns ≤ 1024 × t < 6 }
+    requires { l < 12 × 0 < ns × ns ≤ 128 × pos + ns ≤ 1024 × t < 6 }
     requires shaped { specs.BlockShaped b.now }
     requires cache { specs.RowsFit cache.now l (pos + ns) }
     ensures { (length result.0 ≡ ns) × (length result.1 ≡ ns) }
@@ -1480,7 +1498,7 @@ where
     let (lo, hi) = thread::join(
         ||
             requires {
-                l.now < 12 × 0 < ns.now × ns.now ≤ 64 × pos.now + ns.now ≤ 1024 × t.now < 6 × specs.BlockShaped b.now
+                l.now < 12 × 0 < ns.now × ns.now ≤ 128 × pos.now + ns.now ≤ 1024 × t.now < 6 × specs.BlockShaped b.now
                   × specs.RowsFit cache.now l.now (pos.now + ns.now)
             }
             ensures {
@@ -1494,7 +1512,7 @@ where
         { pair_n(b, cache, l, pos, ns, t) },
         ||
             requires {
-                l.now < 12 × 0 < ns.now × ns.now ≤ 64 × pos.now + ns.now ≤ 1024 × t.now < 5 × specs.BlockShaped b.now
+                l.now < 12 × 0 < ns.now × ns.now ≤ 128 × pos.now + ns.now ≤ 1024 × t.now < 5 × specs.BlockShaped b.now
                   × specs.RowsFit cache.now l.now (pos.now + ns.now)
             }
             ensures {
@@ -1542,7 +1560,7 @@ where
     k >= 1,
     logic k
     requires { 0 < count × first + count ≤ 3072 }
-    requires few { 0 < length xs.now × length xs.now ≤ 64 }
+    requires few { 0 < length xs.now × length xs.now ≤ 128 }
     requires shaped { specs.BlockShaped b.now }
     requires input { (s : ℕ) → s < length xs.now → specs.NormedFits (specs.nth xs.now s) }
     ensures { (length result.0 ≡ length xs.now) × (length result.1 ≡ length xs.now) × (length result.2 ≡ length xs.now) }
@@ -1577,7 +1595,7 @@ where
     k >= 1,
     logic k
     requires { 0 < count × first + count ≤ 3072 }
-    requires few { 0 < length xs.now × length xs.now ≤ 64 }
+    requires few { 0 < length xs.now × length xs.now ≤ 128 }
     requires shaped { specs.BlockShaped b.now }
     requires input { (s : ℕ) → s < length xs.now → specs.NormedFits (specs.nth xs.now s) }
     ensures { length result ≡ length xs.now }
@@ -1615,18 +1633,18 @@ where
     part
 }
 
-/// `mlp_join_s` for each stream: a share of SHARE rows from first in lo, the rest in hi.
+/// `mlp_join_s` for each stream: a share of SHARE_N rows from first in lo, the rest in hi.
 #[total]
 fn mlp_join_n<level k>(xs: &[Vec<f32>], b: &Block, first: usize, count: usize, db: usize, lo: Vec<Vec<f32>>, hi: Vec<Vec<f32>>) -> Vec<Vec<f32>>
 where
     k >= 1,
     logic k
-    requires { db ≤ 8 × 512 < count × first + count ≤ 3072 }
+    requires { db ≤ 8 × 440 < count × first + count ≤ 3072 }
     requires sizes { (length lo ≡ length xs.now) × (length hi ≡ length xs.now) }
     requires shaped { specs.BlockShaped b.now }
-    requires near_lo { (s : ℕ) → s < length xs.now → specs.MlpSome (specs.nth xs.now s) b.now first 512 0 (specs.nth lo s) }
+    requires near_lo { (s : ℕ) → s < length xs.now → specs.MlpSome (specs.nth xs.now s) b.now first 440 0 (specs.nth lo s) }
     requires near_hi {
-        (s : ℕ) → s < length xs.now → specs.MlpSome (specs.nth xs.now s) b.now (first + 512) (count - 512) db (specs.nth hi s)
+        (s : ℕ) → s < length xs.now → specs.MlpSome (specs.nth xs.now s) b.now (first + 440) (count - 440) db (specs.nth hi s)
     }
     ensures { length result ≡ length xs.now }
     ensures facts { (s : ℕ) → s < length xs.now → specs.MlpSome (specs.nth xs.now s) b.now first count (db + 1) (specs.nth result s) }
@@ -1635,22 +1653,22 @@ where
     let mut part: Vec<Vec<f32>> = Vec::new();
     let mut s = 0;
     while s < ns {
-        part.push(mlp_join_s(xs[s].as_slice(), b, first, SHARE, count - SHARE, 0, db, lo[s].as_slice(), hi[s].as_slice()));
+        part.push(mlp_join_s(xs[s].as_slice(), b, first, SHARE_N, count - SHARE_N, 0, db, lo[s].as_slice(), hi[s].as_slice()));
         s += 1;
     }
     part
 }
 
 /// The MLP's rows first to first + count − 1 for every stream of xs, on `ways` threads: this one
-/// computes the last share, and each of the others one share of SHARE rows. Each thread computes
+/// computes the last share, and each of the others one share of SHARE_N rows. Each thread computes
 /// its share of the first layer, its GELU and the second layer's sums over those rows, and only
 /// those sums come back.
 fn mlp_span_some<level k>(xs: &[Vec<f32>], b: &Block, first: usize, count: usize, ways: usize) -> Vec<Vec<f32>>
 where
     k >= 1,
     logic k
-    requires { 0 < ways × ways ≤ 8 × 512 * (ways - 1) < count × first + count ≤ 3072 }
-    requires few { 0 < length xs.now × length xs.now ≤ 64 }
+    requires { 0 < ways × ways ≤ 8 × 440 * (ways - 1) < count × first + count ≤ 3072 }
+    requires few { 0 < length xs.now × length xs.now ≤ 128 }
     requires shaped { specs.BlockShaped b.now }
     requires input { (s : ℕ) → s < length xs.now → specs.NormedFits (specs.nth xs.now s) }
     ensures { length result ≡ length xs.now }
@@ -1666,31 +1684,31 @@ where
     let (lo, hi) = thread::join(
         ||
             requires {
-                first.now + 512 ≤ 3072 × 0 < length xs.now × length xs.now ≤ 64 × specs.BlockShaped b.now
+                first.now + 440 ≤ 3072 × 0 < length xs.now × length xs.now ≤ 128 × specs.BlockShaped b.now
                   × ((s : ℕ) → s < length xs.now → specs.NormedFits (specs.nth xs.now s))
             }
             ensures {
                 (length result ≡ length xs.now)
-                  × ((s : ℕ) → s < length xs.now → specs.MlpSome (specs.nth xs.now s) b.now first.now 512 0 (specs.nth result s))
+                  × ((s : ℕ) → s < length xs.now → specs.MlpSome (specs.nth xs.now s) b.now first.now 440 0 (specs.nth result s))
             }
             total_if { ⊤ }
             panics_only_if { ⊥ }
-        { mlp_some_n(xs, b, first, SHARE) },
+        { mlp_some_n(xs, b, first, SHARE_N) },
         ||
             requires {
-                1 < ways.now × ways.now ≤ 8 × 512 * (ways.now - 1) < count.now × first.now + count.now ≤ 3072
-                  × 0 < length xs.now × length xs.now ≤ 64 × specs.BlockShaped b.now
+                1 < ways.now × ways.now ≤ 8 × 440 * (ways.now - 1) < count.now × first.now + count.now ≤ 3072
+                  × 0 < length xs.now × length xs.now ≤ 128 × specs.BlockShaped b.now
                   × ((s : ℕ) → s < length xs.now → specs.NormedFits (specs.nth xs.now s))
             }
             ensures {
                 (length result ≡ length xs.now)
                   × ((s : ℕ) → s < length xs.now
-                      → specs.MlpSome (specs.nth xs.now s) b.now (first.now + 512) (count.now - 512) (ways.now - 2)
+                      → specs.MlpSome (specs.nth xs.now s) b.now (first.now + 440) (count.now - 440) (ways.now - 2)
                           (specs.nth result s))
             }
             total_if { 2 < this-call.lock_limit }
             panics_only_if { ⊥ }
-        { mlp_span_some(xs, b, first + SHARE, count - SHARE, ways - 1) },
+        { mlp_span_some(xs, b, first + SHARE_N, count - SHARE_N, ways - 1) },
     );
     mlp_join_n(xs, b, first, count, ways - 2, lo, hi)
 }
@@ -1705,7 +1723,7 @@ where
     requires { l < 12 }
     requires shaped { specs.BlockShaped b.now }
     requires input { specs.MiddleFits l middle.now }
-    requires mlp { specs.MlpSome normed_2.now b.now 0 3072 5 part.now }
+    requires mlp { specs.MlpSome normed_2.now b.now 0 3072 6 part.now }
     ensures { specs.TailOf b.now l normed_2.now part.now middle.now result.0 result.1 }
 {
     let mut narrowed = vec![0.0f32; 768];
@@ -1722,7 +1740,7 @@ pub fn block_n<level k>(b: &Block, cache: &mut [f32], l: usize, pos: usize, xs: 
 where
     k >= 1,
     logic k
-    requires { l < 12 × 0 < length xs.now × length xs.now ≤ 64 × pos + length xs.now ≤ 1024 }
+    requires { l < 12 × 0 < length xs.now × length xs.now ≤ 128 × pos + length xs.now ≤ 1024 }
     requires shaped { specs.BlockShaped b.now }
     requires cache { specs.RowsFit cache.old l pos }
     requires input { (s : ℕ) → s < length xs.now → specs.StreamFits l (specs.nth xs.now s) }
@@ -1763,7 +1781,7 @@ where
         normed_2.push(n2);
         s += 1;
     }
-    let mpart = mlp_span_some(normed_2.as_slice(), b, 0, 3072, THREADS);
+    let mpart = mlp_span_some(normed_2.as_slice(), b, 0, 3072, WAYS_N);
     let mut narrowed: Vec<Vec<f32>> = Vec::new();
     let mut out: Vec<Vec<f32>> = Vec::new();
     let mut s = 0;
@@ -1830,7 +1848,7 @@ where
     k >= 1,
     logic k
     requires { 0 < length xs.now × 0 < length (specs.nth xs.now 0) }
-    requires small { (length xs.now ≤ 64) × (c ≤ 65536) }
+    requires small { (length xs.now ≤ 128) × (c ≤ 65536) }
     requires sizes { (s : ℕ) → s < length xs.now → length (specs.nth xs.now s) ≡ length (specs.nth xs.now 0) }
     requires fits {
         (s : ℕ) → s < length xs.now → specs.DotRowsFit (specs.nth xs.now s) w.now (length (specs.nth xs.now 0)) (first + c)
