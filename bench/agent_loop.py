@@ -49,16 +49,26 @@ A gate will check your commit and reject it unless ALL of these hold:
   `native-extensions` anywhere (outside docs and bench).
 - `python3 tests/binary_vs_oracle.py bazel-bin/app/vespr` passes: the same text as the float64
   oracle on 12 prompts.
-- `python3 bench/run.py bazel-bin/app/vespr 7` reports more tokens per second than the current
-  version (at least 2% more).
+- Speed: the gate times the base's binary and yours alternately in one run (base, yours, base,
+  yours) with `python3 bench/run.py <binary> 7` (benchmark prompt 1), and yours must be at least
+  2% faster in both pairs. It also times prompts 5 and 10 (`python3 bench/run.py <binary> 7 5`),
+  where guessing tokens from earlier text rarely helps: there yours may not be more than 2%
+  slower. Tune nothing to the benchmark prompt's text.
 You may change any other code, contract or proof, including the contracts of internal functions,
-as long as the build proves. The KV cache is done (see the history below). Ideas, roughly in order of
-payoff: avoid the 113 MB cache allocation per token;
-block the dense layers for cache reuse; SIMD with AVX2 (8 f32 lanes) in the dot products, which
-the Spec's tolerances allow since they hold in any order of summation; threads across output
-columns or heads (this machine has 7 performance cores; bench/run.py passes the thread count as
-the last argument). Read docs/PROVING.md before writing proofs, and look at how the existing
-crates are proved.
+as long as the build proves.
+
+Where things stand (this machine, 7 performance cores, 128 tokens): Vespr runs about 180 tokens/s
+on prompt 1. Each pass computes two positions, the last token and a guess (the token that followed
+the last earlier occurrence of the current one), and keeps the guess when greedy agrees; plain
+one-token passes ran 109 tokens/s. llama.cpp f32 on the same cores: 129 tokens/s plain greedy,
+229 with prompt-lookup drafting 1 token, 371 drafting 3. Directions with the most payoff:
+(1) draft several tokens per pass (follow the earlier match for k tokens, check them all in one
+pass, keep the longest prefix greedy agrees with); (2) make each pass cheaper: the weights are
+500 MB of f32, so a pass is bound by memory bandwidth: read each weight once per pass for every
+position, keep all seven threads busy, avoid allocating per token. The Spec's tolerances hold in
+any order of summation, so blocking and AVX2 (8 f32 lanes) are open. Read docs/PROVING.md before
+writing proofs, and look at how the existing crates are proved (model/proofs/Two.antt proves the
+two-position pass).
 
 Build with `bazel build //app:vespr`. Proofs take minutes: iterate on pure lemmas with
 `antt check src` in a scratch AnTT project when you can. When the build passes, run the oracle
@@ -75,7 +85,7 @@ def git(*args, cwd=ROOT):
 
 def history_note():
     lines = []
-    hist = sorted((ROOT / "bench" / "history").glob("*.json"), key=lambda p: p.stat().st_mtime)
+    hist = sorted((ROOT / "bench" / "history").glob("*.json"), key=lambda p: json.loads(p.read_text()).get("time_utc", ""))
     for p in hist[-8:]:
         r = json.loads(p.read_text())
         lines.append(f"- accepted {r['commit'][:9]}: {r.get('subject', '')} ({r['tokens_per_second']} tok/s)")

@@ -103,6 +103,7 @@ def utc():
 
 def cmd_record(a):
     root, cand, base, bench_file, build_seconds, axioms_file, notes_file = a[:7]
+    binary_sha256 = a[7] if len(a) > 7 else None
     bench = json.loads([l for l in open(bench_file).read().splitlines() if l.strip()][-1])
     sha = git(root, "rev-parse", cand)[1].strip()
     rc, parent = git(root, "rev-parse", f"{sha}^")
@@ -128,7 +129,8 @@ def cmd_record(a):
         "spec_hash": git(root, "rev-parse", f"{sha}:spec")[1].strip(),
         "contract_hash": contract_hash(root, sha, False),
         "notes": [l for l in open(notes_file).read().splitlines() if l],
-        "gate_version": 1,
+        "binary_sha256": binary_sha256,
+        "gate_version": 2,
     }
     print(json.dumps(rec, indent=1))
 

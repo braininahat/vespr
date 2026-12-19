@@ -2,7 +2,7 @@
 # Acceptance gate: bench/gate.sh BASE CANDIDATE   (git revisions; run inside the repo)
 # Accepts CANDIDATE only if spec/ and main's contract are unchanged, no trust was added, the
 # build has zero open goals with the same axioms, the correctness test passes, and tokens/s beat
-# BASE's by GATE_MARGIN. Accept: writes bench/history/<sha>.json, exit 0.
+# the base's binary, measured alternately in the same run, by GATE_MARGIN in both of two pairs. Accept: writes bench/history/<sha>.json, exit 0.
 # Reject: appends to bench/rejections.jsonl, prints one reason on stderr, exit 1.
 set -euo pipefail
 
@@ -18,6 +18,10 @@ GATE_MARGIN=${GATE_MARGIN:-0.02}
 GATE_BUILD_CMD=${GATE_BUILD_CMD:-'PATH=$HOME/.local/bin:$PATH bazel build //app:vespr //app:verdict 2>&1'}
 GATE_TEST_CMD=${GATE_TEST_CMD:-"\"$GATE_PYTHON\" tests/binary_vs_oracle.py <binary>"}
 GATE_BENCH_CMD=${GATE_BENCH_CMD:-"\"$GATE_PYTHON\" bench/run.py <binary> 7"}
+# Prompts on which the candidate may not be slower than the base (by more than GATE_MARGIN), so that
+# speed is not bought on the benchmark prompt alone: 5 and 10 are where guessing the next token
+# from earlier text helps least.
+GATE_GUARD_PROMPTS=${GATE_GUARD_PROMPTS-"5 10"}
 TRUST_PATTERNS=('proved = False' '--unproved' '#[unproved]' 'axiom' 'postulate' 'trusted' 'foreign'
   'unsafe' 'unconfined' 'proves_on_build' 'allow-holes' '--interfaces' 'native-extensions')
 # A candidate may change only code, proofs and crate specs: never the build wiring, the tests, the
@@ -32,17 +36,23 @@ CAND=$(git -C "$ROOT" rev-parse --verify "$2^{commit}")
 SHORT=$(git -C "$ROOT" rev-parse --short "$CAND")
 PARENT_DIR=${GATE_WORKTREE_PARENT:-$(dirname "$ROOT")}
 WT=$PARENT_DIR/vespr-gate-run-$SHORT
+WT_BASE=$PARENT_DIR/vespr-gate-base-$SHORT
 OUT=$ROOT/bench/out
+BINS=$OUT/bin                           # binaries of accepted commits, checked against their records
 HIST=$ROOT/bench/history
 mkdir -p "$OUT" "$HIST"
 LOG=$OUT/$CAND.build.log
 NOTES=$(mktemp)
 TMP=$(mktemp -d)
 
-cleanup() {
+drop_worktree() {
   # a real build leaves a Bazel server per worktree: stop it, or they pile up across runs
-  if [ -L "$WT/bazel-bin" ]; then (cd "$WT" && PATH=$HOME/.local/bin:$PATH bazel shutdown) >/dev/null 2>&1 || true; fi
-  if [ -d "$WT" ]; then git -C "$ROOT" worktree remove --force "$WT" >/dev/null 2>&1 || rm -rf "$WT"; fi
+  if [ -L "$1/bazel-bin" ]; then (cd "$1" && PATH=$HOME/.local/bin:$PATH bazel shutdown) >/dev/null 2>&1 || true; fi
+  if [ -d "$1" ]; then git -C "$ROOT" worktree remove --force "$1" >/dev/null 2>&1 || rm -rf "$1"; fi
+}
+cleanup() {
+  drop_worktree "$WT"
+  drop_worktree "$WT_BASE"
   git -C "$ROOT" worktree prune >/dev/null 2>&1 || true
   rm -rf "$NOTES" "$TMP"
 }
@@ -132,24 +142,78 @@ test_rc=$?
 set -e
 [ "$test_rc" -eq 0 ] || reject test "correctness test failed (exit $test_rc)" "$(tail -n 20 "$TMP/test.out")"
 
-# f. speed
-set +e
-(cd "$JUDGE" && bash -c "$(subst "$GATE_BENCH_CMD")") >"$TMP/bench.out" 2>"$TMP/bench.err"
-bench_rc=$?
-set -e
-[ "$bench_rc" -eq 0 ] || reject speed "benchmark failed (exit $bench_rc)" "$(tail -n 20 "$TMP/bench.err")"
-cand_tps=$("$GATE_PYTHON" -c "import json,sys;print(json.loads([l for l in open(sys.argv[1]).read().splitlines() if l.strip()][-1])['tokens_per_second'])" "$TMP/bench.out" 2>/dev/null) ||
-  reject speed "benchmark output is not JSON with tokens_per_second" "$(tail -n 5 "$TMP/bench.out")"
+# f. speed. The base's binary and the candidate's run alternately in this one gate run (base,
+# candidate, base, candidate), so whatever else loads the machine falls on both, and the candidate
+# must beat the base by GATE_MARGIN in both pairs. The base's binary is the one its record names:
+# kept in bench/out/bin when its hash matches the record, otherwise built again from that commit.
+tps() { "$GATE_PYTHON" -c "import json,sys;print(json.loads([l for l in open(sys.argv[1]).read().splitlines() if l.strip()][-1])['tokens_per_second'])" "$1" 2>/dev/null; }
+bench_one() {  # binary, output file
+  set +e
+  (cd "$JUDGE" && bash -c "${GATE_BENCH_CMD//<binary>/$1}") >"$2" 2>>"$TMP/bench.err"
+  local rc=$?
+  set -e
+  [ "$rc" -eq 0 ] || reject speed "benchmark failed (exit $rc)" "$(tail -n 20 "$TMP/bench.err")"
+  tps "$2" >/dev/null || reject speed "benchmark output is not JSON with tokens_per_second" "$(tail -n 5 "$2")"
+}
+mkdir -p "$BINS"
 if [ -f "$base_rec" ]; then
-  base_tps=$("$GATE_PYTHON" "$UTIL" jget "$base_rec" tokens_per_second)
-  "$GATE_PYTHON" "$UTIL" faster "$cand_tps" "$base_tps" "$GATE_MARGIN" ||
-    reject speed "not faster: $cand_tps tok/s vs base $base_tps (margin $GATE_MARGIN)" "$cand_tps vs $base_tps"
+  base_commit=$("$GATE_PYTHON" "$UTIL" jget "$base_rec" commit)
+  want_hash=$("$GATE_PYTHON" "$UTIL" jget "$base_rec" binary_sha256 2>/dev/null || true)
+  BASE_BIN=$BINS/$base_commit
+  if [ -z "$want_hash" ] || [ ! -f "$BASE_BIN" ] || [ "$(sha256sum <"$BASE_BIN" | cut -d' ' -f1)" != "$want_hash" ]; then
+    [ ! -e "$WT_BASE" ] || drop_worktree "$WT_BASE"
+    git -C "$ROOT" worktree add --detach "$WT_BASE" "$base_commit" >/dev/null 2>&1 || reject speed "cannot create the base's worktree" "$base_commit"
+    if [ -d "$ROOT/weights/gpt2" ] && [ ! -e "$WT_BASE/weights/gpt2" ]; then mkdir -p "$WT_BASE/weights"; ln -s "$ROOT/weights/gpt2" "$WT_BASE/weights/gpt2"; fi
+    set +e
+    (cd "$WT_BASE" && GATE_BINARY=$WT_BASE/$BINARY_REL bash -c "$GATE_BUILD_CMD") >"$OUT/$CAND.base-build.log" 2>&1
+    rc=$?
+    set -e
+    [ "$rc" -eq 0 ] || reject speed "the base's binary did not build again (exit $rc)" "$base_commit"
+    cp -L "$WT_BASE/$BINARY_REL" "$BASE_BIN.tmp" && mv "$BASE_BIN.tmp" "$BASE_BIN"
+    drop_worktree "$WT_BASE"
+    if [ -n "$want_hash" ] && [ "$(sha256sum <"$BASE_BIN" | cut -d' ' -f1)" != "$want_hash" ]; then
+      echo "the base's binary, built again, differs from the one its record names" >>"$NOTES"
+    fi
+  fi
+  pairs=()
+  for p in 1 2; do
+    bench_one "$BASE_BIN" "$TMP/bench.base$p.out"
+    bench_one "$BIN" "$TMP/bench.cand$p.out"
+    b=$(tps "$TMP/bench.base$p.out"); c=$(tps "$TMP/bench.cand$p.out")
+    pairs+=("$b,$c")
+    "$GATE_PYTHON" "$UTIL" faster "$c" "$b" "$GATE_MARGIN" ||
+      reject speed "not faster: $c tok/s vs the base's $b in the same run (pair $p, margin $GATE_MARGIN)" "pairs: ${pairs[*]}"
+  done
+  for k in $GATE_GUARD_PROMPTS; do
+    export BENCH_PROMPT=$k BENCH_RUNS=3
+    bench_one "$BASE_BIN" "$TMP/guard.base$k.out"
+    bench_one "$BIN" "$TMP/guard.cand$k.out"
+    unset BENCH_PROMPT BENCH_RUNS
+    b=$(tps "$TMP/guard.base$k.out"); c=$(tps "$TMP/guard.cand$k.out")
+    "$GATE_PYTHON" "$UTIL" faster "$c" "$b" "-$GATE_MARGIN" ||
+      reject speed "slower on prompt $k: $c tok/s vs the base's $b in the same run" "guard prompt $k"
+    echo "prompt $k: base $b, candidate $c tok/s" >>"$NOTES"
+  done
+  # the record keeps the candidate's mean and every pair
+  "$GATE_PYTHON" - "$TMP/bench.cand2.out" "${pairs[@]}" >"$TMP/bench.out" <<'PY'
+import json, sys
+last = json.loads([l for l in open(sys.argv[1]).read().splitlines() if l.strip()][-1])
+pairs = [tuple(map(float, p.split(","))) for p in sys.argv[2:]]
+last["tokens_per_second"] = round(sum(c for _, c in pairs) / len(pairs), 3)
+last["pairs_base_candidate"] = pairs
+print(json.dumps(last))
+PY
+  cand_tps=$(tps "$TMP/bench.out")
 else
+  bench_one "$BIN" "$TMP/bench.out"
+  cand_tps=$(tps "$TMP/bench.out")
   echo "speed not compared: no history record for base $BASE (candidate is the first)" >>"$NOTES"
 fi
 
 # accept
-"$GATE_PYTHON" "$UTIL" record "$ROOT" "$CAND" "$BASE" "$TMP/bench.out" "$build_seconds" "$TMP/axioms" "$NOTES" >"$TMP/rec.json"
+cp -L "$BIN" "$BINS/$CAND.tmp" && mv "$BINS/$CAND.tmp" "$BINS/$CAND"
+"$GATE_PYTHON" "$UTIL" record "$ROOT" "$CAND" "$BASE" "$TMP/bench.out" "$build_seconds" "$TMP/axioms" "$NOTES" \
+  "$(sha256sum <"$BINS/$CAND" | cut -d' ' -f1)" >"$TMP/rec.json"
 mv "$TMP/rec.json" "$HIST/$CAND.json"
 echo "accepted $SHORT: $cand_tps tokens/s" >&2
 exit 0

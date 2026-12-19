@@ -116,7 +116,12 @@ def render(hist, rejs):
     idx = {r["commit"]: i for i, r in enumerate(hist)}
     slots = {}
     for j in rejs:
-        i = idx.get(j.get("base"), n - 1)
+        # base is usually the data commit on top of an accepted one, which has no record of its
+        # own: then place the mark after the last commit recorded before the rejection
+        i = idx.get(j.get("base"))
+        if i is None:
+            before = [k for k, r in enumerate(hist) if r.get("time_utc", "") <= j.get("time_utc", "")]
+            i = before[-1] if before else n - 1
         k = slots.get(i, 0)
         slots[i] = k + 1
         cx = LEFT + step * (i + 0.5) + 16 + 14 * k
@@ -158,8 +163,8 @@ def render(hist, rejs):
     if n:
         a, b = speeds[0], speeds[-1]
         mult = f"{b / a:.1f}×" if a else "n/a"
-        head = (f"Tokens per second, first commit {fmt(a)} → last {fmt(b)}: <b>{esc(mult)}</b> "
-                f"over {n} accepted commit{'s' if n != 1 else ''}, {len(rejs)} rejected attempt{'s' if len(rejs) != 1 else ''}.")
+        head = (f"Tokens per second, first proved binary {fmt(a)} → last {fmt(b)}: <b>{esc(mult)}</b> "
+                f"over {n - 1} accepted change{'s' if n != 2 else ''}, {len(rejs)} rejected attempt{'s' if len(rejs) != 1 else ''}.")
     else:
         head = "No accepted commits yet."
     return f"""<!doctype html>

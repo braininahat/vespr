@@ -1,11 +1,191 @@
-{"machine": "Intel(R) Core(TM) i9-14900KF", "runs": [
-{"system": "llama.cpp f32", "threads": 1, "phase": "prompt", "tokens_per_second": 354.433786}
-,
-{"system": "llama.cpp f32", "threads": 1, "phase": "gen", "tokens_per_second": 43.552122}
-,{"system": "PyTorch f32 (HF transformers)", "threads": 1, "phase": "gen", "tokens_per_second": 49.95}
-,
-{"system": "llama.cpp f32", "threads": 7, "phase": "prompt", "tokens_per_second": 754.011505}
-,
-{"system": "llama.cpp f32", "threads": 7, "phase": "gen", "tokens_per_second": 96.296239}
-,{"system": "PyTorch f32 (HF transformers)", "threads": 7, "phase": "gen", "tokens_per_second": 103.92}
-]}
+{
+    "machine": "Intel(R) Core(TM) i9-14900KF",
+    "cores": "0,2,4,6,10,12,14",
+    "tokens": 128,
+    "vespr_commit": "bb4c488786b373024ce2403759e865e511bab046",
+    "llama_cpp_commit": "3740a6b60",
+    "runs": [
+        {
+            "system": "llama.cpp f32",
+            "threads": 1,
+            "phase": "prompt",
+            "tokens_per_second": 381.36,
+            "command": "taskset -c 0 /home/varun/repos/llama.cpp/build-cpu/bin/llama-bench -m weights/gpt2/gpt2-f32.gguf -p 11 -n 128 -t 1 -ngl 0 -r 5 -o json"
+        },
+        {
+            "system": "llama.cpp f32",
+            "threads": 1,
+            "phase": "gen",
+            "tokens_per_second": 49.59,
+            "command": "taskset -c 0 /home/varun/repos/llama.cpp/build-cpu/bin/llama-bench -m weights/gpt2/gpt2-f32.gguf -p 11 -n 128 -t 1 -ngl 0 -r 5 -o json"
+        },
+        {
+            "system": "PyTorch f32 (HF transformers)",
+            "threads": 1,
+            "phase": "gen",
+            "tokens_per_second": 55.83,
+            "command": "OMP_NUM_THREADS=1 taskset -c 0 .venv/bin/python bench/torch_baseline.py 1"
+        },
+        {
+            "system": "llama.cpp f32, prompt lookup (draft 1)",
+            "threads": 1,
+            "phase": "gen",
+            "tokens_per_second": 90.055,
+            "command": "taskset -c 0 /home/varun/repos/llama.cpp/build-cpu/bin/llama-lookup -m weights/gpt2/gpt2-f32.gguf -p <prompt> -n 128 -t 1 --temp 0 -ngl 0 --spec-draft-n-max 1"
+        },
+        {
+            "system": "llama.cpp f32, prompt lookup (draft 3)",
+            "threads": 1,
+            "phase": "gen",
+            "tokens_per_second": 129.136,
+            "command": "taskset -c 0 /home/varun/repos/llama.cpp/build-cpu/bin/llama-lookup -m weights/gpt2/gpt2-f32.gguf -p <prompt> -n 128 -t 1 --temp 0 -ngl 0 --spec-draft-n-max 3"
+        },
+        {
+            "system": "Vespr",
+            "threads": 1,
+            "phase": "gen",
+            "prompt": 1,
+            "tokens_per_second": 63.564,
+            "command": "bench/run.py <binary> 1"
+        },
+        {
+            "system": "llama.cpp f32",
+            "threads": 7,
+            "phase": "prompt",
+            "tokens_per_second": 1146.9,
+            "command": "taskset -c 0,2,4,6,10,12,14 /home/varun/repos/llama.cpp/build-cpu/bin/llama-bench -m weights/gpt2/gpt2-f32.gguf -p 11 -n 128 -t 7 -ngl 0 -r 5 -o json"
+        },
+        {
+            "system": "llama.cpp f32",
+            "threads": 7,
+            "phase": "gen",
+            "tokens_per_second": 129.23,
+            "command": "taskset -c 0,2,4,6,10,12,14 /home/varun/repos/llama.cpp/build-cpu/bin/llama-bench -m weights/gpt2/gpt2-f32.gguf -p 11 -n 128 -t 7 -ngl 0 -r 5 -o json"
+        },
+        {
+            "system": "PyTorch f32 (HF transformers)",
+            "threads": 7,
+            "phase": "gen",
+            "tokens_per_second": 107.34,
+            "command": "OMP_NUM_THREADS=7 taskset -c 0,2,4,6,10,12,14 .venv/bin/python bench/torch_baseline.py 7"
+        },
+        {
+            "system": "llama.cpp f32, prompt lookup (draft 1)",
+            "threads": 7,
+            "phase": "gen",
+            "tokens_per_second": 229.19,
+            "command": "taskset -c 0,2,4,6,10,12,14 /home/varun/repos/llama.cpp/build-cpu/bin/llama-lookup -m weights/gpt2/gpt2-f32.gguf -p <prompt> -n 128 -t 7 --temp 0 -ngl 0 --spec-draft-n-max 1"
+        },
+        {
+            "system": "llama.cpp f32, prompt lookup (draft 3)",
+            "threads": 7,
+            "phase": "gen",
+            "tokens_per_second": 370.739,
+            "command": "taskset -c 0,2,4,6,10,12,14 /home/varun/repos/llama.cpp/build-cpu/bin/llama-lookup -m weights/gpt2/gpt2-f32.gguf -p <prompt> -n 128 -t 7 --temp 0 -ngl 0 --spec-draft-n-max 3"
+        },
+        {
+            "system": "Vespr",
+            "threads": 7,
+            "phase": "gen",
+            "prompt": 1,
+            "tokens_per_second": 156.38,
+            "command": "bench/run.py <binary> 7"
+        },
+        {
+            "system": "Vespr",
+            "threads": 7,
+            "phase": "gen",
+            "prompt": 0,
+            "tokens_per_second": 166.416,
+            "command": "BENCH_PROMPT=0 BENCH_RUNS=3 bench/run.py <binary> 7"
+        },
+        {
+            "system": "Vespr",
+            "threads": 7,
+            "phase": "gen",
+            "prompt": 1,
+            "tokens_per_second": 174.068,
+            "command": "BENCH_PROMPT=1 BENCH_RUNS=3 bench/run.py <binary> 7"
+        },
+        {
+            "system": "Vespr",
+            "threads": 7,
+            "phase": "gen",
+            "prompt": 2,
+            "tokens_per_second": 195.799,
+            "command": "BENCH_PROMPT=2 BENCH_RUNS=3 bench/run.py <binary> 7"
+        },
+        {
+            "system": "Vespr",
+            "threads": 7,
+            "phase": "gen",
+            "prompt": 3,
+            "tokens_per_second": 168.673,
+            "command": "BENCH_PROMPT=3 BENCH_RUNS=3 bench/run.py <binary> 7"
+        },
+        {
+            "system": "Vespr",
+            "threads": 7,
+            "phase": "gen",
+            "prompt": 4,
+            "tokens_per_second": 153.98,
+            "command": "BENCH_PROMPT=4 BENCH_RUNS=3 bench/run.py <binary> 7"
+        },
+        {
+            "system": "Vespr",
+            "threads": 7,
+            "phase": "gen",
+            "prompt": 5,
+            "tokens_per_second": 118.198,
+            "command": "BENCH_PROMPT=5 BENCH_RUNS=3 bench/run.py <binary> 7"
+        },
+        {
+            "system": "Vespr",
+            "threads": 7,
+            "phase": "gen",
+            "prompt": 6,
+            "tokens_per_second": 154.71,
+            "command": "BENCH_PROMPT=6 BENCH_RUNS=3 bench/run.py <binary> 7"
+        },
+        {
+            "system": "Vespr",
+            "threads": 7,
+            "phase": "gen",
+            "prompt": 7,
+            "tokens_per_second": 177.379,
+            "command": "BENCH_PROMPT=7 BENCH_RUNS=3 bench/run.py <binary> 7"
+        },
+        {
+            "system": "Vespr",
+            "threads": 7,
+            "phase": "gen",
+            "prompt": 8,
+            "tokens_per_second": 130.398,
+            "command": "BENCH_PROMPT=8 BENCH_RUNS=3 bench/run.py <binary> 7"
+        },
+        {
+            "system": "Vespr",
+            "threads": 7,
+            "phase": "gen",
+            "prompt": 9,
+            "tokens_per_second": 182.052,
+            "command": "BENCH_PROMPT=9 BENCH_RUNS=3 bench/run.py <binary> 7"
+        },
+        {
+            "system": "Vespr",
+            "threads": 7,
+            "phase": "gen",
+            "prompt": 10,
+            "tokens_per_second": 89.138,
+            "command": "BENCH_PROMPT=10 BENCH_RUNS=3 bench/run.py <binary> 7"
+        },
+        {
+            "system": "Vespr",
+            "threads": 7,
+            "phase": "gen",
+            "prompt": 11,
+            "tokens_per_second": 183.153,
+            "command": "BENCH_PROMPT=11 BENCH_RUNS=3 bench/run.py <binary> 7"
+        }
+    ]
+}

@@ -1,6 +1,6 @@
 """Times one build of the binary: generation speed and prompt time, on the benchmark prompt.
 
-  bench/run.py BINARY [THREADS]       (BENCH_PROMPT=k times prompt k instead; BENCH_RUNS=n runs)
+  bench/run.py BINARY [THREADS [PROMPT]]   (or BENCH_PROMPT=k for prompt k; BENCH_RUNS=n runs)
 
 Runs the binary on reference/prompts.json's benchmark prompt for 1 and for 128 tokens, 5 times
 each, and prints JSON: tokens per second after the first token (127 / (t128 − t1), from the
@@ -36,6 +36,9 @@ def run(binary, n, threads):
 def main():
     binary = Path(sys.argv[1]).resolve()
     threads = int(sys.argv[2]) if len(sys.argv) > 2 else 7
+    if len(sys.argv) > 3:
+        global PROMPT_INDEX
+        PROMPT_INDEX = int(sys.argv[3])
     t1 = statistics.median(run(binary, 1, threads)[0] for _ in range(RUNS))
     runs = [run(binary, GEN, threads) for _ in range(RUNS)]
     t128 = statistics.median(t for t, _ in runs)

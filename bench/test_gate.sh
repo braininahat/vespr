@@ -45,7 +45,7 @@ cat >"$T/fake/build.sh" <<'B'
 #!/usr/bin/env bash
 [ ! -f kernels/src/fail_build.rt ] || { echo "error: open goal"; exit 1; }
 mkdir -p bazel-bin/app
-{ cat kernels/src/speed.rt; [ ! -f kernels/src/fail_test.rt ] || echo FAIL; } >bazel-bin/app/vespr
+{ cat kernels/src/speed.rt; [ ! -f kernels/src/guard.rt ] || sed 's/^/guard /' kernels/src/guard.rt; [ ! -f kernels/src/fail_test.rt ] || echo FAIL; } >bazel-bin/app/vespr
 echo "Verdict: 0 open goals"
 echo "Axioms:"
 if [ -f kernels/src/ax.rt ]; then sed 's/^/  - /' kernels/src/ax.rt; else echo "  (none)"; fi
@@ -56,7 +56,10 @@ printf '#!/usr/bin/env bash\n[ -f tests/t.py ] && ! grep -q FAIL "$1"\n' >"$T/fa
 cat >"$T/fake/bench.sh" <<'B'
 #!/usr/bin/env bash
 [ -f bench/run.py ] || exit 3
-echo "{\"threads\": 7, \"tokens\": 128, \"first_token_seconds\": 0.5, \"tokens_per_second\": $(head -1 "$1")}"
+v=$(head -1 "$1")
+# on a guard prompt, a binary may be slower than on the benchmark prompt ("guard N")
+if [ -n "${BENCH_PROMPT:-}" ] && grep -q '^guard ' "$1"; then v=$(sed -n 's/^guard //p' "$1"); fi
+echo "{\"threads\": 7, \"tokens\": 128, \"first_token_seconds\": 0.5, \"tokens_per_second\": $v}"
 B
 chmod +x "$T"/fake/*.sh
 export GATE_BUILD_CMD="$T/fake/build.sh" GATE_TEST_CMD="$T/fake/test.sh <binary>" GATE_BENCH_CMD="$T/fake/bench.sh <binary>"
@@ -101,9 +104,9 @@ grep -q 'no history record' "bench/history/$first.json" && pass "1b record notes
 "$PY" - "bench/history/$first.json" <<'P' && pass "1c record schema" || fail "1c record schema"
 import json, sys
 r = json.load(open(sys.argv[1]))
-need = "commit parent subject time_utc tokens_per_second first_token_seconds threads tokens bench_raw build_seconds open_goals axioms proof_lines proof_files code_lines spec_hash contract_hash gate_version".split()
+need = "commit parent subject time_utc tokens_per_second first_token_seconds threads tokens bench_raw build_seconds open_goals axioms proof_lines proof_files code_lines spec_hash contract_hash binary_sha256 gate_version".split()
 assert all(k in r for k in need), [k for k in need if k not in r]
-assert r["proof_lines"] == 3 and r["proof_files"] == 1 and r["axioms"] == [] and r["gate_version"] == 1, r
+assert r["proof_lines"] == 3 and r["proof_files"] == 1 and r["axioms"] == [] and r["gate_version"] == 2 and len(r["binary_sha256"]) == 64, r
 P
 
 commit_with "faster" 'echo 110 >kernels/src/speed.rt'
@@ -143,6 +146,21 @@ expect "10 changed axiom list rejected" reject-axioms
 commit_with "slower, records gone from disk" 'echo 150 >kernels/src/speed.rt'
 rm -rf bench/history
 expect "12 base record read from git, not the working tree" reject-speed
+# The bar is the base's binary measured in the same run, not the number in its record: a record
+# that understates the base (a noisy run) must not let a non-improvement through.
+git checkout -q --detach "$cur"; git checkout -q -- bench/history
+x=$(git rev-parse "$cur^")
+sed -i 's/"tokens_per_second": [0-9.]*/"tokens_per_second": 1/' "bench/history/$x.json"
+git commit -qam "a record that understates its binary"; cur=$(git rev-parse HEAD)
+commit_with "beats the record, not the base" 'echo 201 >kernels/src/speed.rt'
+expect "13 the base's binary sets the bar, not its record's number" reject-speed
+# A kept base binary that no longer matches its record's hash is built again, not trusted.
+echo 50 >"bench/out/bin/$x"
+commit_with "slower than the base, faster than a swapped base binary" 'echo 150 >kernels/src/speed.rt'
+expect "14 a swapped base binary is caught by its hash" reject-speed
+[ "$(head -1 "bench/out/bin/$x")" = 200 ] && pass "14b the base binary was built again" || fail "14b the base binary was built again"
+commit_with "faster on the benchmark prompt, slower elsewhere" 'echo 300 >kernels/src/speed.rt; echo 100 >kernels/src/guard.rt'
+expect "15 slower on a guard prompt rejected" reject-speed
 [ -z "$(git worktree list | grep vespr-gate-run || true)" ] && [ -z "$(ls "$GATE_WORKTREE_PARENT")" ] && pass "11 temp worktrees removed" || fail "11 temp worktrees removed"
 
 echo
