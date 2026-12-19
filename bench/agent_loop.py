@@ -28,7 +28,7 @@ TOOLS = [
     "Bash(bazel build:*)", "Bash(bazel query:*)", "Bash(git add:*)", "Bash(git commit:*)",
     "Bash(git diff:*)", "Bash(git status:*)", "Bash(git log:*)", "Bash(git show:*)",
     "Bash(git restore:*)", "Bash(ls:*)", "Bash(cat:*)", "Bash(head:*)", "Bash(tail:*)",
-    "Bash(grep:*)", "Bash(wc:*)", "Bash(python3 tests/binary_vs_oracle.py:*)",
+    "Bash(grep:*)", "Bash(wc:*)", "Bash(python3 tests/binary_vs_oracle.py:*)", "Bash(python3 tests/logits_vs_hf.py:*)",
     "Bash(python3 bench/run.py:*)", "Bash(antt check:*)", "Bash(objdump:*)",
 ]
 
@@ -38,9 +38,14 @@ tokens faster, while it still builds with every proof goal closed.
 
 Make ONE focused change (or a few related ones) that you expect to speed it up, then commit it.
 A gate will check your commit and reject it unless ALL of these hold:
-- `bazel build //app:vespr //app:verdict` succeeds: every function's proof goals are answered.
-- spec/ is unchanged, app/specs/ is unchanged, and main's contract in app/src/main.rt (everything
-  from `fn main` to the line before its body's `{`) is unchanged, character for character.
+- `bazel build //app:vespr //app:verdict //logits:logits //logits:verdict` succeeds: every
+  function's proof goals are answered. //logits:logits is a second program (logits/src/main.rt)
+  that prints the last position's logits through model::last_logits; it must keep proving, and
+  its main's contract and logits/specs are held fixed like vespr's. If you change model's API,
+  keep last_logits and logits working.
+- spec/, app/specs/, files/specs/ and logits/specs/ are unchanged, and app/src/main.rt and
+  logits/src/main.rt are unchanged from their first line to the line before main's body's `{`,
+  character for character.
 - Your commit changes only `<crate>/src/*.rt`, `<crate>/proofs/*.antt`, `<crate>/specs/*.antt`
   and `compose/src/*.antt`: no BUILD.bazel, MODULE.bazel, .bazelrc, tests/, reference/, bench/ or
   docs/ changes, and no new crates. The test and benchmark are taken from the base commit.
@@ -48,7 +53,7 @@ A gate will check your commit and reject it unless ALL of these hold:
   `foreign`, `unsafe`, `unconfined`, `proves_on_build`, `allow-holes`, `--interfaces` or
   `native-extensions` anywhere (outside docs and bench).
 - `python3 tests/binary_vs_oracle.py bazel-bin/app/vespr` passes: the same text as the float64
-  oracle on 12 prompts.
+  oracle on 12 prompts; and `python3 tests/logits_vs_hf.py bazel-bin/logits/logits` passes.
 - Speed: the gate times the base's binary and yours alternately in one run (base, yours, base,
   yours) with `python3 bench/run.py <binary> 7` (benchmark prompt 1), and yours must be at least
   2% faster in both pairs. It also times prompts 5 and 10 (`python3 bench/run.py <binary> 7 5`),
