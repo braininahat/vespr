@@ -1,0 +1,42 @@
+{
+ "commit": "09e3599c0497ad65db291c1bee96f6519d4edd78",
+ "parent": "2b5ce868869028fef3627f9f7a81798a08552168",
+ "subject": "blocks: passes of 48+ positions split by streams (block_split); model: best_seq runs for wide logits, i16 streams for qrow/qrow2, int8 survivors' exact dots by kernels::row1 (eight f32 lanes)",
+ "time_utc": "2026-12-19T23:31:29Z",
+ "tokens_per_second": 1057.57,
+ "first_token_seconds": 0.683,
+ "threads": 7,
+ "tokens": 128,
+ "bench_raw": {
+  "threads": 7,
+  "runs": 5,
+  "tokens": 128,
+  "first_token_seconds": 0.683,
+  "tokens_per_second": 1057.57,
+  "output_bytes": 550,
+  "pairs_base_candidate": [
+   [
+    978.663,
+    1063.589
+   ],
+   [
+    848.463,
+    1051.551
+   ]
+  ]
+ },
+ "build_seconds": 2.879316765,
+ "open_goals": 0,
+ "axioms": [],
+ "proof_lines": 35886,
+ "proof_files": 174,
+ "code_lines": 7129,
+ "spec_hash": "9dda9f4ef9475c3cd06d64fde116d1fb1f3104ec",
+ "contract_hash": "1540032d42444d3a3219177ed20e881ca40bc4fec1f1b162ff7a7b0a0dd5901c",
+ "notes": [
+  "prompt 5: base 166.111, candidate 170.639 tok/s",
+  "prompt 10: base 238.838, candidate 251.124 tok/s"
+ ],
+ "binary_sha256": "cdf0a037f89e1728ad339a299ce55f6a78d9d5b7dadfb559b6fcb74d67e84a05",
+ "gate_version": 2
+}
