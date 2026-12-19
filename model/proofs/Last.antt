@@ -1,0 +1,26 @@
+-- The logits after a stream, and after the prompt's last position.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.List use get_or, length
+from std.Path use ap, subst, ◌≡◌
+from Rattle.lemmas.specs.Prelude use Float
+from std.List use List
+from Rattle.kernels.specs use NearDot, vec, zero
+from Rattle.norm.specs use NearNormAll
+from Rattle.layout.specs use Shaped, meaning
+from Rattle.layout.types use Weights
+from Rattle.model.specs use LogitsDone
+from Rattle.model.crate.proofs.Pure use next_faithful
+from Rattle.model.crate.proofs.Glue use logit_near
+from vespr.Faithful use NearNorm
+
+-- The final layer norm and the dot products against wte make the logits of a Faithful evaluation.
+pub logits_done : (w : Weights) (x last logits : List Float) → Shaped w → length x ≡ 768
+    → NearNormAll x w.ln_f_g w.ln_f_b last
+    → ((u : ℕ) → u < 50257 → NearDot last 0 1 w.wte (u * 768) 1 768 (get_or logits u zero))
+    → LogitsDone w x logits
+logits_done w x last logits shaped len (finite, norm) dots tokens t e prefix same =
+    let norm' : NearNorm 768 (vec w.ln_f_g) (vec w.ln_f_b) (vec x) (vec last) =
+      subst (λ m. NearNorm m (vec w.ln_f_g) (vec w.ln_f_b) (vec x) (vec last)) len norm in
+    let r = next_faithful (meaning w) tokens t e (vec x) (vec last) (vec logits) prefix same norm'
+      (λ u hu. logit_near w last u (get_or logits u zero) (dots u hu)) in
+    (r.0, r.1, λ v hv. ((dots v hv).0, ap (λ L. L v) r.2))

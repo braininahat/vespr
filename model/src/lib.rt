@@ -138,6 +138,49 @@ where
     first_best(logits.as_slice())
 }
 
+/// The logits after a position whose stream after the last block is x: the final layer norm, then
+/// every token's logit against its embedding, split across THREADS threads as in `next_token`.
+pub fn logits<level k>(w: &Weights, x: &[f32]) -> Vec<f32>
+where
+    k >= 1,
+    logic k
+    requires shaped { specs.Shaped w.now }
+    requires input { specs.StreamFits 12 x.now }
+    ensures { length result ≡ 50257 }
+    ensures facts { specs.LogitsDone w.now x.now result }
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    let mut last = vec![0.0f32; 768];
+    layer_norm(x, w.ln_f_g.as_slice(), w.ln_f_b.as_slice(), last.as_mut_slice());
+    let all = span(last.as_slice(), w.wte.as_slice(), 0, 50257, THREADS);
+    all
+}
+
+/// The logits after the prompt's last position, by a Faithful evaluation of the prompt: each
+/// position's twelve blocks in order, then the logits after the last.
+pub fn last_logits<level k>(w: &Weights, prompt: &[u32]) -> Vec<f32>
+where
+    k >= 1,
+    logic k
+    requires { 0 < length prompt.now × length prompt.now ≤ 1024 }
+    requires shaped { specs.Shaped w.now }
+    requires tokens { specs.InVocab prompt.now }
+    ensures { length result ≡ 50257 }
+    ensures facts { specs.LastLogits w.now prompt.now result }
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    let mut cache = vec![0.0f32; CACHE];
+    let mut pos = 0;
+    while pos + 1 < prompt.len() {
+        position(w, &mut cache, prompt[pos] as usize, pos);
+        pos += 1;
+    }
+    let x = position(w, &mut cache, prompt[pos] as usize, pos);
+    logits(w, x.as_slice())
+}
+
 /// The token at position pos of the prompt followed by what was generated.
 #[total]
 fn token_at(prompt: &[u32], out: &[u32], pos: usize) -> usize
