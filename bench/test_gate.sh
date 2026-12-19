@@ -49,6 +49,9 @@ mkdir -p bazel-bin/app
 echo "Verdict: 0 open goals"
 echo "Axioms:"
 if [ -f kernels/src/ax.rt ]; then sed 's/^/  - /' kernels/src/ax.rt; else echo "  (none)"; fi
+# as Rattle does, the list goes to NAME.verdict.axioms when the rule lists axioms; a fake whose log
+# says nothing (a cached build) must still be judged by that file
+[ ! -f kernels/src/ax2.rt ] || cp kernels/src/ax2.rt bazel-bin/app/vespr.verdict.axioms
 echo
 echo "Done"
 B
@@ -143,6 +146,8 @@ commit_with "test" 'echo 400 >kernels/src/speed.rt; touch kernels/src/fail_test.
 expect "9 failing test rejected" reject-test
 commit_with "new axioms" 'echo 400 >kernels/src/speed.rt; echo Ax1 >kernels/src/ax.rt'
 expect "10 changed axiom list rejected" reject-axioms
+commit_with "axioms only in the verdict file" 'echo 400 >kernels/src/speed.rt; echo Ax2 >kernels/src/ax2.rt'
+expect "10b axiom in the verdict's file, not the log, rejected" reject-axioms
 commit_with "slower, records gone from disk" 'echo 150 >kernels/src/speed.rt'
 rm -rf bench/history
 expect "12 base record read from git, not the working tree" reject-speed

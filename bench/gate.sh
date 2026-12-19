@@ -107,7 +107,12 @@ set -e
 build_seconds=$(echo "$(date +%s.%N) - $t0" | bc 2>/dev/null || "$GATE_PYTHON" -c "import sys;print(round(float(sys.argv[1])-float(sys.argv[2]),2))" "$(date +%s.%N)" "$t0")
 [ "$build_rc" -eq 0 ] || reject build "build failed (exit $build_rc)" "$(tail -n 20 "$LOG")"
 
-"$GATE_PYTHON" "$UTIL" axioms <"$LOG" >"$TMP/axioms"
+# The verdict's axioms: Rattle writes NAME.verdict.axioms only for a rule that lists axioms, and a
+# proof can use none that its rule doesn't list, so no file means none. (Candidates can't change
+# BUILD files, so a rule can't start listing one.) A cached build prints no verdict, so the log
+# is only a fallback.
+if [ -f "$WT/$BINARY_REL.verdict.axioms" ]; then sort "$WT/$BINARY_REL.verdict.axioms" | sed '/^$/d' >"$TMP/axioms"
+else "$GATE_PYTHON" "$UTIL" axioms <"$LOG" >"$TMP/axioms"; fi
 # The base's record, or its nearest first-parent ancestor's: the loop puts each accepted record in a
 # data commit on top of the candidate, and that data commit is the next base.
 # Read from the base commit itself, so nothing outside git can change what the candidate must beat.
