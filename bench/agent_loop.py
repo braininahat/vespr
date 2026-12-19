@@ -131,6 +131,9 @@ def iteration(k, branch, model, timeout):
         git("branch", "-f", branch, git("rev-parse", "HEAD", cwd=wt))
         print(f"[{k}] {cand[:9]} accepted", flush=True)
     finally:
+        # stop the round's Bazel server before its worktree goes, or idle servers pile up
+        subprocess.run(["bazel", "shutdown"], cwd=wt, capture_output=True,
+                       env={**os.environ, "PATH": f"{Path.home()}/.local/bin:{os.environ['PATH']}"})
         git("worktree", "remove", "--force", str(wt))
         subprocess.run(["git", "branch", "-D", name], cwd=ROOT, capture_output=True)
 

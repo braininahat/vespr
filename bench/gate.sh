@@ -40,6 +40,8 @@ NOTES=$(mktemp)
 TMP=$(mktemp -d)
 
 cleanup() {
+  # a real build leaves a Bazel server per worktree: stop it, or they pile up across runs
+  if [ -L "$WT/bazel-bin" ]; then (cd "$WT" && PATH=$HOME/.local/bin:$PATH bazel shutdown) >/dev/null 2>&1 || true; fi
   if [ -d "$WT" ]; then git -C "$ROOT" worktree remove --force "$WT" >/dev/null 2>&1 || rm -rf "$WT"; fi
   git -C "$ROOT" worktree prune >/dev/null 2>&1 || true
   rm -rf "$NOTES" "$TMP"

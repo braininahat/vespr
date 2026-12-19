@@ -1,6 +1,6 @@
 """Times one build of the binary: generation speed and prompt time, on the benchmark prompt.
 
-  bench/run.py BINARY [THREADS]
+  bench/run.py BINARY [THREADS]       (BENCH_PROMPT=k times prompt k instead; BENCH_RUNS=n runs)
 
 Runs the binary on reference/prompts.json's benchmark prompt for 1 and for 128 tokens, 5 times
 each, and prints JSON: tokens per second after the first token (127 / (t128 − t1), from the
@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 W = ROOT / "weights" / "gpt2"
 P_CORES = "0,2,4,6,10,12,14"
-PROMPT_INDEX = 1
+PROMPT_INDEX = int(os.environ.get("BENCH_PROMPT", "1"))
 GEN = 128
 # Runs per measurement; the first, naive version takes about half an hour a run, so it is run once.
 RUNS = int(os.environ.get("BENCH_RUNS", "5"))
