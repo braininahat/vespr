@@ -5,7 +5,7 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
 from native.List use get_or, length
 from std.Path use ◌≡◌
 from Rattle.model.crate.given use position-given, position2-given, guess-given, generate-given, last_logits-given
-from Rattle.model.crate.given use position_n-given, glue_n-given, next_tokens_n-given, drafts-given
+from Rattle.model.crate.given use position_n-given, glue_n-given, next_tokens_n-given, drafts-given, skip_at-given
 from Rattle.model.crate.closures use span_n-closure-2-Value
 from Rattle.model.specs use PosNLoop, PosFacts, StreamFits, NextDone, entry, nth, row
 from Rattle.kernels.specs use NearRowsAt, AllFinite, vec
@@ -74,7 +74,7 @@ generate = record {
     (now.i ≤ now.n) × (length now.out ≡ now.i) × InVocab now.out × Continues now.w.now now.prompt.now now.out
       × (now.pos ≡ length now.prompt.now - 1 + now.i) × AllRowsFit now.cache now.pos
       × Ready now.w.now (joined_at now.prompt.now now.out) now.pos now.cache
-      × (0 < now.width) × (now.width ≤ 8);
+      × (0 < now.width) × (now.width ≤ 32);
   loop-i-measure = λ now. now.n - now.i;
   loop-go = λ now.
     (now.j ≤ length now.d) × (now.i ≡ now.i-initial + now.j) × (now.pos ≡ now.pos-initial + now.j)
@@ -133,6 +133,12 @@ next_tokens_n = record {
     (now.s ≤ now.ns) × (length now.best ≡ now.s)
       × ((u : ℕ) → u < now.s → (entry now.best u < 50257) × NextDone now.w.now (nth now.xs.now u) (entry now.best u));
   loop-s-2-measure = λ now. now.ns - now.s;
+}
+
+abbrev pub skip_at {𝓁} : skip_at-given {𝓁, _}
+skip_at = record {
+  loop-j = λ now. (now.j < now.pos) × (now.pos < length now.prompt.now + length now.out.now);
+  loop-j-measure = λ now. now.j;
 }
 
 abbrev pub drafts {𝓁} : drafts-given {𝓁, _}

@@ -1,0 +1,62 @@
+-- x against the rows of a matrix four at a time by rows4, as `dots` and `dots2` take them: each
+-- call fills entries v to v + 3 with rows f + v to f + v + 3, and leaves the others as they were.
+
+from Prim.Native.Nat use ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌-◌ as ◌-ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
+from Rattle.kernels.specs use DotFits, NearDot, NearRowsAt, RowsFit, Near4, SameOut, zero as float_zero
+from Rattle.lemmas.specs.Prelude use Float, inl, inr, subst, subst₂, sym, ℕ, ◌∙◌, ◌≡◌, ◌⊎◌, refl, ap
+from native.List use get_or, length
+from std.List use List
+
+pub four_mul : (f v q n : ℕ) → (f +ℕ v) *ℕ n +ℕ q *ℕ n ≡ (f +ℕ (v +ℕ q)) *ℕ n
+four_mul f v q n = grind
+
+pub four_arith : (a n W i : ℕ) → 0 <ℕ n → i ≡ n -ℕ 1 → (a +ℕ 3) *ℕ n +ℕ i *ℕ 1 <ℕ W → a *ℕ n +ℕ 4 *ℕ n ≤ℕ W
+four_arith a n W i hn ei lt = grind
+
+-- The four rows from row f + v lie in w, since row f + v + 3 does.
+pub four_room : (xs ws : List Float) (n f v M : ℕ) → 0 <ℕ length xs → n ≡ length xs
+    → RowsFit xs ws (length xs) M → f +ℕ v +ℕ 4 ≤ℕ M
+    → (f +ℕ v) *ℕ n +ℕ 4 *ℕ length xs ≤ℕ length ws
+four_room xs ws n f v M hn nl fits big =
+    let L = length xs in
+    let d = fits (f +ℕ v +ℕ 3) omega in
+    let b = (d.4 (L -ℕ 1) omega).1 in
+    let r : (f +ℕ v) *ℕ L +ℕ 4 *ℕ L ≤ℕ length ws = four_arith (f +ℕ v) L (length ws) (L -ℕ 1) hn refl b in
+    subst (λ k. (f +ℕ v) *ℕ k +ℕ 4 *ℕ L ≤ℕ length ws) (sym nl) r
+
+-- Row f + v + q of w, as rows4 reads it.
+pub four_fits : (xs ws : List Float) (n f v M q : ℕ) → n ≡ length xs
+    → RowsFit xs ws (length xs) M → f +ℕ v +ℕ 4 ≤ℕ M → q <ℕ 4
+    → DotFits xs 0 1 ws ((f +ℕ v) *ℕ n +ℕ q *ℕ length xs) 1 (length xs)
+four_fits xs ws n f v M q nl fits big hq =
+    let L = length xs in
+    let d = fits (f +ℕ (v +ℕ q)) omega in
+    let d1 : DotFits xs 0 1 ws ((f +ℕ v) *ℕ L +ℕ q *ℕ L) 1 L =
+      subst (λ o. DotFits xs 0 1 ws o 1 L) (sym (four_mul f v q L)) d in
+    subst (λ k. DotFits xs 0 1 ws ((f +ℕ v) *ℕ k +ℕ q *ℕ L) 1 L) (sym nl) d1
+
+-- After the call: entries v to v + 3 are rows f + v to f + v + 3, and those below v kept theirs.
+pub four_put : (xs ws ys ys' : List Float) (n f L v : ℕ)
+    → v +ℕ 4 ≤ℕ L → length ys ≡ L → n ≡ length xs
+    → NearRowsAt xs ws n f v ys
+    → SameOut ys ys' v 4
+    → Near4 xs ws ((f +ℕ v) *ℕ n) (length xs) ys' v
+    → NearRowsAt xs ws n f (v +ℕ 4) ys' × (length ys' ≡ L)
+four_put xs ws ys ys' n f L v big len nl done same near =
+    (λ u hu.
+        let cases : (u <ℕ v) ⊎ (v ≤ℕ u) = omega in
+        elim cases [
+          | inl lo ↦
+              let lk : u <ℕ length ys = omega in
+              subst (λ g. NearDot xs 0 1 ws ((f +ℕ u) *ℕ n) 1 n g) (sym (same.1 u lk (inl lo))) (done u lo)
+          | inr hi ↦
+              let d0 = near (u -ℕ v) omega in
+              let d1 : NearDot xs 0 1 ws ((f +ℕ v) *ℕ n +ℕ (u -ℕ v) *ℕ n) 1 n (get_or ys' (v +ℕ (u -ℕ v)) float_zero) =
+                subst (λ k. NearDot xs 0 1 ws ((f +ℕ v) *ℕ n +ℕ (u -ℕ v) *ℕ k) 1 k (get_or ys' (v +ℕ (u -ℕ v)) float_zero))
+                  (sym nl) d0 in
+              let e0 : v +ℕ (u -ℕ v) ≡ u = omega in
+              let e1 : (f +ℕ v) *ℕ n +ℕ (u -ℕ v) *ℕ n ≡ (f +ℕ u) *ℕ n =
+                four_mul f v (u -ℕ v) n ∙ ap (λ a. (f +ℕ a) *ℕ n) e0 in
+              subst₂ (λ o i. NearDot xs 0 1 ws o 1 n (get_or ys' i float_zero)) e1 e0 d1
+        ],
+      same.0 ∙ len)

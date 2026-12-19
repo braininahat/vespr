@@ -49,7 +49,7 @@ from std.Bool use true
 from Rattle.lemmas.specs.Prelude use Float, List
 from Rattle.layout.specs use meaning
 from Rattle.model.crate.needs use
-    drafts-overflow_add-at-goal, drafts-loop-t-preserved-goal,
+    drafts-overflow_add-a-goal, drafts-loop-t-preserved-goal,
     position_n-overflow_mul-tokens-goal, position_n-add-requires-clause-fits-goal, position_n-loop-s-preserved-goal,
     position_n-block_n-xs-requires-clause-shaped-goal, position_n-loop-l-preserved-goal,
     position_n-returns-clause-cache-goal, position_n-returns-clause-facts-goal,
@@ -539,8 +539,8 @@ generate-loop-pos-preserved known =
 
 -- ---- drafts
 
-pub drafts-overflow_add-at {𝓁} : drafts-overflow_add-at-goal {𝓁}
-drafts-overflow_add-at known =
+pub drafts-overflow_add-a {𝓁} : drafts-overflow_add-a-goal {𝓁}
+drafts-overflow_add-a known =
     let ij = known.loop-j.invariant in
     let it = known.loop-t.invariant in
     let tt = known.loop-t-test.is in
@@ -557,7 +557,7 @@ drafts-loop-t-preserved known =
     let tt = known.loop-t-test.is in
     let ts = known.t.is in
     let here = known.args.here in
-    let k = known.if-found-eq1.k in
+    let k = known.if-f-eq3.k in
     let most = known.args.most in
     let T = known.t.result in
     let i0 = inv.0 in
@@ -565,12 +565,12 @@ drafts-loop-t-preserved known =
     let i2 = inv.2 in
     let i3 = inv.3 in
     let i4 = inv.4 in
-    elim known.if-at-pos.branch [
+    elim known.if-a-pos.branch [
       | inl way ↦
           let v = way.in_vocab.result in
           let D = known.loop-t.d in
           let r = drafts_push D v here known.loop-t.t i3 i4 inv.5 inv.6 way.in_vocab.ensures.value in
-          let e : known.if-at-pos.d ≡ D ++ (v ∷ []) = way.d-is ∙ way.push-then-at-pos.ensures.value in
+          let e : known.if-a-pos.d ≡ D ++ (v ∷ []) = way.d-is ∙ way.push-then-a-pos.ensures.value in
           let r1 = r.1 in
           let l1 : length (D ++ (v ∷ [])) ≤ T = omega in
           subst (λ X. (1 ≤ T) × (T ≤ k) × (k ≤ most) × (0 < length X) × (length X ≤ T) × (entry X 0 ≡ here)
@@ -578,9 +578,29 @@ drafts-loop-t-preserved known =
             (omega, omega, i2, r.0, l1, r.2, r.3)
       | inr way ↦
           let D = known.loop-t.d in
-          subst (λ X. (1 ≤ T) × (T ≤ k) × (k ≤ most) × (0 < length X) × (length X ≤ T) × (entry X 0 ≡ here)
-              × ((q : ℕ) → q < length X → entry X q < 50257)) (sym way.d-is)
-            (omega, omega, i2, i3, omega, inv.5, inv.6)
+          let ln = way.len.ensures.value in
+          elim way.if-a-len.branch [
+            -- Past pos: a copy of an earlier draft, so a token too.
+            | inl way2 ↦
+                let v = way2.element-value.value in
+                let q = known.if-found-eq0-2.a + known.loop-t.t - known.args.pos in
+                let hq = way2.if-a-len.is in
+                let lq : q < length D = omega in
+                let ev : entry D q ≡ v =
+                  elem_is D q v 0 lq (subst (λ z. get_elem? z q ≡ some v) way2.deref-v.ensures.value way2.element-value.is) in
+                let small : v < 50257 = subst (λ b. b < 50257) ev (inv.6 q lq) in
+                let r = drafts_push D v here known.loop-t.t i3 i4 inv.5 inv.6 small in
+                let e : known.if-a-pos.d ≡ D ++ (v ∷ []) = way.d-is ∙ way2.d-is ∙ way2.push-then-a-len.ensures.value in
+                let r1 = r.1 in
+                let l1 : length (D ++ (v ∷ [])) ≤ T = omega in
+                subst (λ X. (1 ≤ T) × (T ≤ k) × (k ≤ most) × (0 < length X) × (length X ≤ T) × (entry X 0 ≡ here)
+                    × ((q : ℕ) → q < length X → entry X q < 50257)) (sym e)
+                  (omega, omega, i2, r.0, l1, r.2, r.3)
+            | inr way2 ↦
+                subst (λ X. (1 ≤ T) × (T ≤ k) × (k ≤ most) × (0 < length X) × (length X ≤ T) × (entry X 0 ≡ here)
+                    × ((q : ℕ) → q < length X → entry X q < 50257)) (sym (way.d-is ∙ way2.d-is))
+                  (omega, omega, i2, i3, omega, inv.5, inv.6)
+          ]
     ]
 
 -- ---- position_n
