@@ -1,0 +1,42 @@
+{
+ "commit": "0a32ad3394881e49c7153a3c6ee1f1d918bc5b9e",
+ "parent": "776dedcc641ea9a856b20d60c28fe65617ea1955",
+ "subject": "model: 1- and 2-wide passes pick the next token from int8 bounds on the logits; kernels: qrow and qrow2, exact integer dots of int8 rows",
+ "time_utc": "2026-12-19T20:57:24Z",
+ "tokens_per_second": 858.896,
+ "first_token_seconds": 0.6801,
+ "threads": 7,
+ "tokens": 128,
+ "bench_raw": {
+  "threads": 7,
+  "runs": 5,
+  "tokens": 128,
+  "first_token_seconds": 0.6801,
+  "tokens_per_second": 858.896,
+  "output_bytes": 550,
+  "pairs_base_candidate": [
+   [
+    691.69,
+    857.452
+   ],
+   [
+    593.928,
+    860.34
+   ]
+  ]
+ },
+ "build_seconds": 3.016215233,
+ "open_goals": 0,
+ "axioms": [],
+ "proof_lines": 35287,
+ "proof_files": 173,
+ "code_lines": 6765,
+ "spec_hash": "9dda9f4ef9475c3cd06d64fde116d1fb1f3104ec",
+ "contract_hash": "1540032d42444d3a3219177ed20e881ca40bc4fec1f1b162ff7a7b0a0dd5901c",
+ "notes": [
+  "prompt 5: base 154.738, candidate 171.918 tok/s",
+  "prompt 10: base 216.512, candidate 235.862 tok/s"
+ ],
+ "binary_sha256": "257640b6359d3dfb95de2ddcaad60f25cc8f6c5dc1421515ad2ec896afaf0972",
+ "gate_version": 2
+}
