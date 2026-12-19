@@ -423,3 +423,13 @@ TailOf b l normed_2 part middle narrowed y =
 -- v's first n entries are c's from entry at on.
 abbrev pub TakenFrom : (v c : List Float) (at n : ℕ) → Type 0
 TakenFrom v c at n = (i : ℕ) → i < n → get_or v i zero ≡ get_or c (at + i) zero
+
+-- ---- A block for many streams, split by streams
+
+-- qkv is block l's row for the stream x: its first layer norm through attention's first dense layer.
+abbrev pub QkvOf : (b : Block) (x qkv : List Float) → Type 0
+QkvOf b x qkv = (normed : List Float) × NormedIn x b normed × NearDenseAt normed b.attn_w b.attn_b 2304 0 2304 qkv
+
+-- The cache holds block l's row at pos for the stream x.
+abbrev pub RowOf : (b : Block) (cache : List Float) (l pos : ℕ) (x : List Float) → Type 0
+RowOf b cache l pos x = (qkv : List Float) × QkvOf b x qkv × RowIs cache l pos qkv

@@ -51,7 +51,7 @@ from Rattle.model.crate.needs use
     qselect-in_bounds-aq-goal, qselect-in_bounds-zs-goal, qselect-overflow_mul-p-goal, qselect-overflow_add-p-goal,
     qselect-cast-p-goal, qselect-overflow_mul-p-then-a-ge0-goal, qselect-overflow_add-p-then-a-ge0-goal,
     qselect-overflow_add-first-then-a-ge0-goal, qselect-in_bounds-sc-goal, qselect-upper-p-requires-goal,
-    qselect-overflow_add-y-goal, qselect-overflow_mul-y-goal, qselect-dot-y-requires-clause-fits-goal,
+    qselect-overflow_add-y-goal, qselect-overflow_mul-y-goal, qselect-row1-y-requires-clause-fits-goal, qselect-row1-y-requires-clause-unnamed-1-goal,
     qselect-overflow_add-u-goal, qselect-loop-u-preserved-goal, qselect-loop-u-smaller-goal, qselect-returns-goal
 from Rattle.model.crate.proofs.QBestJ use sel_start, sel_cast, sel_prune, sel_new, sel_keep, sel_end, qnear_exact
 from Rattle.model.crate.proofs.QPrune use prune_row
@@ -97,7 +97,7 @@ from Rattle.model.crate.proofs.Glue use computed_push, gen_next, gen_start, gen_
 from Rattle.model.specs use Computed, Continues, InVocab, joined_at
 from std.List use [], ◌++◌, ◌∷◌
 from Rattle.model.crate.proofs.Glue use dot_fits, next_done, norm_fits
-from Rattle.kernels.specs use FirstBest, NearDot, NearRows, NearRowsAt, RowsFit
+from Rattle.kernels.specs use DotFits, FirstBest, NearDot, NearRows, NearRowsAt, RowsFit
 from Rattle.norm.specs use NearNormAll, NormBounded, NormFits
 from Rattle.model.specs use NextDone
 from Rattle.model.crate.proofs.Glue use add_fits, elem_is, joined_out, joined_prompt, pos_done, pos_init, pos_preserve
@@ -1739,8 +1739,8 @@ qselect-overflow_mul-y known =
     let wa = known.wide_words.address_space in
     omega
 
-pub qselect-dot-y-requires-clause-fits {𝓁} : qselect-dot-y-requires-clause-fits-goal {𝓁}
-qselect-dot-y-requires-clause-fits known =
+pub qselect-row1-y-requires-clause-fits {𝓁} : qselect-row1-y-requires-clause-fits-goal {𝓁}
+qselect-row1-y-requires-clause-fits known =
     let (lq, lsc, laq, rowsq) = known.requires.quant in
     let (lxq, small, fs, slo, shi, mnx, snx, rx) = known.requires.xq in
     let (lzs, dz) = known.requires.dots in
@@ -1750,7 +1750,20 @@ qselect-dot-y-requires-clause-fits known =
     let lt = known.loop-u-test.is in
     let jb = jbound known.args.nx mnx in
     let mj : magnitude known.jx.result ≤ 268435456 = subst (λ v. magnitude v ≤ 268435456) (sym known.jx.is) jb.1 in
-    known.requires.fits (first + U) omega
+    subst (λ L. DotFits known.args.lx.now 0 1 known.args.wte.now ((first + U) * 768) 1 L) (sym r.2)
+      (known.requires.fits (first + U) omega)
+
+pub qselect-row1-y-requires-clause-unnamed-1 {𝓁} : qselect-row1-y-requires-clause-unnamed-1-goal {𝓁}
+qselect-row1-y-requires-clause-unnamed-1 known =
+    let r = known.requires.unnamed-1 in
+    let first = known.args.first in
+    let U = known.loop-u.u in
+    let lt = known.loop-u-test.is in
+    let f = known.requires.fits (first + U) omega in
+    let p = f.4 767 omega in
+    let pw : (first + U) * 768 + 767 * 1 < length known.args.wte.now = p.1 in
+    let lx : length known.args.lx.now ≡ 768 = r.2 in
+    omega
 
 pub qselect-overflow_add-u {𝓁} : qselect-overflow_add-u-goal {𝓁}
 qselect-overflow_add-u known =
@@ -1804,8 +1817,9 @@ qselect-loop-u-preserved known =
     let next : SelUpto X W first (U + 1) theta known.if-keep.found known.if-keep.b known.if-keep.bv =
       elim known.if-keep.branch [
         | inl way ↦
-            let y = way.dot-y.result in
-            let nd = way.dot-y.ensures.value in
+            let y = way.row1-y.result in
+            let nd : NearDot X 0 1 W ((first + U) * 768) 1 768 y =
+              subst (λ L. NearDot X 0 1 W ((first + U) * 768) 1 L y) r.2 way.row1-y.ensures.value in
             let qn = qnear_of_dot X W (first + U) y nd in
             let fy : IsFinite y = nd.0 in
             elim way.after-if-not-found.branch [

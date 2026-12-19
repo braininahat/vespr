@@ -7,7 +7,7 @@
 #![targets("x86_64-linux")]
 
 use blocks::{block, block2, block_n, dots_n};
-use kernels::{add, dot, dots, first_best, put_rows, qrow, qrow2};
+use kernels::{add, dot, dots, first_best, put_rows, qrow, qrow2, row1};
 use std::num::MaybeNan;
 use std::num::casts::FloatCast;
 use layout::Weights;
@@ -627,6 +627,35 @@ where
     (bi, bv)
 }
 
+/// Rows in each run of `best_seq` but the last.
+const RUN: usize = 512;
+
+/// `best_part` on this thread a run of RUN rows at a time: each run's logits for every input stay
+/// in the core's cache until its first bests are found, instead of all the share's logits being
+/// written out and read back.
+fn best_seq<level k>(xs: &[Vec<f32>], w: &[f32], first: usize, count: usize) -> (Vec<usize>, Vec<f32>)
+where
+    k >= 1,
+    logic k
+    requires { 0 < length xs.now × length xs.now ≤ 128 × 0 < count × count ≤ 65536 }
+    requires sizes { (s : ℕ) → s < length xs.now → length (specs.nth xs.now s) ≡ 768 }
+    requires fits { (s : ℕ) → s < length xs.now → specs.RowsFit (specs.nth xs.now s) w.now 768 (first + count) }
+    ensures { (length result.0 ≡ length xs.now) × (length result.1 ≡ length xs.now) }
+    ensures best {
+        (s : ℕ) → s < length xs.now
+        → specs.BestRows (specs.nth xs.now s) w.now first count (specs.entry result.0 s) (specs.value result.1 s)
+    }
+    total_if { ⊤ }
+    panics_only_if { ⊥ }
+{
+    if count <= RUN {
+        return best_part(xs, w, first, count);
+    }
+    let a = best_part(xs, w, first, RUN);
+    let b = best_seq(xs, w, first + RUN, count - RUN);
+    best_join(xs, w, first, RUN, count - RUN, a, b)
+}
+
 /// `best_part` on `ways` threads: this one takes the last share, and each of the others
 /// LOGIT_SHARE rows.
 fn best_span<level k>(xs: &[Vec<f32>], w: &[f32], first: usize, count: usize, ways: usize) -> (Vec<usize>, Vec<f32>)
@@ -645,7 +674,7 @@ where
     panics_only_if { ⊥ }
 {
     if ways == 1 {
-        return best_part(xs, w, first, count);
+        return best_seq(xs, w, first, count);
     }
     let (a, b) = thread::join(
         ||
@@ -662,7 +691,7 @@ where
             }
             total_if { ⊤ }
             panics_only_if { ⊥ }
-        { best_part(xs, w, first, LOGIT_SHARE) },
+        { best_seq(xs, w, first, LOGIT_SHARE) },
         ||
             requires {
                 0 < length xs.now × length xs.now ≤ 128 × 1 < ways.now × 7180 * (ways.now - 1) < count.now
@@ -774,7 +803,7 @@ where
 /// The stream x as integers xq, each at most 2¹⁴ in size, and a scale s: XQuant, with nx = Σ|xq|.
 /// The first entry says whether the checks held.
 #[total]
-fn quantize_x<level k>(x: &[f32]) -> (bool, Vec<i32>, f32, i64)
+fn quantize_x<level k>(x: &[f32]) -> (bool, Vec<i16>, f32, i64)
 where
     k >= 1,
     logic k
@@ -803,7 +832,7 @@ where
     let low = s.mul_add(-0.5f32, 0.0f32);
     let big = s.mul_add(16384.0f32, 0.0f32);
     let nbig = s.mul_add(-16384.0f32, 0.0f32);
-    let mut xq: Vec<i32> = Vec::new();
+    let mut xq: Vec<i16> = Vec::new();
     let mut nx = 0i64;
     i = 0;
     while i < 768 {
@@ -812,7 +841,7 @@ where
         let half = if v < 0.0f32 { MaybeNan::<f32>::from(-0.5f32) } else { MaybeNan::<f32>::from(0.5f32) };
         let c0: i32 = FloatCast::cast(t + half);
         let c = if c0 > 16384 { 16384 } else if c0 < -16384 { -16384 } else { c0 };
-        xq.push(c);
+        xq.push(c as i16);
         nx = nx + if c < 0 { (-c) as i64 } else { c as i64 };
         let r = (c as f32).mul_add(ns, v);
         if !(nbig <= v && v <= big && r <= lim && low <= r) {
@@ -825,7 +854,7 @@ where
 
 /// The exact integer dots of xq with rows first to first + count − 1 of q.
 #[total]
-fn approx_rows<level k>(xq: &[i32], q: &[i8], first: usize, count: usize) -> Vec<i64>
+fn approx_rows<level k>(xq: &[i16], q: &[i8], first: usize, count: usize) -> Vec<i64>
 where
     k >= 1,
     logic k
@@ -844,7 +873,7 @@ where
 
 /// `approx_rows` for two streams at once, each row read once.
 #[total]
-fn approx_rows2<level k>(xq: &[i32], zq: &[i32], q: &[i8], first: usize, count: usize) -> (Vec<i64>, Vec<i64>)
+fn approx_rows2<level k>(xq: &[i16], zq: &[i16], q: &[i8], first: usize, count: usize) -> (Vec<i64>, Vec<i64>)
 where
     k >= 1,
     logic k
@@ -910,7 +939,7 @@ where
 /// entry says whether any row was left.
 #[total]
 fn qselect<level k>(
-    lx: &[f32], xq: &[i32], s: f32, nx: i64, q: &[i8], sc: &[f32], aq: &[i32], wte: &[f32],
+    lx: &[f32], xq: &[i16], s: f32, nx: i64, q: &[i8], sc: &[f32], aq: &[i32], wte: &[f32],
     first: usize, count: usize, zs: &[i64], theta: f64,
 ) -> (bool, usize, f32)
 where
@@ -939,7 +968,7 @@ where
             }
         }
         if keep {
-            let y = dot(lx, 0, 1, wte, (first + u) * 768, 1, 768);
+            let y = row1(lx, wte, (first + u) * 768);
             if !found || y > bv {
                 found = true;
                 b = u;
@@ -956,7 +985,7 @@ where
 /// hold; else from every row's exact dot.
 #[total]
 fn qbest_part<level k>(
-    lx: &[f32], xq: &[i32], s: f32, nx: i64, q: &[i8], sc: &[f32], aq: &[i32], wte: &[f32],
+    lx: &[f32], xq: &[i16], s: f32, nx: i64, q: &[i8], sc: &[f32], aq: &[i32], wte: &[f32],
     first: usize, count: usize,
 ) -> (usize, f32)
 where
@@ -975,7 +1004,7 @@ where
 /// The rest of `qbest_part`, given the rows' integer dots zs.
 #[total]
 fn qfinish<level k>(
-    lx: &[f32], xq: &[i32], s: f32, nx: i64, q: &[i8], sc: &[f32], aq: &[i32], wte: &[f32],
+    lx: &[f32], xq: &[i16], s: f32, nx: i64, q: &[i8], sc: &[f32], aq: &[i32], wte: &[f32],
     first: usize, count: usize, zs: &[i64],
 ) -> (usize, f32)
 where
@@ -1007,7 +1036,7 @@ where
 /// `qbest_part` for two streams: the rows' integer dots by `approx_rows2`.
 #[total]
 fn qbest_part2<level k>(
-    lx: &[f32], xq: &[i32], s: f32, nx: i64, lz: &[f32], zq: &[i32], s2: f32, nz: i64,
+    lx: &[f32], xq: &[i16], s: f32, nx: i64, lz: &[f32], zq: &[i16], s2: f32, nz: i64,
     q: &[i8], sc: &[f32], aq: &[i32], wte: &[f32], first: usize, count: usize,
 ) -> ((usize, f32), (usize, f32))
 where
@@ -1027,7 +1056,7 @@ where
 
 /// `qbest_part2` on `ways` threads, shared as in `qbest_span`.
 fn qbest_span2<level k>(
-    lx: &[f32], xq: &[i32], s: f32, nx: i64, lz: &[f32], zq: &[i32], s2: f32, nz: i64,
+    lx: &[f32], xq: &[i16], s: f32, nx: i64, lz: &[f32], zq: &[i16], s2: f32, nz: i64,
     q: &[i8], sc: &[f32], aq: &[i32], wte: &[f32], first: usize, count: usize, ways: usize,
 ) -> ((usize, f32), (usize, f32))
 where
@@ -1077,7 +1106,7 @@ where
 /// `qbest_part` on `ways` threads: this one takes the last share, and each of the others
 /// LOGIT_SHARE rows.
 fn qbest_span<level k>(
-    lx: &[f32], xq: &[i32], s: f32, nx: i64, q: &[i8], sc: &[f32], aq: &[i32], wte: &[f32],
+    lx: &[f32], xq: &[i16], s: f32, nx: i64, q: &[i8], sc: &[f32], aq: &[i32], wte: &[f32],
     first: usize, count: usize, ways: usize,
 ) -> (usize, f32)
 where

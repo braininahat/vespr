@@ -187,6 +187,10 @@ qbest_span2-size _ _ _ _ _ _ _ _ _ _ _ _ _ _ ways = 2 * ways + 1
 abbrev pub qbest_span2-closure-2-FnOnce-call_once-size {𝓁} : given.qbest_span2-closure-2-FnOnce-call_once-size-type {𝓁}
 qbest_span2-closure-2-FnOnce-call_once-size _ it _ = 2 * it.ways.now
 
+-- best_seq calls itself on fewer rows.
+abbrev pub best_seq-size {𝓁} : given.best_seq-size-type {𝓁}
+best_seq-size _ _ _ count = count
+
 -- The integer dots of rows first to first + u − 1.
 abbrev pub approx_rows {𝓁} : approx_rows-given {𝓁, _}
 approx_rows = record {

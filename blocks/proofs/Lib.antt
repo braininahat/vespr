@@ -19,6 +19,7 @@ pub mod Multi
 pub mod Nway
 pub mod Dots
 pub mod Some
+pub mod Split
 
 from Rattle.blocks.crate.needs use
     mlp_some_n-returns-clause-facts-goal, mlp_join_s-returns-goal,
@@ -98,6 +99,18 @@ from std.List use ◌++◌, ◌∷◌
 from Rattle.kernels.specs use SegFits
 from Rattle.blocks.crate.proofs.Multi use nth_is, win_end, win_step, win_step0, acc_end
 from Rattle.blocks.specs use nth, PartOf
+from Rattle.blocks.crate.needs use
+    qkv_chunk-norm_first-requires-clause-input-goal, qkv_chunk-loop-s-preserved-goal,
+    qkv_chunk-cols_n-requires-clause-fits-goal, qkv_chunk-returns-clause-facts-goal,
+    qkv_streams-returns-clause-facts-goal,
+    rest_chunk-attn_tail-at-requires-clause-input-goal, rest_chunk-attn_tail-at-requires-clause-heads-goal,
+    rest_chunk-loop-s-preserved-goal, rest_chunk-mlp_tail_some-nar-requires-clause-input-goal,
+    rest_chunk-mlp_tail_some-nar-requires-clause-mlp-goal, rest_chunk-loop-s-2-preserved-goal,
+    rest_chunk-returns-clause-facts-goal, rest_streams-returns-clause-facts-goal,
+    block_split-put_row-requires-clause-row-goal, block_split-loop-s-preserved-goal,
+    block_split-rest_streams-requires-clause-input-goal
+from Rattle.blocks.crate.proofs.Split use split_facts0, split_facts1
+from Rattle.blocks.specs use QkvOf, RowOf, BlockDone
 from Rattle.kernels.specs use AccsAt, DenseAcc, DenseFits, NearDenseFrom, SegsAt, SegOne, SameOut
 from Rattle.lemmas.specs.Prelude use subst, subst₂, sym, ◌∙◌, ap
 
@@ -4948,3 +4961,384 @@ mlp_tail_some-returns known =
         (subst (λ N. NearAddAll known.args.middle.now 0 N 0 known.borrow-2.new) known.as_slice-2.ensures.value
           known.add.ensures.near) in
     tail_of b l known.args.normed_2.now part known.args.middle.now nar y hl sh r.input lnar ly F add
+
+-- ---- A block split by streams
+
+pub qkv_chunk-norm_first-requires-clause-input {𝓁} : qkv_chunk-norm_first-requires-clause-input-goal {𝓁}
+qkv_chunk-norm_first-requires-clause-input known =
+    let rq = known.requires.unnamed-1 in
+    let r2 = rq.2 in
+    let inv = known.loop-s.invariant in
+    let lt = known.loop-s-test.is in
+    let S = known.loop-s.s in
+    let A = known.args.a in
+    let xs = known.args.xs.now in
+    let hs : A + S < length xs = omega in
+    let e = nth_is xs (A + S) known.element-xs.value known.as_slice.result.now hs known.element-xs.is known.as_slice.ensures.value in
+    subst (λ X. StreamFits known.args.l X) (sym e) (known.requires.input (A + S) hs)
+
+pub qkv_chunk-loop-s-preserved {𝓁} : qkv_chunk-loop-s-preserved-goal {𝓁}
+qkv_chunk-loop-s-preserved known =
+    let rq = known.requires.unnamed-1 in
+    let r2 = rq.2 in
+    let inv = known.loop-s.invariant in
+    let lt = known.loop-s-test.is in
+    let ss = known.s.is in
+    let S = known.loop-s.s in
+    let A = known.args.a in
+    let xs = known.args.xs.now in
+    let b = known.args.b.now in
+    let hs : A + S < length xs = omega in
+    let e = nth_is xs (A + S) known.element-xs.value known.as_slice.result.now hs known.element-xs.is known.as_slice.ensures.value in
+    let N = known.norm_first.result in
+    let P : ℕ → List Float → Type 0 = λ u n. NormedIn (nth xs (A + u)) b n in
+    let now : P S N = subst (λ X. NormedIn X b N) e known.norm_first.ensures.value in
+    let res = push_with P known.loop-s.normed N S inv.1 inv.2 now in
+    subst (λ z. (known.s.result ≤ known.args.n) × (length z ≡ known.s.result) × ((u : ℕ) → u < known.s.result → P u (nth z u)))
+      (sym known.push.ensures.value)
+      (omega, res.0 ∙ sym ss, subst (λ k. (u : ℕ) → u < k → P u (nth (known.loop-s.normed ++ [ N ]) u)) (sym ss) res.1)
+
+pub qkv_chunk-cols_n-requires-clause-fits {𝓁} : qkv_chunk-cols_n-requires-clause-fits-goal {𝓁}
+qkv_chunk-cols_n-requires-clause-fits known =
+    let inv = known.loop-s.invariant in
+    let lt = known.loop-s-test.is in
+    let XS = known.as_slice-2.result.now in
+    let en = known.as_slice-2.ensures.value in
+    let la : length XS ≡ known.loop-s.s = ap length en ∙ inv.1 in
+    λ s hs.
+      let ni = inv.2 s omega in
+      let fx : NormedFits (nth XS s) = subst (λ X. NormedFits (nth X s)) (sym en) ni.2 in
+      attn_fits_all (nth XS s) _ _ known.args.b.now known.as_slice-3.ensures.value known.as_slice-4.ensures.value fx
+        known.requires.shaped
+
+pub qkv_chunk-returns-clause-facts {𝓁} : qkv_chunk-returns-clause-facts-goal {𝓁}
+qkv_chunk-returns-clause-facts known =
+    let inv = known.loop-s.invariant in
+    let lt = known.loop-s-test.is in
+    let sh = known.requires.shaped in
+    let b = known.args.b.now in
+    let XS = known.as_slice-2.result.now in
+    let Nm = known.loop-s.normed in
+    let en = known.as_slice-2.ensures.value in
+    let la : length XS ≡ known.loop-s.s = ap length en ∙ inv.1 in
+    let W = known.as_slice-3.result.now in
+    let B = known.as_slice-4.result.now in
+    let ew : W ≡ b.attn_w = known.as_slice-3.ensures.value in
+    let eb : B ≡ b.attn_b = known.as_slice-4.ensures.value in
+    let lb : length b.attn_b ≡ 2304 = sh.3.0 in
+    let Res = known.cols_n.result in
+    λ s hs.
+      let cn = known.cols_n.ensures.near s omega in
+      let q1 : NearDenseAt (nth Nm s) W B (length B) 0 2304 (nth Res s) =
+        subst (λ X. NearDenseAt (nth X s) W B (length B) 0 2304 (nth Res s)) en cn.1 in
+      let q2 : NearDenseAt (nth Nm s) b.attn_w b.attn_b (length b.attn_b) 0 2304 (nth Res s) =
+        subst₂ (λ w bb. NearDenseAt (nth Nm s) w bb (length bb) 0 2304 (nth Res s)) ew eb q1 in
+      let q3 : NearDenseAt (nth Nm s) b.attn_w b.attn_b 2304 0 2304 (nth Res s) =
+        subst (λ m. NearDenseAt (nth Nm s) b.attn_w b.attn_b m 0 2304 (nth Res s)) lb q2 in
+      (cn.0, (nth Nm s, inv.2 s omega, q3))
+
+pub qkv_streams-returns-clause-facts {𝓁} : qkv_streams-returns-clause-facts-goal {𝓁}
+qkv_streams-returns-clause-facts known =
+    let post = known.join-lo.ensures.value in
+    let lo = post.0.lower in
+    let hi = post.1.lower in
+    let L = known.join-lo.result.0 in
+    let H = known.join-lo.result.1 in
+    let b = known.args.b.now in
+    let xs = known.args.xs.now in
+    let A = known.args.a in
+    let c = known.args.share in
+    let n = known.args.n in
+    let P : ℕ → List Float → Type 0 = λ s q. (length q ≡ 2304) × QkvOf b (nth xs (A + s)) q in
+    let all = split_facts0 P L H c n lo.0 lo.1
+      (λ s hs.
+        let k : A + c + s ≡ A + (c + s) = omega in
+        subst (λ m. (length (nth H s) ≡ 2304) × QkvOf b (nth xs m) (nth H s)) k (hi.1 s hs)) in
+    subst (λ R. (s : ℕ) → s < n → P s (nth R s)) (sym known.append.ensures.elements) all
+
+pub rest_chunk-attn_tail-at-requires-clause-input {𝓁} : rest_chunk-attn_tail-at-requires-clause-input-goal {𝓁}
+rest_chunk-attn_tail-at-requires-clause-input known =
+    let rq = known.requires.unnamed-1 in
+    let r2 = rq.2 in
+    let inv = known.loop-s.invariant in
+    let lt = known.loop-s-test.is in
+    let S = known.loop-s.s in
+    let A = known.args.a in
+    let xs = known.args.xs.now in
+    let hs : A + S < length xs = omega in
+    let e = nth_is xs (A + S) known.element-xs.value known.as_slice.result.now hs known.element-xs.is known.as_slice.ensures.value in
+    subst (λ X. StreamFits known.args.l X) (sym e) (known.requires.input (A + S) hs).0
+
+pub rest_chunk-attn_tail-at-requires-clause-heads {𝓁} : rest_chunk-attn_tail-at-requires-clause-heads-goal {𝓁}
+rest_chunk-attn_tail-at-requires-clause-heads known =
+    let inv = known.loop-s.invariant in
+    let lt = known.loop-s-test.is in
+    let S = known.loop-s.s in
+    let b = known.args.b.now in
+    let M = known.heads_seq_n-mixed.result.0 in
+    let Pt = known.heads_seq_n-mixed.result.1 in
+    let hv = known.heads_seq_n-mixed.ensures.value in
+    let lM = hv.0 in
+    let lP = hv.1 in
+    let hm : S < length M = omega in
+    let hpt : S < length Pt = omega in
+    let e5 = nth_is M S known.element-value.value known.as_slice-2.result.now hm
+      (subst (λ z. get_elem? z S ≡ some known.element-value.value) known.deref.ensures.value known.element-value.is)
+      known.as_slice-2.ensures.value in
+    let e6 = nth_is Pt S known.element-value-2.value known.as_slice-3.result.now hpt
+      (subst (λ z. get_elem? z S ≡ some known.element-value-2.value) known.deref-2.ensures.value known.element-value-2.is)
+      known.as_slice-3.ensures.value in
+    let pn = known.heads_seq_n-mixed.ensures.facts S omega in
+    let m0 = pn.0 in
+    let lm : length (nth M S) ≡ 768 = omega in
+    subst₂ (λ X Y. (length X ≡ 768) × (length Y ≡ 768) × MixedUpto X 768 × NearSeg X b.proj_w 768 0 768 5 Y)
+      (sym e5) (sym e6) (lm, pn.1, pn.2, pn.3)
+
+pub rest_chunk-loop-s-preserved {𝓁} : rest_chunk-loop-s-preserved-goal {𝓁}
+rest_chunk-loop-s-preserved known =
+    let rq = known.requires.unnamed-1 in
+    let r2 = rq.2 in
+    let inv = known.loop-s.invariant in
+    let lt = known.loop-s-test.is in
+    let ss = known.s.is in
+    let S = known.loop-s.s in
+    let A = known.args.a in
+    let b = known.args.b.now in
+    let l = known.args.l in
+    let xs = known.args.xs.now in
+    let M = known.heads_seq_n-mixed.result.0 in
+    let hv = known.heads_seq_n-mixed.ensures.value in
+    let lM = hv.0 in
+    let hs : A + S < length xs = omega in
+    let hm : S < length M = omega in
+    let e4 = nth_is xs (A + S) known.element-xs.value known.as_slice.result.now hs known.element-xs.is known.as_slice.ensures.value in
+    let e5 = nth_is M S known.element-value.value known.as_slice-2.result.now hm
+      (subst (λ z. get_elem? z S ≡ some known.element-value.value) known.deref.ensures.value known.element-value.is)
+      known.as_slice-2.ensures.value in
+    let R = known.attn_tail-at.result in
+    let P : ℕ → List Float → List Float → List Float → Type 0 = λ u a m n. AttnTail b l (nth xs (A + u)) (nth M u) a m n in
+    let now : P S R.0 R.1 R.2 = subst₂ (λ X Y. AttnTail b l X Y R.0 R.1 R.2) e4 e5 known.attn_tail-at.ensures.value in
+    let res = push_with3 P known.loop-s.attended known.loop-s.middle known.loop-s.normed_2 R.0 R.1 R.2 S
+      inv.1 inv.2 inv.3 inv.4 now in
+    subst (λ z. (known.s.result ≤ known.args.n)
+        × (length known.borrow-push.new ≡ known.s.result) × (length known.borrow-push-2.new ≡ known.s.result) × (length z ≡ known.s.result)
+        × ((u : ℕ) → u < known.s.result → P u (nth known.borrow-push.new u) (nth known.borrow-push-2.new u) (nth z u)))
+      (sym known.push-3.ensures.value)
+      (subst₂ (λ y w. (known.s.result ≤ known.args.n)
+          × (length y ≡ known.s.result) × (length w ≡ known.s.result) × (length (known.loop-s.normed_2 ++ [ R.2 ]) ≡ known.s.result)
+          × ((u : ℕ) → u < known.s.result → P u (nth y u) (nth w u) (nth (known.loop-s.normed_2 ++ [ R.2 ]) u)))
+        (sym known.push.ensures.value) (sym known.push-2.ensures.value)
+        (omega, res.0 ∙ sym ss, res.1 ∙ sym ss, res.2 ∙ sym ss,
+          subst (λ k. (u : ℕ) → u < k
+              → P u (nth (known.loop-s.attended ++ [ R.0 ]) u) (nth (known.loop-s.middle ++ [ R.1 ]) u)
+                  (nth (known.loop-s.normed_2 ++ [ R.2 ]) u))
+            (sym ss) res.3))
+
+pub rest_chunk-mlp_tail_some-nar-requires-clause-input {𝓁} : rest_chunk-mlp_tail_some-nar-requires-clause-input-goal {𝓁}
+rest_chunk-mlp_tail_some-nar-requires-clause-input known =
+    let i3 = known.loop-s.invariant in
+    let t3 = known.loop-s-test.is in
+    let i4 = known.loop-s-2.invariant in
+    let t4 = known.loop-s-2-test.is in
+    let S = known.loop-s-2.s in
+    let Md = known.loop-s.middle in
+    let hm : S < length Md = omega in
+    let e8 = nth_is Md S known.element-value.value known.as_slice-5.result.now hm
+      (subst (λ z. get_elem? z S ≡ some known.element-value.value) known.deref-3.ensures.value known.element-value.is)
+      known.as_slice-5.ensures.value in
+    subst (λ X. MiddleFits known.args.l X) (sym e8) (i3.4 S omega).4
+
+pub rest_chunk-mlp_tail_some-nar-requires-clause-mlp {𝓁} : rest_chunk-mlp_tail_some-nar-requires-clause-mlp-goal {𝓁}
+rest_chunk-mlp_tail_some-nar-requires-clause-mlp known =
+    let i3 = known.loop-s.invariant in
+    let t3 = known.loop-s-test.is in
+    let i4 = known.loop-s-2.invariant in
+    let t4 = known.loop-s-2-test.is in
+    let S = known.loop-s-2.s in
+    let b = known.args.b.now in
+    let N2 = known.loop-s.normed_2 in
+    let R = known.mlp_seq_some-mpart.result in
+    let rv = known.mlp_seq_some-mpart.ensures.value in
+    let e7 = known.as_slice-4.ensures.value in
+    let l7 : length known.as_slice-4.result.now ≡ known.loop-s.s = ap length e7 ∙ i3.3 in
+    let hn : S < length N2 = omega in
+    let h0 : S < length R = omega in
+    let e9 = nth_is N2 S known.element-value-2.value known.as_slice-6.result.now hn
+      (subst (λ z. get_elem? z S ≡ some known.element-value-2.value) known.deref-4.ensures.value known.element-value-2.is)
+      known.as_slice-6.ensures.value in
+    let e10 = nth_is R S known.element-value-3.value known.as_slice-7.result.now h0
+      (subst (λ z. get_elem? z S ≡ some known.element-value-3.value) known.deref-5.ensures.value known.element-value-3.is)
+      known.as_slice-7.ensures.value in
+    let mp = known.mlp_seq_some-mpart.ensures.facts S omega in
+    let ex : known.as_slice-6.result.now ≡ nth known.as_slice-4.result.now S = e9 ∙ sym (ap (λ X. nth X S) e7) in
+    subst₂ (λ X P. MlpSome X b 0 3072 6 P) (sym ex) (sym e10) mp
+
+pub rest_chunk-loop-s-2-preserved {𝓁} : rest_chunk-loop-s-2-preserved-goal {𝓁}
+rest_chunk-loop-s-2-preserved known =
+    let i3 = known.loop-s.invariant in
+    let t3 = known.loop-s-test.is in
+    let inv = known.loop-s-2.invariant in
+    let t4 = known.loop-s-2-test.is in
+    let ss = known.s.is in
+    let S = known.loop-s-2.s in
+    let b = known.args.b.now in
+    let l = known.args.l in
+    let Md = known.loop-s.middle in
+    let N2 = known.loop-s.normed_2 in
+    let R = known.mlp_seq_some-mpart.result in
+    let rv = known.mlp_seq_some-mpart.ensures.value in
+    let e7 = known.as_slice-4.ensures.value in
+    let l7 : length known.as_slice-4.result.now ≡ known.loop-s.s = ap length e7 ∙ i3.3 in
+    let hm : S < length Md = omega in
+    let hn : S < length N2 = omega in
+    let h0 : S < length R = omega in
+    let e8 = nth_is Md S known.element-value.value known.as_slice-5.result.now hm
+      (subst (λ z. get_elem? z S ≡ some known.element-value.value) known.deref-3.ensures.value known.element-value.is)
+      known.as_slice-5.ensures.value in
+    let e9 = nth_is N2 S known.element-value-2.value known.as_slice-6.result.now hn
+      (subst (λ z. get_elem? z S ≡ some known.element-value-2.value) known.deref-4.ensures.value known.element-value-2.is)
+      known.as_slice-6.ensures.value in
+    let e10 = nth_is R S known.element-value-3.value known.as_slice-7.result.now h0
+      (subst (λ z. get_elem? z S ≡ some known.element-value-3.value) known.deref-5.ensures.value known.element-value-3.is)
+      known.as_slice-7.ensures.value in
+    let T = known.mlp_tail_some-nar.result in
+    let P : ℕ → List Float → List Float → Type 0 = λ u n y. TailOf b l (nth N2 u) (nth R u) (nth Md u) n y in
+    let v0 = known.mlp_tail_some-nar.ensures.value in
+    let v1 = subst (λ X. TailOf b l X known.as_slice-7.result.now known.as_slice-5.result.now T.0 T.1) e9 v0 in
+    let v2 = subst (λ X. TailOf b l (nth N2 S) X known.as_slice-5.result.now T.0 T.1) e10 v1 in
+    let now : P S T.0 T.1 = subst (λ X. TailOf b l (nth N2 S) (nth R S) X T.0 T.1) e8 v2 in
+    let res = push_with2 P known.loop-s-2.narrowed known.loop-s-2.out T.0 T.1 S inv.1 inv.2 inv.3 now in
+    subst₂ (λ y w. (known.s.result ≤ known.args.n) × (length y ≡ known.s.result) × (length w ≡ known.s.result)
+        × ((u : ℕ) → u < known.s.result → P u (nth y u) (nth w u)))
+      (sym known.push-4.ensures.value) (sym known.push-5.ensures.value)
+      (omega, res.0 ∙ sym ss, res.1 ∙ sym ss,
+        subst (λ k. (u : ℕ) → u < k → P u (nth (known.loop-s-2.narrowed ++ [ T.0 ]) u) (nth (known.loop-s-2.out ++ [ T.1 ]) u))
+          (sym ss) res.2)
+
+pub rest_chunk-returns-clause-facts {𝓁} : rest_chunk-returns-clause-facts-goal {𝓁}
+rest_chunk-returns-clause-facts known =
+    let r = known.requires in
+    let rq = r.unnamed-1 in
+    let r2 = rq.2 in
+    let b = known.args.b.now in
+    let l = known.args.l in
+    let pos = known.args.pos in
+    let A = known.args.a in
+    let C = known.args.cache.now in
+    let xs = known.args.xs.now in
+    let i3 = known.loop-s.invariant in
+    let t3 = known.loop-s-test.is in
+    let i4 = known.loop-s-2.invariant in
+    let t4 = known.loop-s-2-test.is in
+    let M = known.heads_seq_n-mixed.result.0 in
+    let Pt = known.heads_seq_n-mixed.result.1 in
+    let R = known.mlp_seq_some-mpart.result in
+    let e7 = known.as_slice-4.ensures.value in
+    let l7 : length known.as_slice-4.result.now ≡ known.loop-s.s = ap length e7 ∙ i3.3 in
+    let N2 = known.loop-s.normed_2 in
+    let Out = known.loop-s-2.out in
+    λ s hs.
+      let ro = r.input (A + s) omega in
+      let row = ro.1 in
+      let qo = row.1 in
+      let ms0 = known.mlp_seq_some-mpart.ensures.facts s omega in
+      let ms : MlpSome (nth N2 s) b 0 3072 6 (nth R s) = subst (λ X. MlpSome (nth X s) b 0 3072 6 (nth R s)) e7 ms0 in
+      let W = ms.0 in
+      let Ac = ms.1 in
+      let mp : MlpPart (nth N2 s) b 0 3072 6 W Ac (nth R s) = ms.2 in
+      let mt = i4.3 s omega W Ac mp in
+      let ep : pos + A + s ≡ pos + (A + s) = omega in
+      let hf : PairsN b C l (pos + (A + s)) 0 6 5 (nth M s) (nth Pt s) =
+        subst (λ p. PairsN b C l p 0 6 5 (nth M s) (nth Pt s)) ep (known.heads_seq_n-mixed.ensures.facts s omega) in
+      (mt.4,
+        stream_done b C (nth xs (A + s)) qo.0 row.0 (nth M s) (nth Pt s) (nth known.loop-s.attended s)
+          (nth known.loop-s.middle s) (nth N2 s) W Ac (nth R s) (nth known.loop-s-2.narrowed s)
+          (nth Out s) l (pos + (A + s))
+          ro.0.0 qo.1 qo.2 row.2 hf (i3.4 s omega) mp mt)
+
+pub rest_streams-returns-clause-facts {𝓁} : rest_streams-returns-clause-facts-goal {𝓁}
+rest_streams-returns-clause-facts known =
+    let post = known.join-lo.ensures.value in
+    let lo = post.0.lower in
+    let hi = post.1.lower in
+    let L = known.join-lo.result.0 in
+    let H = known.join-lo.result.1 in
+    let b = known.args.b.now in
+    let C = known.args.cache.now in
+    let l = known.args.l in
+    let pos = known.args.pos in
+    let xs = known.args.xs.now in
+    let A = known.args.a in
+    let c = known.args.share in
+    let n = known.args.n in
+    let P : ℕ → List Float → Type 1 = λ s y.
+      StreamFits (l + 1) y × BlockDone b C l (pos + (A + s)) (nth xs (A + s)) y in
+    let all = split_facts1 P L H c n lo.0 lo.1
+      (λ s hs.
+        let k : A + c + s ≡ A + (c + s) = omega in
+        subst (λ m. StreamFits (l + 1) (nth H s) × BlockDone b C l (pos + m) (nth xs m) (nth H s)) k (hi.1 s hs)) in
+    subst (λ R. (s : ℕ) → s < n → P s (nth R s)) (sym known.append.ensures.elements) all
+
+pub block_split-put_row-requires-clause-row {𝓁} : block_split-put_row-requires-clause-row-goal {𝓁}
+block_split-put_row-requires-clause-row known =
+    let sh = known.requires.shaped in
+    let b = known.args.b.now in
+    let inv = known.loop-s.invariant in
+    let lt = known.loop-s-test.is in
+    let nl = known.len-ns.ensures.value in
+    let S = known.loop-s.s in
+    let Q = known.qkv_streams-qkv.result in
+    let lq = known.qkv_streams-qkv.ensures.value in
+    let hq : S < length Q = omega in
+    let e3 = nth_is Q S known.element-value.value known.as_slice.result.now hq
+      (subst (λ z. get_elem? z S ≡ some known.element-value.value) known.deref.ensures.value known.element-value.is)
+      known.as_slice.ensures.value in
+    let qf = known.qkv_streams-qkv.ensures.facts S omega in
+    let qo = qf.1 in
+    let (fq, d1) = dense_call_out qo.0 b.attn_w b.attn_b (nth Q S) qo.0 b.attn_w b.attn_b (nth Q S)
+      768 2304 2304 normed_bound qkv_bound refl refl refl refl refl qf.0
+      (from_zero_at qo.0 b.attn_w b.attn_b (nth Q S) 2304 2304 qo.2) qo.1.2 sh.2 sh.3 (λ i j hi hj. omega) qkv_sizes.1 in
+    subst RowFits (sym e3) fq
+
+pub block_split-loop-s-preserved {𝓁} : block_split-loop-s-preserved-goal {𝓁}
+block_split-loop-s-preserved known =
+    let r = known.requires in
+    let hl = r.unnamed-1.0 in
+    let room = r.unnamed-1.3 in
+    let l = known.args.l in
+    let pos = known.args.pos in
+    let nl = known.len-ns.ensures.value in
+    let inv = known.loop-s.invariant in
+    let lt = known.loop-s-test.is in
+    let ss = known.s.is in
+    let S = known.loop-s.s in
+    let Q = known.qkv_streams-qkv.result in
+    let lq = known.qkv_streams-qkv.ensures.value in
+    let hq : S < length Q = omega in
+    let e3 = nth_is Q S known.element-value.value known.as_slice.result.now hq
+      (subst (λ z. get_elem? z S ≡ some known.element-value.value) known.deref.ensures.value known.element-value.is)
+      known.as_slice.ensures.value in
+    let mid = known.loop-s.cache in
+    let new = known.borrow-put_row.new in
+    let c = known.put_row.ensures.cache in
+    let lm : length mid ≡ cache_size = inv.2.0.0 in
+    let hp : pos + S < 1024 = omega in
+    let now : RowIs new l (pos + S) (nth Q S) = subst (λ X. RowIs new l (pos + S) X) e3 known.put_row.ensures.row in
+    let rows = rows_push mid new Q l pos S hl hp lm c.1 inv.4 now in
+    let e1 : pos + S + 1 ≡ pos + known.s.result = omega in
+    let fit : RowsFit new l (pos + known.s.result) = subst (λ k. RowsFit new l k) e1 c.0 in
+    let only : OnlyRows known.args.cache.old new l pos known.s.result =
+      subst (λ k. OnlyRows known.args.cache.old new l pos k) (sym ss) (rows_step known.args.cache.old mid new l pos S inv.3 c.1) in
+    (omega, inv.1, fit, only, subst (λ k. (u : ℕ) → u < k → RowIs new l (pos + u) (nth Q u)) (sym ss) rows)
+
+pub block_split-rest_streams-requires-clause-input {𝓁} : block_split-rest_streams-requires-clause-input-goal {𝓁}
+block_split-rest_streams-requires-clause-input known =
+    let inv = known.loop-s.invariant in
+    let lt = known.loop-s-test.is in
+    let nl = known.len-ns.ensures.value in
+    let Q = known.qkv_streams-qkv.result in
+    λ s hs.
+      let qf = known.qkv_streams-qkv.ensures.facts s omega in
+      let e0 : 0 + s ≡ s = omega in
+      (known.requires.input s hs,
+        (nth Q s, subst (λ m. QkvOf known.args.b.now (nth known.args.xs.now m) (nth Q s)) e0 qf.1, inv.4 s omega))

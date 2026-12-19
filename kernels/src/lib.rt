@@ -1111,6 +1111,38 @@ where
     ys[at + 3] = a3;
 }
 
+/// The row of w from o, n = x.len() long, against x: Σᵢ x[i] · w[o + i], within the tolerance
+/// of `dot`, by `rows4`'s eight lanes for one row.
+#[total]
+pub fn row1<level l>(x: &[f32], w: &[f32], o: usize) -> f32
+where
+    l >= 1,
+    logic l
+    requires { o + length x.now ≤ length w.now }
+    requires fits { specs.DotFits x.now 0 1 w.now o 1 (length x.now) }
+    ensures { specs.NearDot x.now 0 1 w.now o 1 (length x.now) result }
+{
+    let n = x.len();
+    let r0 = o;
+    let mut v0 = Simd::<f32, 8>::splat(0.0f32);
+    let t0 = &w[r0..];
+    let w0 = &t0[..n];
+    let mut k = 0;
+    while 8 * k + 8 <= n {
+        let xv = Simd::<f32, 8>::from_slice(&x[8 * k..]);
+        v0 = fma8(x, w0, 0, k, xv, v0);
+        k += 1;
+    }
+    let mut a0 = sum8(x, w, r0, k, v0);
+    let mut i = 8 * k;
+    while i < n {
+        let xi = x[i];
+        a0 = xi.mul_add(w[r0 + i], a0);
+        i += 1;
+    }
+    a0
+}
+
 /// `rows4` for two inputs at once, x into entries a to a + 3 of ys and z into b to b + 3: each
 /// eight floats of the rows are loaded once for both, so eight sums go at a time instead of four.
 #[total]
@@ -1232,9 +1264,10 @@ where
 
 /// Σᵢ x[i] · q[o + i] over i < 768, exactly: x's integers are at most 2¹⁴ in size and q's are
 /// int8, so the 32-bit sum stays below 768 · 2²¹ < 2³¹. The loop's sums are independent of order,
-/// so it vectorizes.
+/// so it vectorizes, and with x in 16 bits each pair of products is one multiply-add of 16-bit
+/// lanes into 32-bit ones.
 #[total]
-pub fn qrow<level l>(x: &[i32], q: &[i8], o: usize) -> i32
+pub fn qrow<level l>(x: &[i16], q: &[i8], o: usize) -> i32
 where
     l >= 1,
     logic l
@@ -1245,7 +1278,7 @@ where
     let mut s = 0i32;
     let mut i = 0;
     while i < 768 {
-        s = s + x[i] * (q[o + i] as i32);
+        s = s + (x[i] as i32) * (q[o + i] as i32);
         i += 1;
     }
     s
@@ -1253,7 +1286,7 @@ where
 
 /// `qrow` for two streams x and z at once, reading the row once.
 #[total]
-pub fn qrow2<level l>(x: &[i32], z: &[i32], q: &[i8], o: usize) -> (i32, i32)
+pub fn qrow2<level l>(x: &[i16], z: &[i16], q: &[i8], o: usize) -> (i32, i32)
 where
     l >= 1,
     logic l
@@ -1266,8 +1299,8 @@ where
     let mut i = 0;
     while i < 768 {
         let c = q[o + i] as i32;
-        s = s + x[i] * c;
-        t = t + z[i] * c;
+        s = s + (x[i] as i32) * c;
+        t = t + (z[i] as i32) * c;
         i += 1;
     }
     (s, t)

@@ -152,6 +152,9 @@ from Rattle.kernels.crate.needs use
     rows4x2-loop-k-preserved-goal
 from Rattle.kernels.crate.proofs.Slice use cut_fits, cut_acc, cut_next, cut_loaded
 from Rattle.kernels.crate.needs use
+    row1-loop-k-init-goal, row1-fma8-v0-requires-clause-load-goal, row1-fma8-v0-requires-clause-fits-goal,
+    row1-fma8-v0-requires-clause-acc-goal, row1-loop-k-preserved-goal, row1-loop-i-preserved-goal, row1-returns-goal
+from Rattle.kernels.crate.needs use
     cols8x2-loop-k-preserved-goal, cols8x2-returns-clause-pair-goal,
     cols8x2-in_bounds-w-goal, cols8x2-in_bounds-w-2-goal, cols8x2-in_bounds-w-3-goal, cols8x2-in_bounds-w-4-goal,
     cols8x2-in_bounds-w-5-goal, cols8x2-in_bounds-w-6-goal, cols8x2-in_bounds-w-7-goal, cols8x2-in_bounds-w-8-goal,
@@ -3100,3 +3103,74 @@ qrow2-loop-i-preserved known =
       inv.2 ez eq mz mq known.t.is in
     subst (λ k. (k ≤ 768) × IDotUpto known.args.x.now q o k known.s.result × IDotUpto known.args.z.now q o k known.t.result)
       (sym known.i.is) (omega, sx, sz)
+
+-- ---- row1: rows4 for one row
+
+pub row1-loop-k-init {𝓁} : row1-loop-k-init-goal {𝓁}
+row1-loop-k-init known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    (omega, known.len-n.ensures.value, lanes_zero x w known.args.o known.splat-v0.result known.splat-v0.ensures.value)
+
+pub row1-fma8-v0-requires-clause-load {𝓁} : row1-fma8-v0-requires-clause-load-goal {𝓁}
+row1-fma8-v0-requires-clause-load known =
+    loaded known.args.x.now (8 * known.loop-k.k) known.index.result.now known.from_slice-xv.result
+      known.index.ensures.value known.from_slice-xv.ensures.value known.from_slice-xv.range-length
+
+pub row1-fma8-v0-requires-clause-fits {𝓁} : row1-fma8-v0-requires-clause-fits-goal {𝓁}
+row1-fma8-v0-requires-clause-fits known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let o = known.args.o in
+    let n = known.len-n.result in
+    let nl : n ≡ length x = known.len-n.ensures.value in
+    let f : DotFits x 0 1 w o 1 n = subst (λ L. DotFits x 0 1 w o 1 L) (sym nl) known.requires.fits in
+    cut_fits x w known.index-t0.result.now known.index-w0.result.now o n
+      known.index-t0.ensures.value known.index-w0.ensures.value nl f
+
+pub row1-fma8-v0-requires-clause-acc {𝓁} : row1-fma8-v0-requires-clause-acc-goal {𝓁}
+row1-fma8-v0-requires-clause-acc known =
+    cut_acc known.args.x.now known.args.w.now known.index-t0.result.now known.index-w0.result.now known.loop-k.v0
+      known.args.o known.len-n.result known.loop-k.k known.index-t0.ensures.value known.index-w0.ensures.value
+      known.loop-k-test.is known.loop-k.invariant.2
+
+pub row1-loop-k-preserved {𝓁} : row1-loop-k-preserved-goal {𝓁}
+row1-loop-k-preserved known =
+    let inv = known.loop-k.invariant in
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let n = known.len-n.result in
+    let k = known.loop-k.k in
+    let k' = known.k.result in
+    let test = known.loop-k-test.is in
+    let ek = known.k.is in
+    (omega, inv.1,
+      cut_next x w known.index-t0.result.now known.index-w0.result.now known.fma8-v0.result known.args.o n k k'
+        known.index-t0.ensures.value known.index-w0.ensures.value test ek known.fma8-v0.ensures.acc)
+
+pub row1-loop-i-preserved {𝓁} : row1-loop-i-preserved-goal {𝓁}
+row1-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let o = known.args.o in
+    let n = known.len-n.result in
+    let nl = inv.1 in
+    let i = known.loop-i.i in
+    let i' = known.i-2.result in
+    let ii = known.i-2.is in
+    let lt = known.loop-i-test.is in
+    let f0 : DotFits x 0 1 w o 1 n = subst (λ L. DotFits x 0 1 w o 1 L) (sym nl) known.requires.fits in
+    (omega, nl,
+      racc_next x w o n i i' known.element-x.value known.element-w.value known.loop-i.a0 known.mul_add-a0.result
+        ii f0 lt known.element-x.is known.element-w.is inv.2 known.mul_add-a0.ensures.number)
+
+pub row1-returns {𝓁} : row1-returns-goal {𝓁}
+row1-returns known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let o = known.args.o in
+    let inv = known.loop-i.invariant in
+    let n = known.len-n.result in
+    let d0 = racc_done x w o n known.loop-i.i known.loop-i.a0 inv.0 known.loop-i-test.is inv.2 in
+    subst (λ L. NearDot x 0 1 w o 1 L known.loop-i.a0) inv.1 d0

@@ -1,0 +1,46 @@
+-- A block split by streams: facts for a run of streams, from the facts of its two parts.
+
+from Prim.Native.Nat use ℕ, ◌+◌ as ◌+ℕ◌, ◌-◌ as ◌-ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
+from Rattle.lemmas.specs.Prelude use Float, ap, subst, sym, ◌∙◌, ◌≡◌, List
+from std.Logic use inl, inr, ◌⊎◌
+from std.List use [], ◌++◌
+from native.List use get_or, length, get_or-append, get_or-append_right
+from Rattle.blocks.specs use nth
+
+-- Stream s of lo ++ hi, past lo: stream s − c of hi.
+pub nth_right : (lo hi : List (List Float)) (c s : ℕ) → length lo ≡ c → c ≤ℕ s
+    → nth (lo ++ hi) s ≡ nth hi (s -ℕ c)
+nth_right lo hi c s ll le =
+    get_or-append_right lo hi [] s (subst (λ m. m ≤ℕ s) (sym ll) le) ∙ ap (λ m. get_or hi (s -ℕ m) []) ll
+
+-- The streams of lo ++ hi, where lo holds c of them: a fact for each, from lo's and hi's.
+pub split_facts0 : (P : ℕ → List Float → Type 0) (lo hi : List (List Float)) (c n : ℕ)
+    → length lo ≡ c
+    → ((s : ℕ) → s <ℕ c → P s (nth lo s))
+    → ((s : ℕ) → s <ℕ n -ℕ c → P (c +ℕ s) (nth hi s))
+    → (s : ℕ) → s <ℕ n → P s (nth (lo ++ hi) s)
+split_facts0 P lo hi c n ll fl fh s hs =
+    let cases : (s <ℕ c) ⊎ (c ≤ℕ s) = omega in
+    elim cases [
+      | inl lt ↦ subst (λ L. P s L) (sym (get_or-append lo hi [] s (subst (λ m. s <ℕ m) (sym ll) lt))) (fl s lt)
+      | inr ge ↦
+          let k : c +ℕ (s -ℕ c) ≡ s = omega in
+          subst (λ L. P s L) (sym (nth_right lo hi c s ll ge))
+            (subst (λ m. P m (nth hi (s -ℕ c))) k (fh (s -ℕ c) omega))
+    ]
+
+-- split_facts0 for facts in Type 1.
+pub split_facts1 : (P : ℕ → List Float → Type 1) (lo hi : List (List Float)) (c n : ℕ)
+    → length lo ≡ c
+    → ((s : ℕ) → s <ℕ c → P s (nth lo s))
+    → ((s : ℕ) → s <ℕ n -ℕ c → P (c +ℕ s) (nth hi s))
+    → (s : ℕ) → s <ℕ n → P s (nth (lo ++ hi) s)
+split_facts1 P lo hi c n ll fl fh s hs =
+    let cases : (s <ℕ c) ⊎ (c ≤ℕ s) = omega in
+    elim cases [
+      | inl lt ↦ subst (λ L. P s L) (sym (get_or-append lo hi [] s (subst (λ m. s <ℕ m) (sym ll) lt))) (fl s lt)
+      | inr ge ↦
+          let k : c +ℕ (s -ℕ c) ≡ s = omega in
+          subst (λ L. P s L) (sym (nth_right lo hi c s ll ge))
+            (subst (λ m. P m (nth hi (s -ℕ c))) k (fh (s -ℕ c) omega))
+    ]

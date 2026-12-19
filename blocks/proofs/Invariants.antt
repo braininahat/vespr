@@ -7,7 +7,8 @@ from Rattle.blocks.crate.given use pair_head-given, block-given, put_row-given, 
 from Rattle.blocks.crate.given use cols_flat-given, rows_flat-given, unflat-given
 from Rattle.blocks.crate.given use join_n-given, take-given, pair_n-given, glue_n-given, mlp_part_n-given, block_n-given
 from Rattle.blocks.crate.closures use qkv_span_n-closure-2-Value, heads_span_n-closure-2-Value
-from Rattle.blocks.crate.given use mlp_join_n-given
+from Rattle.blocks.crate.given use mlp_join_n-given, qkv_chunk-given, rest_chunk-given, block_split-given
+use Rattle.blocks.crate.given as given
 from Rattle.blocks.crate.closures use mlp_span_some-closure-2-Value
 from Rattle.blocks.specs use MlpSome, TailOf
 from Rattle.blocks.specs use Joined, PairMix, PairsN, MlpPart, NormedIn, RowsFit, OnlyRows, RowIs, AttnTail, StreamFits, BlockDone, mixed_bound
@@ -231,6 +232,61 @@ abbrev pub heads_span_n-closure-2-FnOnce-call_once-size {𝓁}
     → heads_span_n-closure-2-Value B C (RefValue ℕ) (RefValue ℕ) (RefValue ℕ) (RefValue ℕ)
     → Unit {0} → ℕ
 heads_span_n-closure-2-FnOnce-call_once-size _ it _ = 2 * (6 - it.t.now)
+
+abbrev pub heads_seq_n-size {𝓁}
+    : RefValue Block → RefValue (List Float) → ℕ → ℕ → ℕ → ℕ → ℕ
+heads_seq_n-size _ _ _ _ _ t = 6 - t
+
+abbrev pub mlp_seq_some-size {𝓁}
+    : RefValue (List (List Float)) → RefValue Block → ℕ → ℕ → ℕ → ℕ
+mlp_seq_some-size _ _ _ _ ways = ways
+
+abbrev pub qkv_streams-size {𝓁}
+    : RefValue Block → ℕ → RefValue (List (List Float)) → ℕ → ℕ → ℕ → ℕ → ℕ
+qkv_streams-size _ _ _ _ _ _ ways = 2 * ways + 1
+
+abbrev pub rest_streams-size {𝓁}
+    : RefValue Block → RefValue (List Float) → ℕ → ℕ → RefValue (List (List Float)) → ℕ → ℕ → ℕ → ℕ → ℕ
+rest_streams-size _ _ _ _ _ _ _ _ ways = 2 * ways + 1
+
+abbrev pub qkv_streams-closure-2-FnOnce-call_once-size {𝓁} : given.qkv_streams-closure-2-FnOnce-call_once-size-type {𝓁}
+qkv_streams-closure-2-FnOnce-call_once-size _ it _ = 2 * it.ways.now
+
+abbrev pub rest_streams-closure-2-FnOnce-call_once-size {𝓁} : given.rest_streams-closure-2-FnOnce-call_once-size-type {𝓁}
+rest_streams-closure-2-FnOnce-call_once-size _ it _ = 2 * it.ways.now
+
+abbrev pub qkv_chunk {𝓁} : qkv_chunk-given {𝓁, _}
+qkv_chunk = record {
+  loop-s = λ now.
+    (now.s ≤ now.n) × (length now.normed ≡ now.s)
+      × ((u : ℕ) → u < now.s → NormedIn (nth now.xs.now (now.a + u)) now.b.now (nth now.normed u));
+  loop-s-measure = λ now. now.n - now.s;
+}
+
+abbrev pub rest_chunk {𝓁} : rest_chunk-given {𝓁, _}
+rest_chunk = record {
+  loop-s = λ now.
+    (now.s ≤ now.n) × (length now.attended ≡ now.s) × (length now.middle ≡ now.s) × (length now.normed_2 ≡ now.s)
+      × ((u : ℕ) → u < now.s
+          → AttnTail now.b.now now.l (nth now.xs.now (now.a + u)) (nth now.mixed u) (nth now.attended u) (nth now.middle u)
+              (nth now.normed_2 u));
+  loop-s-measure = λ now. now.n - now.s;
+  loop-s-2 = λ now.
+    (now.s ≤ now.n) × (length now.narrowed ≡ now.s) × (length now.out ≡ now.s)
+      × ((u : ℕ) → u < now.s
+          → TailOf now.b.now now.l (nth now.normed_2 u) (nth now.mpart u) (nth now.middle u) (nth now.narrowed u)
+              (nth now.out u));
+  loop-s-2-measure = λ now. now.n - now.s;
+}
+
+abbrev pub block_split {𝓁} : block_split-given {𝓁, _}
+block_split = record {
+  loop-s = λ now.
+    (now.s ≤ now.ns) × (now.ns ≡ length now.xs.now) × RowsFit now.cache.old now.l (now.pos + now.s)
+      × OnlyRows now.args.cache.old now.cache.old now.l now.pos now.s
+      × ((u : ℕ) → u < now.s → RowIs now.cache.old now.l (now.pos + u) (nth now.qkv u));
+  loop-s-measure = λ now. now.ns - now.s;
+}
 
 abbrev pub join_n {𝓁} : join_n-given {𝓁, _}
 join_n = record {
