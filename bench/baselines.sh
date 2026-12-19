@@ -32,7 +32,7 @@ print(round(r['avg_ts'],2))")
   rate=$(cd "$ROOT" && OMP_NUM_THREADS=$t taskset -c "$cores" "$PY" bench/torch_baseline.py "$t")
   row "{\"system\": \"PyTorch f32 (HF transformers)\", \"threads\": $t, \"phase\": \"gen\", \"tokens_per_second\": $rate, \"command\": \"$cmd\"}"
   # llama.cpp prompt lookup: the median of 5 runs of its own "decoded N tokens ... speed" line.
-  for draft in 1 3; do
+  for draft in 1 3 8 16 32 64; do
     cmd="taskset -c $cores $LLAMA_BIN/llama-lookup -m weights/gpt2/gpt2-f32.gguf -p <prompt> -n $GEN_TOKENS -t $t --temp 0 -ngl 0 --spec-draft-n-max $draft"
     rate=$(for i in 1 2 3 4 5; do (cd "$ROOT" && taskset -c "$cores" "$LLAMA_BIN/llama-lookup" -m weights/gpt2/gpt2-f32.gguf \
         -p "$prompt" -n "$GEN_TOKENS" -t "$t" --temp 0 -ngl 0 --spec-draft-n-max "$draft" 2>&1) \
@@ -47,6 +47,14 @@ done
 for k in $(seq 0 11); do
   rate=$(cd "$ROOT" && BENCH_PROMPT=$k BENCH_RUNS=3 "$PY" bench/run.py "$VESPR" 7 | "$PY" -c "import json,sys;print(json.load(sys.stdin)['tokens_per_second'])")
   row "{\"system\": \"Vespr\", \"threads\": 7, \"phase\": \"gen\", \"prompt\": $k, \"tokens_per_second\": $rate, \"command\": \"BENCH_PROMPT=$k BENCH_RUNS=3 bench/run.py <binary> 7\"}"
+done
+# llama.cpp prompt lookup at its longest draft, on every reference prompt, seven cores (median of 3).
+for k in $(seq 0 11); do
+  prompt_k=$("$PY" -c "import json;print(json.load(open('$ROOT/reference/prompts.json'))[$k])")
+  rate=$(for i in 1 2 3; do (cd "$ROOT" && taskset -c "$P_CORES" "$LLAMA_BIN/llama-lookup" -m weights/gpt2/gpt2-f32.gguf \
+      -p "$prompt_k" -n "$GEN_TOKENS" -t 7 --temp 0 -ngl 0 --spec-draft-n-max 64 2>&1) \
+      | sed -n 's/.*decoded .* speed: *\([0-9.]*\) t\/s.*/\1/p'; done | sort -n | sed -n 2p)
+  row "{\"system\": \"llama.cpp f32, prompt lookup (draft 64)\", \"threads\": 7, \"phase\": \"gen\", \"prompt\": $k, \"tokens_per_second\": $rate, \"command\": \"llama-lookup -m weights/gpt2/gpt2-f32.gguf -p <prompt $k> -n $GEN_TOKENS -t 7 --temp 0 -ngl 0 --spec-draft-n-max 64\"}"
 done
 {
   echo "{\"machine\": \"$(lscpu | sed -n 's/^Model name: *//p')\", \"cores\": \"$P_CORES\", \"tokens\": $GEN_TOKENS,"
