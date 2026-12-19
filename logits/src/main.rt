@@ -1,0 +1,132 @@
+//! `logits WEIGHTS VOCAB MERGES` reads GPT-2 small's weights (safetensors), vocabulary
+//! (vocab.json) and merges (merges.txt), then a prompt on standard input, and prints the logits
+//! after the prompt's last position: 50257 lines, one for each token in order, each the bits of
+//! an f32 as 8 lowercase hexadecimal digits.
+//!
+//! Only the contract of `main` has to be read, with logits/specs/, the `files` crate's
+//! specs/Claims.antt and the Spec (spec/src/Logits.antt and what it names). Everything else is
+//! proved to meet it.
+
+#![never_panics]
+#![targets("x86_64-linux")]
+
+use std::env;
+
+ghost { from Rattle.files.specs use ExitsWith, Safe };
+ghost { from Rattle.std.specs.System.Io use Own, all_calls };
+ghost { use vespr.Logits as logits_spec };
+ghost { use Rattle.model.specs as model_specs };
+
+/// A call failed, or a path was bad. The contract pins each status to its reason.
+const FAILED: u8 = 1;
+
+/// Fewer than three arguments.
+const USAGE: u8 = 2;
+
+/// The Spec refuses what was read.
+const REFUSED: u8 = 3;
+
+#[never_panics]
+fn main<level l>() -> u8
+where
+    l >= 1,
+    logic l
+    always io { Own (Safe (specs.paths_in this-call.inputs.arguments)) io.log }
+    ensures io {
+        ExitsWith (specs.paths_in this-call.inputs.arguments) (specs.TooFew this-call.inputs.arguments)
+          (specs.Answers this-call.inputs.arguments) (specs.Refuses this-call.inputs.arguments)
+          result (all_calls io.log)
+    }
+{
+    let mut arguments = env::args();
+    let Some(_program) = arguments.next_bytes() else { return USAGE };
+    let Some(weights_path) = arguments.next_bytes() else { return USAGE };
+    let Some(vocab_path) = arguments.next_bytes() else { return USAGE };
+    let Some(merges_path) = arguments.next_bytes() else { return USAGE };
+    let Some(weights_file) = files::read_file(weights_path) else { return FAILED };
+    let Some(vocab_file) = files::read_file(vocab_path) else { return FAILED };
+    let Some(merges_file) = files::read_file(merges_path) else { return FAILED };
+    let Some(prompt) = files::read_input() else { return FAILED };
+
+    let Some(tables) = tables::load(&vocab_file, &merges_file) else { return REFUSED };
+    let Some(weights) = weights::load(&weights_file) else { return REFUSED };
+    let Some(text) = json::utf8(&prompt) else { return REFUSED };
+    let Some(ids) = tokenizer::encode(&tables, &text) else { return REFUSED };
+    if ids.len() == 0 {
+        return REFUSED;
+    }
+    if ids.len() > 1024 {
+        return REFUSED;
+    }
+    if !in_vocab(&ids) {
+        return REFUSED;
+    }
+    let all = model::last_logits(&weights, &ids);
+    let out = hex_lines(&all);
+    if !files::write_all(1, &out) {
+        return FAILED;
+    }
+    0
+}
+
+/// Every id is in GPT-2's vocabulary.
+#[total]
+fn in_vocab(ids: &[u32]) -> bool
+    ensures yes { result ≡ true → model_specs.InVocab ids.now }
+    ensures no { result ≡ false → model_specs.InVocab ids.now → ⊥ }
+{
+    let mut k = 0;
+    while k < ids.len() {
+        if ids[k] >= 50257 {
+            return false;
+        }
+        k += 1;
+    }
+    true
+}
+
+/// One line for each float: its bits as 8 hexadecimal digits. Each float is what its bits read
+/// back as.
+#[total]
+fn hex_lines(all: &[f32]) -> Vec<u8>
+    ensures { result ≡ specs.float_lines all.now }
+    ensures kept { specs.ReadsBack all.now }
+{
+    let mut out: Vec<u8> = Vec::new();
+    let mut v = 0;
+    while v < all.len() {
+        let bits = all[v].to_bits();
+        push_line(&mut out, bits);
+        v += 1;
+    }
+    out
+}
+
+/// u's line: 8 hexadecimal digits, the highest first, and a newline.
+#[total]
+fn push_line(out: &mut Vec<u8>, u: u32)
+    ensures { out.new ≡ out.old ++ logits_spec.hex_line u }
+{
+    out.push(hex_digit(u / 268435456 % 16));
+    out.push(hex_digit(u / 16777216 % 16));
+    out.push(hex_digit(u / 1048576 % 16));
+    out.push(hex_digit(u / 65536 % 16));
+    out.push(hex_digit(u / 4096 % 16));
+    out.push(hex_digit(u / 256 % 16));
+    out.push(hex_digit(u / 16 % 16));
+    out.push(hex_digit(u % 16));
+    out.push(10);
+}
+
+/// A digit's character: 0 to 9, then a to f.
+#[total]
+fn hex_digit(d: u32) -> u8
+    requires { d < 16 }
+    ensures { result ≡ logits_spec.hex_digit d }
+{
+    if d < 10 {
+        (48 + d) as u8
+    } else {
+        (87 + d) as u8
+    }
+}

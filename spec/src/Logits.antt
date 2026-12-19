@@ -1,0 +1,70 @@
+-- What the second program prints. It is run as `logits WEIGHTS VOCAB MERGES` with a prompt on
+-- standard input, reads the same files as vespr (spec/src/Run.antt), and prints the logits after
+-- the prompt's last position: one line for each of the 50257 tokens, in order, each the bits of an
+-- f32 as 8 lowercase hexadecimal digits. This file states the answer as a function of the bytes it
+-- was given; the program's contract adds which files and streams it may touch.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, ◌^◌
+from native.Bool use ltb
+from native.List use get_or, length
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ◌≡◌
+from vespr.Faithful use Faithful, Trace
+from vespr.Files use TablesOf
+from vespr.Gpt2 use Weights, gpt2_small
+from vespr.Linear use Vector
+from vespr.Safetensors use WeightsOf, f32_value
+from vespr.Tokenizer use Bytes, IsText, Tables, encode
+
+-- Everything that the program reads, and the prompt's tokens.
+pub record Inputs : Type 1 where
+  pub tables : Tables
+  pub weights : Weights
+  pub ids : List ℕ
+
+-- As vespr accepts them, with no N: two text files in GPT-2's forms, a weights file with GPT-2
+-- small's tensors, and a prompt in UTF-8 of 1 to 1024 tokens, none beyond the vocabulary.
+abbrev pub Accepts : (weights vocab merges prompt : Bytes) → Inputs → Type 1
+Accepts wf vf mf prompt i =
+    TablesOf vf mf i.tables × WeightsOf gpt2_small wf i.weights
+      × (text : List ℕ) × IsText prompt text × (encode i.tables text ≡ some i.ids)
+      × (0 < length i.ids) × (length i.ids ≤ gpt2_small.context)
+      × ((k : ℕ) → k < length i.ids → get_or i.ids k 0 < gpt2_small.vocab)
+
+-- A digit's character: 0 to 9, then a to f.
+abbrev pub hex_digit : ℕ → ℕ
+hex_digit d = cond (ltb d 10) (48 + d) (87 + d)
+
+-- u as 8 hexadecimal digits, the highest first, and a newline.
+abbrev pub hex_line : ℕ → Bytes
+hex_line u =
+    [ digit 7, digit 6, digit 5, digit 4, digit 3, digit 2, digit 1, digit 0, 10 ]
+  where
+    digit : ℕ → ℕ
+    digit k = hex_digit (u / 16 ^ k % 16)
+
+-- The lines of b 0 to b (n − 1), in order.
+unfoldable pub lines : (ℕ → ℕ) → ℕ → Bytes
+lines b zero = []
+lines b (suc n) = lines b n ++ hex_line (b n)
+
+-- out writes the logits ℓ: line v is the bits b v of a finite f32 (one whose exponent field is not
+-- all ones) whose value is ℓ v, as safetensors reads it.
+abbrev pub Writes : Vector → Bytes → Type 1
+Writes ℓ out =
+    (b : ℕ → ℕ) × (out ≡ lines b gpt2_small.vocab)
+      × ((v : ℕ) → v < gpt2_small.vocab
+          → (b v < 2 ^ 32) × (b v / 2 ^ 23 % 256 < 255) × (f32_value (b v) ≡ ℓ v))
+
+-- The program may print `out` and exit 0: the logits after the prompt's last position by a
+-- Faithful evaluation of the prompt.
+abbrev pub Prints : (weights vocab merges prompt out : Bytes) → Type 1
+Prints wf vf mf prompt out =
+    (i : Inputs) × Accepts wf vf mf prompt i
+      × (e : Trace) × Faithful gpt2_small i.weights (λ k. get_or i.ids k 0) (length i.ids - 1) e
+      × Writes e.logits out
+
+-- The program may refuse, by a nonzero exit, only when it was not given what it needs.
+abbrev pub Refuses : (weights vocab merges prompt : Bytes) → Type 1
+Refuses wf vf mf prompt = (i : Inputs) → Accepts wf vf mf prompt i → ⊥
