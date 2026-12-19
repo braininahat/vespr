@@ -12,4 +12,5 @@ pub mod Gpt2
 pub mod Greedy
 pub mod Faithful
 pub mod Run
+pub mod Logits
 mod Checks
