@@ -3,7 +3,8 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌-◌, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
 from native.List use get_or, length
-from Rattle.blocks.crate.given use pair_head-given, block-given
+from Rattle.blocks.crate.given use pair_head-given, block-given, attn_half-given
+from Rattle.blocks.crate.closures use mlp_span2-closure-2-Value
 from Rattle.blocks.specs use CopiedUpto, MixedUpto, MixOn, SameOutside, ScoreOf, Sees, row
 from Rattle.kernels.specs use vec, zero
 from std.Path use ◌≡◌
@@ -60,6 +61,25 @@ pair_head = record {
 -- Loop j: the first j entries of the row are copied.
 abbrev pub block {𝓁} : block-given {𝓁, _}
 block = record {
+  loop-j = λ now.
+    (now.j ≤ 2304) × CopiedUpto now.args.cache.old now.cache.old now.qkv now.l now.pos now.j;
+  loop-j-measure = λ now. 2304 - now.j;
+}
+
+-- mlp_span2 calls itself through its second closure with one way fewer.
+abbrev pub mlp_span2-size {𝓁}
+    : RefValue (List Float) → RefValue (List Float) → RefValue Block → ℕ → ℕ → ℕ → ℕ
+mlp_span2-size _ _ _ _ _ ways = 2 * ways + 1
+
+abbrev pub mlp_span2-closure-2-FnOnce-call_once-size {𝓁}
+    : {X Z B : Type 0} → Unit {𝓁}
+    → mlp_span2-closure-2-Value X Z B (RefValue ℕ) (RefValue ℕ) (RefValue ℕ)
+    → Unit {0} → ℕ
+mlp_span2-closure-2-FnOnce-call_once-size _ it _ = 2 * it.ways.now
+
+-- Loop j: the first j entries of the row are copied.
+abbrev pub attn_half {𝓁} : attn_half-given {𝓁, _}
+attn_half = record {
   loop-j = λ now.
     (now.j ≤ 2304) × CopiedUpto now.args.cache.old now.cache.old now.qkv now.l now.pos now.j;
   loop-j-measure = λ now. 2304 - now.j;

@@ -514,3 +514,255 @@ where
         i += 1;
     }
 }
+
+/// `dense_cols` for two inputs at once, x into y and z into v: each row of w is read once for
+/// both, and each output gets the same fused multiply-adds in the same order as `dense_cols`.
+#[total]
+pub fn dense_cols2<level l>(x: &[f32], z: &[f32], w: &[f32], b: &[f32], first: usize, y: &mut [f32], v: &mut [f32])
+where
+    l >= 1,
+    logic l
+    requires { length w.now ≡ length x.now * length b.now × first + length y.old ≤ length b.now }
+    requires { length z.now ≡ length x.now × length v.old ≡ length y.old }
+    requires fits { specs.DenseFitsAll x.now w.now b.now (length b.now) }
+    requires fits_z { specs.DenseFitsAll z.now w.now b.now (length b.now) }
+    ensures { length y.new ≡ length y.old × length v.new ≡ length v.old }
+    ensures near { specs.NearDenseAt x.now w.now b.now (length b.now) first (length y.old) y.new }
+    ensures near_z { specs.NearDenseAt z.now w.now b.now (length b.now) first (length v.old) v.new }
+{
+    let m = b.len();
+    let c = y.len();
+    let n = x.len();
+    let mut j = 0;
+    while j < c {
+        y[j] = b[first + j];
+        v[j] = b[first + j];
+        j += 1;
+    }
+    let mut i = 0;
+    while i + 8 <= n {
+        let x0 = x[i];
+        let x1 = x[i + 1];
+        let x2 = x[i + 2];
+        let x3 = x[i + 3];
+        let x4 = x[i + 4];
+        let x5 = x[i + 5];
+        let x6 = x[i + 6];
+        let x7 = x[i + 7];
+        let z0 = z[i];
+        let z1 = z[i + 1];
+        let z2 = z[i + 2];
+        let z3 = z[i + 3];
+        let z4 = z[i + 4];
+        let z5 = z[i + 5];
+        let z6 = z[i + 6];
+        let z7 = z[i + 7];
+        let r0 = i * m + first;
+        let r1 = (i + 1) * m + first;
+        let r2 = (i + 2) * m + first;
+        let r3 = (i + 3) * m + first;
+        let r4 = (i + 4) * m + first;
+        let r5 = (i + 5) * m + first;
+        let r6 = (i + 6) * m + first;
+        let r7 = (i + 7) * m + first;
+        let mut k = 0;
+        while k < c {
+            let w0 = w[r0 + k];
+            let w1 = w[r1 + k];
+            let w2 = w[r2 + k];
+            let w3 = w[r3 + k];
+            let w4 = w[r4 + k];
+            let w5 = w[r5 + k];
+            let w6 = w[r6 + k];
+            let w7 = w[r7 + k];
+            let a0 = x0.mul_add(w0, y[k]);
+            let a1 = x1.mul_add(w1, a0);
+            let a2 = x2.mul_add(w2, a1);
+            let a3 = x3.mul_add(w3, a2);
+            let a4 = x4.mul_add(w4, a3);
+            let a5 = x5.mul_add(w5, a4);
+            let a6 = x6.mul_add(w6, a5);
+            y[k] = x7.mul_add(w7, a6);
+            let c0 = z0.mul_add(w0, v[k]);
+            let c1 = z1.mul_add(w1, c0);
+            let c2 = z2.mul_add(w2, c1);
+            let c3 = z3.mul_add(w3, c2);
+            let c4 = z4.mul_add(w4, c3);
+            let c5 = z5.mul_add(w5, c4);
+            let c6 = z6.mul_add(w6, c5);
+            v[k] = z7.mul_add(w7, c6);
+            k += 1;
+        }
+        i += 8;
+    }
+    while i < n {
+        let xi = x[i];
+        let zi = z[i];
+        let row = i * m + first;
+        let mut k = 0;
+        while k < c {
+            let wi = w[row + k];
+            y[k] = xi.mul_add(wi, y[k]);
+            v[k] = zi.mul_add(wi, v[k]);
+            k += 1;
+        }
+        i += 1;
+    }
+}
+
+/// `dense_rows` for two inputs at once, x into y and z into v: each row of w is read once for both.
+#[total]
+pub fn dense_rows2<level l>(x: &[f32], z: &[f32], w: &[f32], r: usize, y: &mut [f32], v: &mut [f32])
+where
+    l >= 1,
+    logic l
+    requires { length z.now ≡ length x.now × length v.old ≡ length y.old }
+    requires fits { specs.SegFits x.now w.now (length y.old) r }
+    requires fits_z { specs.SegFits z.now w.now (length y.old) r }
+    ensures { length y.new ≡ length y.old × length v.new ≡ length v.old }
+    ensures near { specs.NearSeg x.now w.now (length y.old) r (length x.now) 0 y.new }
+    ensures near_z { specs.NearSeg z.now w.now (length y.old) r (length z.now) 0 v.new }
+{
+    let m = y.len();
+    let n = x.len();
+    let mut j = 0;
+    while j < m {
+        y[j] = 0.0f32;
+        v[j] = 0.0f32;
+        j += 1;
+    }
+    let mut i = 0;
+    while i + 8 <= n {
+        let x0 = x[i];
+        let x1 = x[i + 1];
+        let x2 = x[i + 2];
+        let x3 = x[i + 3];
+        let x4 = x[i + 4];
+        let x5 = x[i + 5];
+        let x6 = x[i + 6];
+        let x7 = x[i + 7];
+        let z0 = z[i];
+        let z1 = z[i + 1];
+        let z2 = z[i + 2];
+        let z3 = z[i + 3];
+        let z4 = z[i + 4];
+        let z5 = z[i + 5];
+        let z6 = z[i + 6];
+        let z7 = z[i + 7];
+        let r0 = (r + i) * m;
+        let r1 = (r + i + 1) * m;
+        let r2 = (r + i + 2) * m;
+        let r3 = (r + i + 3) * m;
+        let r4 = (r + i + 4) * m;
+        let r5 = (r + i + 5) * m;
+        let r6 = (r + i + 6) * m;
+        let r7 = (r + i + 7) * m;
+        let mut k = 0;
+        while k < m {
+            let w0 = w[r0 + k];
+            let w1 = w[r1 + k];
+            let w2 = w[r2 + k];
+            let w3 = w[r3 + k];
+            let w4 = w[r4 + k];
+            let w5 = w[r5 + k];
+            let w6 = w[r6 + k];
+            let w7 = w[r7 + k];
+            let a0 = x0.mul_add(w0, y[k]);
+            let a1 = x1.mul_add(w1, a0);
+            let a2 = x2.mul_add(w2, a1);
+            let a3 = x3.mul_add(w3, a2);
+            let a4 = x4.mul_add(w4, a3);
+            let a5 = x5.mul_add(w5, a4);
+            let a6 = x6.mul_add(w6, a5);
+            y[k] = x7.mul_add(w7, a6);
+            let c0 = z0.mul_add(w0, v[k]);
+            let c1 = z1.mul_add(w1, c0);
+            let c2 = z2.mul_add(w2, c1);
+            let c3 = z3.mul_add(w3, c2);
+            let c4 = z4.mul_add(w4, c3);
+            let c5 = z5.mul_add(w5, c4);
+            let c6 = z6.mul_add(w6, c5);
+            v[k] = z7.mul_add(w7, c6);
+            k += 1;
+        }
+        i += 8;
+    }
+    while i < n {
+        let xi = x[i];
+        let zi = z[i];
+        let row = (r + i) * m;
+        let mut k = 0;
+        while k < m {
+            let wi = w[row + k];
+            y[k] = xi.mul_add(wi, y[k]);
+            v[k] = zi.mul_add(wi, v[k]);
+            k += 1;
+        }
+        i += 1;
+    }
+}
+
+/// `dots` for two inputs at once, x into y and z into v: each row of w is read once for both.
+/// Four rows at a time, each with an accumulator for x and one for z.
+#[total]
+pub fn dots2<level l>(x: &[f32], z: &[f32], w: &[f32], first: usize, y: &mut [f32], v: &mut [f32])
+where
+    l >= 1,
+    logic l
+    requires { 0 < length x.now × length z.now ≡ length x.now × length v.old ≡ length y.old }
+    requires fits { specs.RowsFit x.now w.now (length x.now) (first + length y.old) }
+    requires fits_z { specs.RowsFit z.now w.now (length x.now) (first + length y.old) }
+    ensures { length y.new ≡ length y.old × length v.new ≡ length v.old }
+    ensures near { specs.NearRowsAt x.now w.now (length x.now) first (length y.old) y.new }
+    ensures near_z { specs.NearRowsAt z.now w.now (length x.now) first (length y.old) v.new }
+{
+    let n = x.len();
+    let m = y.len();
+    let mut u = 0;
+    while u + 4 <= m {
+        let r0 = (first + u) * n;
+        let r1 = (first + u + 1) * n;
+        let r2 = (first + u + 2) * n;
+        let r3 = (first + u + 3) * n;
+        let mut a0 = 0.0f32;
+        let mut a1 = 0.0f32;
+        let mut a2 = 0.0f32;
+        let mut a3 = 0.0f32;
+        let mut c0 = 0.0f32;
+        let mut c1 = 0.0f32;
+        let mut c2 = 0.0f32;
+        let mut c3 = 0.0f32;
+        let mut i = 0;
+        while i < n {
+            let xi = x[i];
+            let zi = z[i];
+            let w0 = w[r0 + i];
+            let w1 = w[r1 + i];
+            let w2 = w[r2 + i];
+            let w3 = w[r3 + i];
+            a0 = xi.mul_add(w0, a0);
+            a1 = xi.mul_add(w1, a1);
+            a2 = xi.mul_add(w2, a2);
+            a3 = xi.mul_add(w3, a3);
+            c0 = zi.mul_add(w0, c0);
+            c1 = zi.mul_add(w1, c1);
+            c2 = zi.mul_add(w2, c2);
+            c3 = zi.mul_add(w3, c3);
+            i += 1;
+        }
+        y[u] = a0;
+        y[u + 1] = a1;
+        y[u + 2] = a2;
+        y[u + 3] = a3;
+        v[u] = c0;
+        v[u + 1] = c1;
+        v[u + 2] = c2;
+        v[u + 3] = c3;
+        u += 4;
+    }
+    while u < m {
+        y[u] = dot(x, 0, 1, w, (first + u) * n, 1, n);
+        v[u] = dot(z, 0, 1, w, (first + u) * n, 1, n);
+        u += 1;
+    }
+}

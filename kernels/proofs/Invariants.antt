@@ -5,7 +5,8 @@ from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌, ◌<◌, ◌+◌, ◌*◌
 from native.List use length
 from Rattle.kernels.crate.given use
     dense_cols-given, put_cols-given, dense_one-given, dot-given, dot_cols-given, dots_from-given, dots-given, put_rows-given, add-given, first_best-given,
-    dense_rows-given, seg_join-given, seg_finish-given, put_all-given
+    dense_rows-given, seg_join-given, seg_finish-given, put_all-given,
+    dense_cols2-given, dense_rows2-given, dots2-given
 from Rattle.kernels.specs use ColAcc, DotAcc, NearRowsFrom, NearRowsAt, RowAcc, PartialAt, NearDenseAt, tol1, BestUpto, IsFinite, NearAddUpto, NearDenseUpto, dot_size, dot_upto, real, size_upto, tol, value_upto
 from Rattle.kernels.specs use SegAt, SegOne, zero
 from native.List use get_or
@@ -222,4 +223,110 @@ put_all = record {
       × ((u : ℕ) → u < now.i → get_or now.y.old (now.at + u) zero ≡ get_or now.part.now u zero)
       × ((q : ℕ) → q < now.at → get_or now.y.old q zero ≡ get_or now.args.y.old q zero);
   loop-i-measure = λ now. now.k - now.i;
+}
+
+-- dense_cols's facts for y from x, and the same for v from z.
+abbrev pub dense_cols2 {𝓁} : dense_cols2-given {𝓁, _}
+dense_cols2 = record {
+  loop-j = λ now.
+    (now.j ≤ now.c) × (now.c ≡ length now.args.y.old) × (now.n ≡ length now.x.now)
+      × (now.m ≡ length now.b.now)
+      × ((q : ℕ) → q < now.j → PartialAt now.x.now now.w.now now.b.now now.m now.first q 0 now.y.old)
+      × (now.c ≡ length now.args.v.old) × (now.n ≡ length now.z.now)
+      × ((q : ℕ) → q < now.j → PartialAt now.z.now now.w.now now.b.now now.m now.first q 0 now.v.old);
+  loop-j-measure = λ now. now.c - now.j;
+  loop-i = λ now.
+    (now.i ≤ now.n) × (now.c ≡ length now.args.y.old) × (now.n ≡ length now.x.now)
+      × (now.m ≡ length now.b.now)
+      × ((q : ℕ) → q < now.c → PartialAt now.x.now now.w.now now.b.now now.m now.first q now.i now.y.old)
+      × (now.c ≡ length now.args.v.old) × (now.n ≡ length now.z.now)
+      × ((q : ℕ) → q < now.c → PartialAt now.z.now now.w.now now.b.now now.m now.first q now.i now.v.old);
+  loop-i-measure = λ now. now.n - now.i;
+  loop-k = λ now.
+    (now.k ≤ now.c)
+      × ((q : ℕ) → q < now.k → PartialAt now.x.now now.w.now now.b.now now.m now.first q (now.i + 8) now.y.old)
+      × ((q : ℕ) → now.k ≤ q → q < now.c → PartialAt now.x.now now.w.now now.b.now now.m now.first q now.i now.y.old)
+      × ((q : ℕ) → q < now.k → PartialAt now.z.now now.w.now now.b.now now.m now.first q (now.i + 8) now.v.old)
+      × ((q : ℕ) → now.k ≤ q → q < now.c → PartialAt now.z.now now.w.now now.b.now now.m now.first q now.i now.v.old);
+  loop-k-measure = λ now. now.c - now.k;
+  loop-i-2 = λ now.
+    (now.i ≤ now.n) × (now.c ≡ length now.args.y.old) × (now.n ≡ length now.x.now)
+      × (now.m ≡ length now.b.now)
+      × ((q : ℕ) → q < now.c → PartialAt now.x.now now.w.now now.b.now now.m now.first q now.i now.y.old)
+      × (now.c ≡ length now.args.v.old) × (now.n ≡ length now.z.now)
+      × ((q : ℕ) → q < now.c → PartialAt now.z.now now.w.now now.b.now now.m now.first q now.i now.v.old);
+  loop-i-2-measure = λ now. now.n - now.i;
+  loop-k-2 = λ now.
+    (now.k ≤ now.c)
+      × ((q : ℕ) → q < now.k → PartialAt now.x.now now.w.now now.b.now now.m now.first q (now.i + 1) now.y.old)
+      × ((q : ℕ) → now.k ≤ q → q < now.c → PartialAt now.x.now now.w.now now.b.now now.m now.first q now.i now.y.old)
+      × ((q : ℕ) → q < now.k → PartialAt now.z.now now.w.now now.b.now now.m now.first q (now.i + 1) now.v.old)
+      × ((q : ℕ) → now.k ≤ q → q < now.c → PartialAt now.z.now now.w.now now.b.now now.m now.first q now.i now.v.old);
+  loop-k-2-measure = λ now. now.c - now.k;
+}
+
+-- dense_rows's facts for y from x, and the same for v from z.
+abbrev pub dense_rows2 {𝓁} : dense_rows2-given {𝓁, _}
+dense_rows2 = record {
+  loop-j = λ now.
+    (now.j ≤ now.m) × (now.m ≡ length now.args.y.old) × (now.n ≡ length now.x.now)
+      × ((q : ℕ) → q < now.j → SegAt now.x.now now.w.now now.m now.r q 0 now.y.old)
+      × (now.m ≡ length now.args.v.old) × (now.n ≡ length now.z.now)
+      × ((q : ℕ) → q < now.j → SegAt now.z.now now.w.now now.m now.r q 0 now.v.old);
+  loop-j-measure = λ now. now.m - now.j;
+  loop-i = λ now.
+    (now.i ≤ now.n) × (now.m ≡ length now.args.y.old) × (now.n ≡ length now.x.now)
+      × ((q : ℕ) → q < now.m → SegAt now.x.now now.w.now now.m now.r q now.i now.y.old)
+      × (now.m ≡ length now.args.v.old) × (now.n ≡ length now.z.now)
+      × ((q : ℕ) → q < now.m → SegAt now.z.now now.w.now now.m now.r q now.i now.v.old);
+  loop-i-measure = λ now. now.n - now.i;
+  loop-k = λ now.
+    (now.k ≤ now.m)
+      × ((q : ℕ) → q < now.k → SegAt now.x.now now.w.now now.m now.r q (now.i + 8) now.y.old)
+      × ((q : ℕ) → now.k ≤ q → q < now.m → SegAt now.x.now now.w.now now.m now.r q now.i now.y.old)
+      × ((q : ℕ) → q < now.k → SegAt now.z.now now.w.now now.m now.r q (now.i + 8) now.v.old)
+      × ((q : ℕ) → now.k ≤ q → q < now.m → SegAt now.z.now now.w.now now.m now.r q now.i now.v.old);
+  loop-k-measure = λ now. now.m - now.k;
+  loop-i-2 = λ now.
+    (now.i ≤ now.n) × (now.m ≡ length now.args.y.old) × (now.n ≡ length now.x.now)
+      × ((q : ℕ) → q < now.m → SegAt now.x.now now.w.now now.m now.r q now.i now.y.old)
+      × (now.m ≡ length now.args.v.old) × (now.n ≡ length now.z.now)
+      × ((q : ℕ) → q < now.m → SegAt now.z.now now.w.now now.m now.r q now.i now.v.old);
+  loop-i-2-measure = λ now. now.n - now.i;
+  loop-k-2 = λ now.
+    (now.k ≤ now.m)
+      × ((q : ℕ) → q < now.k → SegAt now.x.now now.w.now now.m now.r q (now.i + 1) now.y.old)
+      × ((q : ℕ) → now.k ≤ q → q < now.m → SegAt now.x.now now.w.now now.m now.r q now.i now.y.old)
+      × ((q : ℕ) → q < now.k → SegAt now.z.now now.w.now now.m now.r q (now.i + 1) now.v.old)
+      × ((q : ℕ) → now.k ≤ q → q < now.m → SegAt now.z.now now.w.now now.m now.r q now.i now.v.old);
+  loop-k-2-measure = λ now. now.m - now.k;
+}
+
+-- Rows below u are done for both. Within a block of four, after i trips accumulators ak and ck
+-- hold the first i terms of row u + k, which starts at rk, against x and against z.
+abbrev pub dots2 {𝓁} : dots2-given {𝓁, _}
+dots2 = record {
+  loop-u = λ now.
+    (now.u ≤ now.m) × (now.m ≡ length now.args.y.old) × (now.n ≡ length now.x.now)
+      × NearRowsAt now.x.now now.w.now now.n now.first now.u now.y.old
+      × (now.m ≡ length now.args.v.old)
+      × NearRowsAt now.z.now now.w.now now.n now.first now.u now.v.old;
+  loop-u-measure = λ now. now.m - now.u;
+  loop-i = λ now.
+    (now.i ≤ now.n)
+      × RowAcc now.x.now now.w.now now.r0 now.i now.a0
+      × RowAcc now.x.now now.w.now now.r1 now.i now.a1
+      × RowAcc now.x.now now.w.now now.r2 now.i now.a2
+      × RowAcc now.x.now now.w.now now.r3 now.i now.a3
+      × RowAcc now.z.now now.w.now now.r0 now.i now.c0
+      × RowAcc now.z.now now.w.now now.r1 now.i now.c1
+      × RowAcc now.z.now now.w.now now.r2 now.i now.c2
+      × RowAcc now.z.now now.w.now now.r3 now.i now.c3;
+  loop-i-measure = λ now. now.n - now.i;
+  loop-u-2 = λ now.
+    (now.u ≤ now.m) × (now.m ≡ length now.args.y.old) × (now.n ≡ length now.x.now)
+      × NearRowsAt now.x.now now.w.now now.n now.first now.u now.y.old
+      × (now.m ≡ length now.args.v.old)
+      × NearRowsAt now.z.now now.w.now now.n now.first now.u now.v.old;
+  loop-u-2-measure = λ now. now.m - now.u;
 }

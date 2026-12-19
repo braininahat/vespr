@@ -6,7 +6,9 @@
 #![targets("x86_64-linux")]
 
 use gelu::gelu;
-use kernels::{add, dense_cols, dense_rows, dot, dot_cols, dots_from, put_all, seg_finish, seg_join};
+use kernels::{
+    add, dense_cols, dense_cols2, dense_rows, dense_rows2, dot, dot_cols, dots_from, put_all, seg_finish, seg_join,
+};
 use layout::Block;
 use norm::layer_norm;
 use softmax::softmax;
@@ -435,4 +437,195 @@ where
         { mlp_span(x, b, first + SHARE, count - SHARE, ways - 1) },
     );
     mlp_glue(x, b, first, 0, ways - 2, lo, hi)
+}
+
+// ---- Two positions at once: a guess at the next token is checked by computing its position
+// together with the token's, and the MLP reads each of its weights once for both.
+
+/// Block l's attention at position pos for the stream x, from the cache's rows below pos: the
+/// first layer norm, the row of queries, keys and values, which goes into the cache at pos, the
+/// heads' mix, its projection, the stream after attention, and the heads' scores and weights.
+fn attn_half<level k>(
+    b: &Block,
+    cache: &mut [f32],
+    l: usize,
+    pos: usize,
+    x: &[f32],
+) -> (Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>, Vec<Vec<f32>>, Vec<Vec<f32>>)
+where
+    k >= 1,
+    logic k
+    requires { l < 12 × pos < 1024 }
+    requires shaped { specs.BlockShaped b.now }
+    requires cache { specs.RowsFit cache.old l pos }
+    requires input { specs.StreamFits l x.now }
+    ensures cache { specs.RowsFit cache.new l (pos + 1) × specs.OnlyRow cache.old cache.new l pos }
+    ensures facts {
+        specs.AttnHalf b.now cache.old cache.new l pos x.now result.0 result.1 result.2 result.3 result.4 result.5
+          result.6
+    }
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    let mut normed = vec![0.0f32; 768];
+    layer_norm(x, b.ln_1_g.as_slice(), b.ln_1_b.as_slice(), normed.as_mut_slice());
+    let (qkv, mixed, attended, scores, weights) = attention(normed.as_slice(), b, cache, l, pos);
+    let row = (l * 1024 + pos) * 2304;
+    let mut j = 0;
+    while j < 2304 {
+        cache[row + j] = qkv[j];
+        j += 1;
+    }
+    let mut middle = vec![0.0f32; 768];
+    add(x, 0, attended.as_slice(), 0, middle.as_mut_slice());
+    (normed, qkv, mixed, attended, middle, scores, weights)
+}
+
+/// Block l's MLP for the streams mx and mz after attention, on THREADS threads that read each
+/// weight once for both: x becomes mx plus the MLP of mx, and z the same for mz.
+fn mlp_half2<level k>(
+    b: &Block,
+    l: usize,
+    mx: &[f32],
+    mz: &[f32],
+    x: &mut Vec<f32>,
+    z: &mut Vec<f32>,
+) -> (Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>)
+where
+    k >= 1,
+    logic k
+    requires { l < 12 × length x.old ≡ 768 × length z.old ≡ 768 }
+    requires shaped { specs.BlockShaped b.now }
+    requires input { specs.MiddleFits l mx.now }
+    requires input_z { specs.MiddleFits l mz.now }
+    ensures { specs.MlpHalf b.now l mx.now result.0 result.1 result.2 result.3 x.new }
+    ensures facts_z { specs.MlpHalf b.now l mz.now result.4 result.5 result.6 result.7 z.new }
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    let mut n_x = vec![0.0f32; 768];
+    layer_norm(mx, b.ln_2_g.as_slice(), b.ln_2_b.as_slice(), n_x.as_mut_slice());
+    let mut n_z = vec![0.0f32; 768];
+    layer_norm(mz, b.ln_2_g.as_slice(), b.ln_2_b.as_slice(), n_z.as_mut_slice());
+    let (wx, ax, px, wz, az, pz) = mlp_span2(n_x.as_slice(), n_z.as_slice(), b, 0, 3072, THREADS);
+    let mut nar_x = vec![0.0f32; 768];
+    seg_finish(ax.as_slice(), b.out_w.as_slice(), b.out_b.as_slice(), THREADS - 1, px.as_slice(), nar_x.as_mut_slice());
+    let mut nar_z = vec![0.0f32; 768];
+    seg_finish(az.as_slice(), b.out_w.as_slice(), b.out_b.as_slice(), THREADS - 1, pz.as_slice(), nar_z.as_mut_slice());
+    add(mx, 0, nar_x.as_slice(), 0, x.as_mut_slice());
+    add(mz, 0, nar_z.as_slice(), 0, z.as_mut_slice());
+    (n_x, wx, ax, nar_x, n_z, wz, az, nar_z)
+}
+
+/// Block l at positions pos and pos + 1: computes its rows of the cache at both, then x becomes
+/// the block's output at pos and z at pos + 1. Each position's attention runs on its own, after
+/// the one before it; the MLP reads each weight once for both.
+pub fn block2<level k>(b: &Block, cache: &mut [f32], l: usize, pos: usize, x: &mut Vec<f32>, z: &mut Vec<f32>)
+where
+    k >= 1,
+    logic k
+    requires { l < 12 × pos + 1 < 1024 }
+    requires shaped { specs.BlockShaped b.now }
+    requires cache { specs.RowsFit cache.old l pos }
+    requires input { specs.StreamFits l x.old }
+    requires input_z { specs.StreamFits l z.old }
+    ensures cache { specs.RowsFit cache.new l (pos + 2) × specs.OnlyRows cache.old cache.new l pos 2 }
+    ensures output { specs.StreamFits (l + 1) x.new × specs.StreamFits (l + 1) z.new }
+    ensures facts { specs.BlockDone b.now cache.new l pos x.old x.new }
+    ensures facts_z { specs.BlockDone b.now cache.new l (pos + 1) z.old z.new }
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    let hx = attn_half(b, cache, l, pos, x.as_slice());
+    let hz = attn_half(b, cache, l, pos + 1, z.as_slice());
+    let m = mlp_half2(b, l, hx.4.as_slice(), hz.4.as_slice(), x, z);
+}
+
+/// `mlp_part` for two inputs at once, x and z: each weight is read once for both.
+#[total]
+fn mlp_part2<level k>(
+    x: &[f32],
+    z: &[f32],
+    b: &Block,
+    first: usize,
+    count: usize,
+) -> (Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>)
+where
+    k >= 1,
+    logic k
+    requires { 0 < count × first + count ≤ 3072 }
+    requires shaped { specs.BlockShaped b.now }
+    requires input { specs.NormedFits x.now }
+    requires input_z { specs.NormedFits z.now }
+    ensures { specs.MlpPart x.now b.now first count 0 result.0 result.1 result.2 }
+    ensures part_z { specs.MlpPart z.now b.now first count 0 result.3 result.4 result.5 }
+{
+    let mut wid_x = vec![0.0f32; count];
+    let mut wid_z = vec![0.0f32; count];
+    dense_cols2(x, z, b.fc_w.as_slice(), b.fc_b.as_slice(), first, wid_x.as_mut_slice(), wid_z.as_mut_slice());
+    let mut act_x = vec![0.0f32; count];
+    gelu(wid_x.as_slice(), act_x.as_mut_slice());
+    let mut act_z = vec![0.0f32; count];
+    gelu(wid_z.as_slice(), act_z.as_mut_slice());
+    let mut part_x = vec![0.0f32; 768];
+    let mut part_z = vec![0.0f32; 768];
+    dense_rows2(act_x.as_slice(), act_z.as_slice(), b.out_w.as_slice(), first, part_x.as_mut_slice(), part_z.as_mut_slice());
+    (wid_x, act_x, part_x, wid_z, act_z, part_z)
+}
+
+/// `mlp_span` for two inputs at once: each thread reads its share of the weights once for both.
+fn mlp_span2<level k>(
+    x: &[f32],
+    z: &[f32],
+    b: &Block,
+    first: usize,
+    count: usize,
+    ways: usize,
+) -> (Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>)
+where
+    k >= 1,
+    logic k
+    requires { 0 < ways × ways ≤ 8 × 512 * (ways - 1) < count × first + count ≤ 3072 }
+    requires shaped { specs.BlockShaped b.now }
+    requires input { specs.NormedFits x.now }
+    requires input_z { specs.NormedFits z.now }
+    ensures { specs.MlpPart x.now b.now first count (ways - 1) result.0 result.1 result.2 }
+    ensures part_z { specs.MlpPart z.now b.now first count (ways - 1) result.3 result.4 result.5 }
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    if ways == 1 {
+        return mlp_part2(x, z, b, first, count);
+    }
+    let (lo, hi) = thread::join(
+        ||
+            requires {
+                first.now + 512 ≤ 3072 × specs.BlockShaped b.now × specs.NormedFits x.now × specs.NormedFits z.now
+            }
+            ensures {
+                specs.MlpPart x.now b.now first.now 512 0 result.0 result.1 result.2
+                  × specs.MlpPart z.now b.now first.now 512 0 result.3 result.4 result.5
+            }
+            total_if { ⊤ }
+            panics_only_if { ⊥ }
+        { mlp_part2(x, z, b, first, SHARE) },
+        ||
+            requires {
+                1 < ways.now × ways.now ≤ 8 × 512 * (ways.now - 1) < count.now × first.now + count.now ≤ 3072
+                  × specs.BlockShaped b.now × specs.NormedFits x.now × specs.NormedFits z.now
+            }
+            ensures {
+                specs.MlpPart x.now b.now (first.now + 512) (count.now - 512) (ways.now - 2) result.0 result.1 result.2
+                  × specs.MlpPart z.now b.now (first.now + 512) (count.now - 512) (ways.now - 2) result.3 result.4
+                      result.5
+            }
+            total_if { 2 < this-call.lock_limit }
+            panics_only_if { ⊥ }
+        { mlp_span2(x, z, b, first + SHARE, count - SHARE, ways - 1) },
+    );
+    let (lwx, lax, lpx, lwz, laz, lpz) = lo;
+    let (hwx, hax, hpx, hwz, haz, hpz) = hi;
+    let (wx, ax, px) = mlp_glue(x, b, first, 0, ways - 2, (lwx, lax, lpx), (hwx, hax, hpx));
+    let (wz, az, pz) = mlp_glue(z, b, first, 0, ways - 2, (lwz, laz, lpz), (hwz, haz, hpz));
+    (wx, ax, px, wz, az, pz)
 }

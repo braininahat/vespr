@@ -65,6 +65,21 @@ from Rattle.kernels.specs use SegFits, SegOne, zero
 from native.List use get_or, set
 use RattleIeee.Arithmetic as Ieee
 from Rattle.lemmas.specs.Prelude use binary32
+from Rattle.kernels.specs use NearRowsAt, RowsFit
+from Rattle.kernels.crate.proofs.Cols use w_in_range
+from Rattle.kernels.crate.proofs.Seg use seg_end
+from Rattle.kernels.crate.needs use
+    dense_cols2-loop-j-preserved-goal, dense_cols2-loop-k-preserved-goal, dense_cols2-overflow_add-row-2-goal,
+    dense_cols2-loop-k-2-preserved-goal, dense_cols2-returns-clause-near-goal, dense_cols2-returns-clause-near_z-goal,
+    dense_cols2-in_bounds-w-2-goal, dense_cols2-in_bounds-w-3-goal, dense_cols2-in_bounds-w-4-goal,
+    dense_cols2-in_bounds-w-5-goal, dense_cols2-in_bounds-w-6-goal, dense_cols2-in_bounds-w-7-goal,
+    dense_cols2-in_bounds-w-8-goal,
+    dense_rows2-loop-j-preserved-goal, dense_rows2-loop-k-preserved-goal, dense_rows2-loop-k-2-preserved-goal,
+    dense_rows2-in_bounds-w-2-goal, dense_rows2-in_bounds-w-3-goal, dense_rows2-in_bounds-w-4-goal,
+    dense_rows2-in_bounds-w-5-goal, dense_rows2-in_bounds-w-6-goal, dense_rows2-in_bounds-w-7-goal,
+    dense_rows2-in_bounds-w-8-goal,
+    dots2-overflow_mul-r1-goal, dots2-loop-i-init-goal, dots2-loop-i-preserved-goal, dots2-loop-u-preserved-goal,
+    dots2-overflow_mul-y-goal, dots2-loop-u-2-preserved-goal
 
 pub dense_one-loop-i-init {𝓁} : dense_one-loop-i-init-goal {𝓁}
 dense_one-loop-i-init known =
@@ -966,3 +981,590 @@ put_all-loop-i-preserved known =
       known.element-part.value ii li ly known.element-part.is inv.2 inv.3 in
     let step : known.i.result ≤ known.len-k.result = omega in
     (step, ke, p.0, p.1)
+
+-- ---- dense_cols2
+
+pub dense_cols2-loop-j-preserved {𝓁} : dense_cols2-loop-j-preserved-goal {𝓁}
+dense_cols2-loop-j-preserved known =
+    let inv = known.loop-j.invariant in
+    let lt = known.loop-j-test.is in
+    let jj = known.j.is in
+    let xs = known.args.x.now in
+    let zs = known.args.z.now in
+    let ws = known.args.w.now in
+    let bs = known.args.b.now in
+    let f = known.args.first in
+    let j = known.loop-j.j in
+    let m = known.len-m.result in
+    let len : length known.loop-j.y ≡ known.len-c.result = known.loop-j.y-keeps_length ∙ sym inv.1 in
+    let lenv : length known.loop-j.v ≡ known.len-c.result = known.loop-j.v-keeps_length ∙ sym inv.5 in
+    let step : known.j.result ≤ known.len-c.result = omega in
+    let ly : j < length known.loop-j.y = subst (λ L. j < L) (sym len) lt in
+    let lv : j < length known.loop-j.v = subst (λ L. j < L) (sym lenv) lt in
+    let room = known.requires.unnamed-1.1 in
+    let ml = inv.3 in
+    let hb : f + j < length bs = omega in
+    let fits : DenseFits xs ws bs m (f + j) =
+      subst (λ q. DenseFits xs ws bs q (f + j)) (sym ml) (known.requires.fits (f + j) hb) in
+    let fitz : DenseFits zs ws bs m (f + j) =
+      subst (λ q. DenseFits zs ws bs q (f + j)) (sym ml) (known.requires.fits_z (f + j) hb) in
+    (step, inv.1, inv.2, inv.3,
+      bias_at_step xs ws bs m f j known.j.result known.loop-j.y known.element-b.value jj ly fits
+        known.element-b.is inv.4,
+      inv.5, inv.6,
+      bias_at_step zs ws bs m f j known.j.result known.loop-j.v known.element-b.value jj lv fitz
+        known.element-b.is inv.7)
+
+-- Eight rows at a time: entry k of y gains the terms of rows i to i + 7 against x, and entry k of
+-- v the same rows' terms against z, one fused multiply-add each.
+pub dense_cols2-loop-k-preserved {𝓁} : dense_cols2-loop-k-preserved-goal {𝓁}
+dense_cols2-loop-k-preserved known =
+    let iinv = known.loop-i.invariant in
+    let kinv = known.loop-k.invariant in
+    let lt = known.loop-k-test.is in
+    let kk = known.k.is in
+    let xs = known.args.x.now in
+    let zs = known.args.z.now in
+    let ws = known.args.w.now in
+    let bs = known.args.b.now in
+    let f = known.args.first in
+    let m = known.len-m.result in
+    let c = known.len-c.result in
+    let i = known.loop-i.i in
+    let k = known.loop-k.k in
+    let len : length known.loop-k.y ≡ c =
+      known.loop-k.y-keeps_length ∙ known.loop-i.y-keeps_length ∙ known.loop-j.y-keeps_length ∙ sym iinv.1 in
+    let lenv : length known.loop-k.v ≡ c =
+      known.loop-k.v-keeps_length ∙ known.loop-i.v-keeps_length ∙ known.loop-j.v-keeps_length ∙ sym iinv.5 in
+    let step : known.k.result ≤ c = omega in
+    let room = known.requires.unnamed-1.1 in
+    let ml = iinv.3 in
+    let yl = iinv.1 in
+    let hb : f + k < length bs = omega in
+    let fits : DenseFits xs ws bs m (f + k) =
+      subst (λ q. DenseFits xs ws bs q (f + k)) (sym ml) (known.requires.fits (f + k) hb) in
+    let fitz : DenseFits zs ws bs m (f + k) =
+      subst (λ q. DenseFits zs ws bs q (f + k)) (sym ml) (known.requires.fits_z (f + k) hb) in
+    let top : i + 8 ≤ length xs = subst (λ q. i + 8 ≤ q) iinv.2 known.loop-i-test.is in
+    let topz : i + 8 ≤ length zs = subst (λ q. i + 8 ≤ q) iinv.6 known.loop-i-test.is in
+    let a = col_get xs ws bs m f c i k known.loop-k.y known.element-y.value lt len known.element-y.is kinv.2 in
+    let h0 = hop xs ws bs m f k i (i + 1) known.r0.result known.element-y.value known.element-x.value
+      known.element-w.value known.mul_add-a0.result refl fits omega known.element-x.is known.r0.is
+      known.element-w.is a known.mul_add-a0.ensures.number in
+    let h1 = hop xs ws bs m f k (i + 1) (i + 2) known.r1.result known.mul_add-a0.result known.element-x-2.value
+      known.element-w-2.value known.mul_add-a1.result omega fits omega known.element-x-2.is known.r1.is
+      known.element-w-2.is h0 known.mul_add-a1.ensures.number in
+    let h2 = hop xs ws bs m f k (i + 2) (i + 3) known.r2.result known.mul_add-a1.result known.element-x-3.value
+      known.element-w-3.value known.mul_add-a2.result omega fits omega known.element-x-3.is known.r2.is
+      known.element-w-3.is h1 known.mul_add-a2.ensures.number in
+    let h3 = hop xs ws bs m f k (i + 3) (i + 4) known.r3.result known.mul_add-a2.result known.element-x-4.value
+      known.element-w-4.value known.mul_add-a3.result omega fits omega known.element-x-4.is known.r3.is
+      known.element-w-4.is h2 known.mul_add-a3.ensures.number in
+    let h4 = hop xs ws bs m f k (i + 4) (i + 5) known.r4.result known.mul_add-a3.result known.element-x-5.value
+      known.element-w-5.value known.mul_add-a4.result omega fits omega known.element-x-5.is known.r4.is
+      known.element-w-5.is h3 known.mul_add-a4.ensures.number in
+    let h5 = hop xs ws bs m f k (i + 5) (i + 6) known.r5.result known.mul_add-a4.result known.element-x-6.value
+      known.element-w-6.value known.mul_add-a5.result omega fits omega known.element-x-6.is known.r5.is
+      known.element-w-6.is h4 known.mul_add-a5.ensures.number in
+    let h6 = hop xs ws bs m f k (i + 6) (i + 7) known.r6.result known.mul_add-a5.result known.element-x-7.value
+      known.element-w-7.value known.mul_add-a6.result omega fits omega known.element-x-7.is known.r6.is
+      known.element-w-7.is h5 known.mul_add-a6.ensures.number in
+    let h7 = hop xs ws bs m f k (i + 7) (i + 8) known.r7.result known.mul_add-a6.result known.element-x-8.value
+      known.element-w-8.value known.mul_add-y.result omega fits omega known.element-x-8.is known.r7.is
+      known.element-w-8.is h6 known.mul_add-y.ensures.number in
+    let both = col_put xs ws bs m f c i (i + 8) k known.k.result known.loop-k.y known.mul_add-y.result kk lt len
+      kinv.1 kinv.2 h7 in
+    let az = col_get zs ws bs m f c i k known.loop-k.v known.element-v.value lt lenv known.element-v.is kinv.4 in
+    let g0 = hop zs ws bs m f k i (i + 1) known.r0.result known.element-v.value known.element-z.value
+      known.element-w.value known.mul_add-c0.result refl fitz omega known.element-z.is known.r0.is
+      known.element-w.is az known.mul_add-c0.ensures.number in
+    let g1 = hop zs ws bs m f k (i + 1) (i + 2) known.r1.result known.mul_add-c0.result known.element-z-2.value
+      known.element-w-2.value known.mul_add-c1.result omega fitz omega known.element-z-2.is known.r1.is
+      known.element-w-2.is g0 known.mul_add-c1.ensures.number in
+    let g2 = hop zs ws bs m f k (i + 2) (i + 3) known.r2.result known.mul_add-c1.result known.element-z-3.value
+      known.element-w-3.value known.mul_add-c2.result omega fitz omega known.element-z-3.is known.r2.is
+      known.element-w-3.is g1 known.mul_add-c2.ensures.number in
+    let g3 = hop zs ws bs m f k (i + 3) (i + 4) known.r3.result known.mul_add-c2.result known.element-z-4.value
+      known.element-w-4.value known.mul_add-c3.result omega fitz omega known.element-z-4.is known.r3.is
+      known.element-w-4.is g2 known.mul_add-c3.ensures.number in
+    let g4 = hop zs ws bs m f k (i + 4) (i + 5) known.r4.result known.mul_add-c3.result known.element-z-5.value
+      known.element-w-5.value known.mul_add-c4.result omega fitz omega known.element-z-5.is known.r4.is
+      known.element-w-5.is g3 known.mul_add-c4.ensures.number in
+    let g5 = hop zs ws bs m f k (i + 5) (i + 6) known.r5.result known.mul_add-c4.result known.element-z-6.value
+      known.element-w-6.value known.mul_add-c5.result omega fitz omega known.element-z-6.is known.r5.is
+      known.element-w-6.is g4 known.mul_add-c5.ensures.number in
+    let g6 = hop zs ws bs m f k (i + 6) (i + 7) known.r6.result known.mul_add-c5.result known.element-z-7.value
+      known.element-w-7.value known.mul_add-c6.result omega fitz omega known.element-z-7.is known.r6.is
+      known.element-w-7.is g5 known.mul_add-c6.ensures.number in
+    let g7 = hop zs ws bs m f k (i + 7) (i + 8) known.r7.result known.mul_add-c6.result known.element-z-8.value
+      known.element-w-8.value known.mul_add-v.result omega fitz omega known.element-z-8.is known.r7.is
+      known.element-w-8.is g6 known.mul_add-v.ensures.number in
+    let bothz = col_put zs ws bs m f c i (i + 8) k known.k.result known.loop-k.v known.mul_add-v.result kk lt lenv
+      kinv.3 kinv.4 g7 in
+    (step, both.0, both.1, bothz.0, bothz.1)
+
+pub dense_cols2-in_bounds-w-2 {𝓁} : dense_cols2-in_bounds-w-2-goal {𝓁}
+dense_cols2-in_bounds-w-2 known =
+    w_row known.loop-i.i 1 known.len-n.result known.len-m.result known.len-c.result known.args.first
+      known.loop-k.k known.r1.result (length known.args.w.now) (length known.args.x.now) (length known.args.b.now)
+      (length known.args.y.old) known.requires.unnamed-1.0 known.requires.unnamed-1.1 known.loop-i.invariant.1
+      known.loop-i.invariant.2 known.loop-i.invariant.3 known.loop-i-test.is omega known.loop-k-test.is known.r1.is
+
+pub dense_cols2-in_bounds-w-3 {𝓁} : dense_cols2-in_bounds-w-3-goal {𝓁}
+dense_cols2-in_bounds-w-3 known =
+    w_row known.loop-i.i 2 known.len-n.result known.len-m.result known.len-c.result known.args.first
+      known.loop-k.k known.r2.result (length known.args.w.now) (length known.args.x.now) (length known.args.b.now)
+      (length known.args.y.old) known.requires.unnamed-1.0 known.requires.unnamed-1.1 known.loop-i.invariant.1
+      known.loop-i.invariant.2 known.loop-i.invariant.3 known.loop-i-test.is omega known.loop-k-test.is known.r2.is
+
+pub dense_cols2-in_bounds-w-4 {𝓁} : dense_cols2-in_bounds-w-4-goal {𝓁}
+dense_cols2-in_bounds-w-4 known =
+    w_row known.loop-i.i 3 known.len-n.result known.len-m.result known.len-c.result known.args.first
+      known.loop-k.k known.r3.result (length known.args.w.now) (length known.args.x.now) (length known.args.b.now)
+      (length known.args.y.old) known.requires.unnamed-1.0 known.requires.unnamed-1.1 known.loop-i.invariant.1
+      known.loop-i.invariant.2 known.loop-i.invariant.3 known.loop-i-test.is omega known.loop-k-test.is known.r3.is
+
+pub dense_cols2-in_bounds-w-5 {𝓁} : dense_cols2-in_bounds-w-5-goal {𝓁}
+dense_cols2-in_bounds-w-5 known =
+    w_row known.loop-i.i 4 known.len-n.result known.len-m.result known.len-c.result known.args.first
+      known.loop-k.k known.r4.result (length known.args.w.now) (length known.args.x.now) (length known.args.b.now)
+      (length known.args.y.old) known.requires.unnamed-1.0 known.requires.unnamed-1.1 known.loop-i.invariant.1
+      known.loop-i.invariant.2 known.loop-i.invariant.3 known.loop-i-test.is omega known.loop-k-test.is known.r4.is
+
+pub dense_cols2-in_bounds-w-6 {𝓁} : dense_cols2-in_bounds-w-6-goal {𝓁}
+dense_cols2-in_bounds-w-6 known =
+    w_row known.loop-i.i 5 known.len-n.result known.len-m.result known.len-c.result known.args.first
+      known.loop-k.k known.r5.result (length known.args.w.now) (length known.args.x.now) (length known.args.b.now)
+      (length known.args.y.old) known.requires.unnamed-1.0 known.requires.unnamed-1.1 known.loop-i.invariant.1
+      known.loop-i.invariant.2 known.loop-i.invariant.3 known.loop-i-test.is omega known.loop-k-test.is known.r5.is
+
+pub dense_cols2-in_bounds-w-7 {𝓁} : dense_cols2-in_bounds-w-7-goal {𝓁}
+dense_cols2-in_bounds-w-7 known =
+    w_row known.loop-i.i 6 known.len-n.result known.len-m.result known.len-c.result known.args.first
+      known.loop-k.k known.r6.result (length known.args.w.now) (length known.args.x.now) (length known.args.b.now)
+      (length known.args.y.old) known.requires.unnamed-1.0 known.requires.unnamed-1.1 known.loop-i.invariant.1
+      known.loop-i.invariant.2 known.loop-i.invariant.3 known.loop-i-test.is omega known.loop-k-test.is known.r6.is
+
+pub dense_cols2-in_bounds-w-8 {𝓁} : dense_cols2-in_bounds-w-8-goal {𝓁}
+dense_cols2-in_bounds-w-8 known =
+    w_row known.loop-i.i 7 known.len-n.result known.len-m.result known.len-c.result known.args.first
+      known.loop-k.k known.r7.result (length known.args.w.now) (length known.args.x.now) (length known.args.b.now)
+      (length known.args.y.old) known.requires.unnamed-1.0 known.requires.unnamed-1.1 known.loop-i.invariant.1
+      known.loop-i.invariant.2 known.loop-i.invariant.3 known.loop-i-test.is omega known.loop-k-test.is known.r7.is
+
+-- Column first + k of row i lies in w, whose length is far below the address space.
+pub dense_cols2-overflow_add-row-2 {𝓁} : dense_cols2-overflow_add-row-2-goal {𝓁}
+dense_cols2-overflow_add-row-2 known =
+    let iinv = known.loop-i-2.invariant in
+    let xs = known.args.x.now in
+    let bs = known.args.b.now in
+    let ws = known.args.w.now in
+    let f = known.args.first in
+    let i = known.loop-i-2.i in
+    let k = known.loop-k-2.k in
+    let room = known.requires.unnamed-1.1 in
+    let li : i < length xs = subst (λ q. i < q) iinv.2 known.loop-i-2-test.is in
+    let kc : k < known.len-c.result = known.loop-k-2-test.is in
+    let cl = iinv.1 in
+    let fk : f + k < length bs = omega in
+    let oe : known.row.result ≡ i * length bs + f = subst (λ q. known.row.result ≡ i * q + f) iinv.3 known.row.is in
+    let inside = w_in_range (length xs) (length bs) i f k known.row.result (length ws) known.requires.unnamed-1.0 li
+      fk oe in
+    let wl = known.ranges.w-length in
+    omega
+
+-- The rows left over, one at a time: entry k of y gains the term of row i against x, and entry k
+-- of v its term against z.
+pub dense_cols2-loop-k-2-preserved {𝓁} : dense_cols2-loop-k-2-preserved-goal {𝓁}
+dense_cols2-loop-k-2-preserved known =
+    let iinv = known.loop-i-2.invariant in
+    let kinv = known.loop-k-2.invariant in
+    let lt = known.loop-k-2-test.is in
+    let kk = known.k.is in
+    let xs = known.args.x.now in
+    let zs = known.args.z.now in
+    let ws = known.args.w.now in
+    let bs = known.args.b.now in
+    let f = known.args.first in
+    let m = known.len-m.result in
+    let c = known.len-c.result in
+    let i = known.loop-i-2.i in
+    let k = known.loop-k-2.k in
+    let len : length known.loop-k-2.y ≡ c =
+      known.loop-k-2.y-keeps_length ∙ known.loop-i-2.y-keeps_length ∙ known.loop-i.y-keeps_length
+        ∙ known.loop-j.y-keeps_length ∙ sym iinv.1 in
+    let lenv : length known.loop-k-2.v ≡ c =
+      known.loop-k-2.v-keeps_length ∙ known.loop-i-2.v-keeps_length ∙ known.loop-i.v-keeps_length
+        ∙ known.loop-j.v-keeps_length ∙ sym iinv.5 in
+    let step : known.k.result ≤ c = omega in
+    let room = known.requires.unnamed-1.1 in
+    let ml = iinv.3 in
+    let yl = iinv.1 in
+    let hb : f + k < length bs = omega in
+    let fits : DenseFits xs ws bs m (f + k) =
+      subst (λ q. DenseFits xs ws bs q (f + k)) (sym ml) (known.requires.fits (f + k) hb) in
+    let fitz : DenseFits zs ws bs m (f + k) =
+      subst (λ q. DenseFits zs ws bs q (f + k)) (sym ml) (known.requires.fits_z (f + k) hb) in
+    let li : i < length xs = subst (λ q. i < q) iinv.2 known.loop-i-2-test.is in
+    let liz : i < length zs = subst (λ q. i < q) iinv.6 known.loop-i-2-test.is in
+    let gw = subst (λ r. get_elem? ws (r + k) ≡ some known.element-w.value) known.row.is known.element-w.is in
+    let both = col_step xs ws bs m f c i k known.k.result known.loop-k-2.y known.element-x.value
+      known.element-w.value known.element-y.value known.mul_add-y-2.result kk lt len fits li
+      known.element-x.is gw known.element-y.is kinv.1 kinv.2 known.mul_add-y-2.ensures.number in
+    let bothz = col_step zs ws bs m f c i k known.k.result known.loop-k-2.v known.element-z.value
+      known.element-w.value known.element-v.value known.mul_add-v-2.result kk lt lenv fitz liz
+      known.element-z.is gw known.element-v.is kinv.3 kinv.4 known.mul_add-v-2.ensures.number in
+    (step, both.0, both.1, bothz.0, bothz.1)
+
+pub dense_cols2-returns-clause-near {𝓁} : dense_cols2-returns-clause-near-goal {𝓁}
+dense_cols2-returns-clause-near known =
+    let inv = known.loop-i-2.invariant in
+    let low = inv.0 in
+    let high = known.loop-i-2-test.is in
+    let nx = inv.2 in
+    let xs = known.args.x.now in
+    let ws = known.args.w.now in
+    let bs = known.args.b.now in
+    let f = known.args.first in
+    let L = length known.args.y.old in
+    let M = length bs in
+    let all : known.loop-i-2.i ≡ length xs = omega in
+    let done : (q : ℕ) → q < L → PartialAt xs ws bs M f q known.loop-i-2.i known.loop-i-2.y =
+      subst (λ C. (q : ℕ) → q < C → PartialAt xs ws bs M f q known.loop-i-2.i known.loop-i-2.y) inv.1
+        (subst (λ N. (q : ℕ) → q < known.len-c.result → PartialAt xs ws bs N f q known.loop-i-2.i known.loop-i-2.y)
+          inv.3 inv.4) in
+    subst (λ Y. NearDenseAt xs ws bs M f L Y) (sym known.end-y)
+      (at_end xs ws bs M f L known.loop-i-2.i known.loop-i-2.y all done)
+
+pub dense_cols2-returns-clause-near_z {𝓁} : dense_cols2-returns-clause-near_z-goal {𝓁}
+dense_cols2-returns-clause-near_z known =
+    let inv = known.loop-i-2.invariant in
+    let low = inv.0 in
+    let high = known.loop-i-2-test.is in
+    let nz = inv.6 in
+    let zs = known.args.z.now in
+    let ws = known.args.w.now in
+    let bs = known.args.b.now in
+    let f = known.args.first in
+    let L = length known.args.v.old in
+    let M = length bs in
+    let all : known.loop-i-2.i ≡ length zs = omega in
+    let done : (q : ℕ) → q < L → PartialAt zs ws bs M f q known.loop-i-2.i known.loop-i-2.v =
+      subst (λ C. (q : ℕ) → q < C → PartialAt zs ws bs M f q known.loop-i-2.i known.loop-i-2.v) inv.5
+        (subst (λ N. (q : ℕ) → q < known.len-c.result → PartialAt zs ws bs N f q known.loop-i-2.i known.loop-i-2.v)
+          inv.3 inv.7) in
+    subst (λ Y. NearDenseAt zs ws bs M f L Y) (sym known.end-v)
+      (at_end zs ws bs M f L known.loop-i-2.i known.loop-i-2.v all done)
+
+-- ---- dense_rows2
+
+pub dense_rows2-loop-j-preserved {𝓁} : dense_rows2-loop-j-preserved-goal {𝓁}
+dense_rows2-loop-j-preserved known =
+    let inv = known.loop-j.invariant in
+    let lt = known.loop-j-test.is in
+    let jj = known.j.is in
+    let j = known.loop-j.j in
+    let len : length known.loop-j.y ≡ known.len-m.result = known.loop-j.y-keeps_length ∙ sym inv.1 in
+    let lenv : length known.loop-j.v ≡ known.len-m.result = known.loop-j.v-keeps_length ∙ sym inv.4 in
+    let step : known.j.result ≤ known.len-m.result = omega in
+    let ly : j < length known.loop-j.y = subst (λ L. j < L) (sym len) lt in
+    let lv : j < length known.loop-j.v = subst (λ L. j < L) (sym lenv) lt in
+    (step, inv.1, inv.2,
+      zero_step known.args.x.now known.args.w.now known.len-m.result known.args.r j known.j.result
+        known.loop-j.y jj ly inv.3,
+      inv.4, inv.5,
+      zero_step known.args.z.now known.args.w.now known.len-m.result known.args.r j known.j.result
+        known.loop-j.v jj lv inv.6)
+
+-- Eight rows at a time: entry k of y gains rows i to i + 7's terms against x, and of v against z.
+pub dense_rows2-loop-k-preserved {𝓁} : dense_rows2-loop-k-preserved-goal {𝓁}
+dense_rows2-loop-k-preserved known =
+    let iinv = known.loop-i.invariant in
+    let kinv = known.loop-k.invariant in
+    let lt = known.loop-k-test.is in
+    let kk = known.k.is in
+    let xs = known.args.x.now in
+    let zs = known.args.z.now in
+    let ws = known.args.w.now in
+    let r = known.args.r in
+    let m = known.len-m.result in
+    let i = known.loop-i.i in
+    let k = known.loop-k.k in
+    let len : length known.loop-k.y ≡ m =
+      known.loop-k.y-keeps_length ∙ known.loop-i.y-keeps_length ∙ known.loop-j.y-keeps_length ∙ sym iinv.1 in
+    let lenv : length known.loop-k.v ≡ m =
+      known.loop-k.v-keeps_length ∙ known.loop-i.v-keeps_length ∙ known.loop-j.v-keeps_length ∙ sym iinv.4 in
+    let step : known.k.result ≤ m = omega in
+    let fits : SegFits xs ws m r = subst (λ q. SegFits xs ws q r) (sym iinv.1) known.requires.fits in
+    let fitz : SegFits zs ws m r = subst (λ q. SegFits zs ws q r) (sym iinv.1) known.requires.fits_z in
+    let top : i + 8 ≤ length xs = subst (λ q. i + 8 ≤ q) iinv.2 known.loop-i-test.is in
+    let topz : i + 8 ≤ length zs = subst (λ q. i + 8 ≤ q) iinv.5 known.loop-i-test.is in
+    let a = seg_get xs ws m r i k known.loop-k.y known.element-y.value lt len known.element-y.is kinv.2 in
+    let h0 = seg_hop xs ws m r k i (i + 1) known.r0.result known.element-y.value known.element-x.value
+      known.element-w.value known.mul_add-a0.result refl fits lt omega known.element-x.is known.r0.is
+      known.element-w.is a known.mul_add-a0.ensures.number in
+    let h1 = seg_hop xs ws m r k (i + 1) (i + 2) known.r1.result known.mul_add-a0.result known.element-x-2.value
+      known.element-w-2.value known.mul_add-a1.result omega fits lt omega known.element-x-2.is
+      (row_at r i 1 m known.r1.result known.r1.is) known.element-w-2.is h0 known.mul_add-a1.ensures.number in
+    let h2 = seg_hop xs ws m r k (i + 2) (i + 3) known.r2.result known.mul_add-a1.result known.element-x-3.value
+      known.element-w-3.value known.mul_add-a2.result omega fits lt omega known.element-x-3.is
+      (row_at r i 2 m known.r2.result known.r2.is) known.element-w-3.is h1 known.mul_add-a2.ensures.number in
+    let h3 = seg_hop xs ws m r k (i + 3) (i + 4) known.r3.result known.mul_add-a2.result known.element-x-4.value
+      known.element-w-4.value known.mul_add-a3.result omega fits lt omega known.element-x-4.is
+      (row_at r i 3 m known.r3.result known.r3.is) known.element-w-4.is h2 known.mul_add-a3.ensures.number in
+    let h4 = seg_hop xs ws m r k (i + 4) (i + 5) known.r4.result known.mul_add-a3.result known.element-x-5.value
+      known.element-w-5.value known.mul_add-a4.result omega fits lt omega known.element-x-5.is
+      (row_at r i 4 m known.r4.result known.r4.is) known.element-w-5.is h3 known.mul_add-a4.ensures.number in
+    let h5 = seg_hop xs ws m r k (i + 5) (i + 6) known.r5.result known.mul_add-a4.result known.element-x-6.value
+      known.element-w-6.value known.mul_add-a5.result omega fits lt omega known.element-x-6.is
+      (row_at r i 5 m known.r5.result known.r5.is) known.element-w-6.is h4 known.mul_add-a5.ensures.number in
+    let h6 = seg_hop xs ws m r k (i + 6) (i + 7) known.r6.result known.mul_add-a5.result known.element-x-7.value
+      known.element-w-7.value known.mul_add-a6.result omega fits lt omega known.element-x-7.is
+      (row_at r i 6 m known.r6.result known.r6.is) known.element-w-7.is h5 known.mul_add-a6.ensures.number in
+    let h7 = seg_hop xs ws m r k (i + 7) (i + 8) known.r7.result known.mul_add-a6.result known.element-x-8.value
+      known.element-w-8.value known.mul_add-y.result omega fits lt omega known.element-x-8.is
+      (row_at r i 7 m known.r7.result known.r7.is) known.element-w-8.is h6 known.mul_add-y.ensures.number in
+    let both = seg_put xs ws m r i (i + 8) k known.k.result known.loop-k.y known.mul_add-y.result kk lt len
+      kinv.1 kinv.2 h7 in
+    let az = seg_get zs ws m r i k known.loop-k.v known.element-v.value lt lenv known.element-v.is kinv.4 in
+    let g0 = seg_hop zs ws m r k i (i + 1) known.r0.result known.element-v.value known.element-z.value
+      known.element-w.value known.mul_add-c0.result refl fitz lt omega known.element-z.is known.r0.is
+      known.element-w.is az known.mul_add-c0.ensures.number in
+    let g1 = seg_hop zs ws m r k (i + 1) (i + 2) known.r1.result known.mul_add-c0.result known.element-z-2.value
+      known.element-w-2.value known.mul_add-c1.result omega fitz lt omega known.element-z-2.is
+      (row_at r i 1 m known.r1.result known.r1.is) known.element-w-2.is g0 known.mul_add-c1.ensures.number in
+    let g2 = seg_hop zs ws m r k (i + 2) (i + 3) known.r2.result known.mul_add-c1.result known.element-z-3.value
+      known.element-w-3.value known.mul_add-c2.result omega fitz lt omega known.element-z-3.is
+      (row_at r i 2 m known.r2.result known.r2.is) known.element-w-3.is g1 known.mul_add-c2.ensures.number in
+    let g3 = seg_hop zs ws m r k (i + 3) (i + 4) known.r3.result known.mul_add-c2.result known.element-z-4.value
+      known.element-w-4.value known.mul_add-c3.result omega fitz lt omega known.element-z-4.is
+      (row_at r i 3 m known.r3.result known.r3.is) known.element-w-4.is g2 known.mul_add-c3.ensures.number in
+    let g4 = seg_hop zs ws m r k (i + 4) (i + 5) known.r4.result known.mul_add-c3.result known.element-z-5.value
+      known.element-w-5.value known.mul_add-c4.result omega fitz lt omega known.element-z-5.is
+      (row_at r i 4 m known.r4.result known.r4.is) known.element-w-5.is g3 known.mul_add-c4.ensures.number in
+    let g5 = seg_hop zs ws m r k (i + 5) (i + 6) known.r5.result known.mul_add-c4.result known.element-z-6.value
+      known.element-w-6.value known.mul_add-c5.result omega fitz lt omega known.element-z-6.is
+      (row_at r i 5 m known.r5.result known.r5.is) known.element-w-6.is g4 known.mul_add-c5.ensures.number in
+    let g6 = seg_hop zs ws m r k (i + 6) (i + 7) known.r6.result known.mul_add-c5.result known.element-z-7.value
+      known.element-w-7.value known.mul_add-c6.result omega fitz lt omega known.element-z-7.is
+      (row_at r i 6 m known.r6.result known.r6.is) known.element-w-7.is g5 known.mul_add-c6.ensures.number in
+    let g7 = seg_hop zs ws m r k (i + 7) (i + 8) known.r7.result known.mul_add-c6.result known.element-z-8.value
+      known.element-w-8.value known.mul_add-v.result omega fitz lt omega known.element-z-8.is
+      (row_at r i 7 m known.r7.result known.r7.is) known.element-w-8.is g6 known.mul_add-v.ensures.number in
+    let bothz = seg_put zs ws m r i (i + 8) k known.k.result known.loop-k.v known.mul_add-v.result kk lt lenv
+      kinv.3 kinv.4 g7 in
+    (step, both.0, both.1, bothz.0, bothz.1)
+
+pub dense_rows2-in_bounds-w-2 {𝓁} : dense_rows2-in_bounds-w-2-goal {𝓁}
+dense_rows2-in_bounds-w-2 known =
+    seg_w_row known.args.r known.loop-i.i 1 known.len-n.result known.len-m.result known.loop-k.k known.r1.result
+      (length known.args.w.now) (length known.args.x.now) (length known.args.y.old) known.requires.fits.3
+      known.loop-i.invariant.2 known.loop-i.invariant.1 known.loop-i-test.is omega known.loop-k-test.is known.r1.is
+
+pub dense_rows2-in_bounds-w-3 {𝓁} : dense_rows2-in_bounds-w-3-goal {𝓁}
+dense_rows2-in_bounds-w-3 known =
+    seg_w_row known.args.r known.loop-i.i 2 known.len-n.result known.len-m.result known.loop-k.k known.r2.result
+      (length known.args.w.now) (length known.args.x.now) (length known.args.y.old) known.requires.fits.3
+      known.loop-i.invariant.2 known.loop-i.invariant.1 known.loop-i-test.is omega known.loop-k-test.is known.r2.is
+
+pub dense_rows2-in_bounds-w-4 {𝓁} : dense_rows2-in_bounds-w-4-goal {𝓁}
+dense_rows2-in_bounds-w-4 known =
+    seg_w_row known.args.r known.loop-i.i 3 known.len-n.result known.len-m.result known.loop-k.k known.r3.result
+      (length known.args.w.now) (length known.args.x.now) (length known.args.y.old) known.requires.fits.3
+      known.loop-i.invariant.2 known.loop-i.invariant.1 known.loop-i-test.is omega known.loop-k-test.is known.r3.is
+
+pub dense_rows2-in_bounds-w-5 {𝓁} : dense_rows2-in_bounds-w-5-goal {𝓁}
+dense_rows2-in_bounds-w-5 known =
+    seg_w_row known.args.r known.loop-i.i 4 known.len-n.result known.len-m.result known.loop-k.k known.r4.result
+      (length known.args.w.now) (length known.args.x.now) (length known.args.y.old) known.requires.fits.3
+      known.loop-i.invariant.2 known.loop-i.invariant.1 known.loop-i-test.is omega known.loop-k-test.is known.r4.is
+
+pub dense_rows2-in_bounds-w-6 {𝓁} : dense_rows2-in_bounds-w-6-goal {𝓁}
+dense_rows2-in_bounds-w-6 known =
+    seg_w_row known.args.r known.loop-i.i 5 known.len-n.result known.len-m.result known.loop-k.k known.r5.result
+      (length known.args.w.now) (length known.args.x.now) (length known.args.y.old) known.requires.fits.3
+      known.loop-i.invariant.2 known.loop-i.invariant.1 known.loop-i-test.is omega known.loop-k-test.is known.r5.is
+
+pub dense_rows2-in_bounds-w-7 {𝓁} : dense_rows2-in_bounds-w-7-goal {𝓁}
+dense_rows2-in_bounds-w-7 known =
+    seg_w_row known.args.r known.loop-i.i 6 known.len-n.result known.len-m.result known.loop-k.k known.r6.result
+      (length known.args.w.now) (length known.args.x.now) (length known.args.y.old) known.requires.fits.3
+      known.loop-i.invariant.2 known.loop-i.invariant.1 known.loop-i-test.is omega known.loop-k-test.is known.r6.is
+
+pub dense_rows2-in_bounds-w-8 {𝓁} : dense_rows2-in_bounds-w-8-goal {𝓁}
+dense_rows2-in_bounds-w-8 known =
+    seg_w_row known.args.r known.loop-i.i 7 known.len-n.result known.len-m.result known.loop-k.k known.r7.result
+      (length known.args.w.now) (length known.args.x.now) (length known.args.y.old) known.requires.fits.3
+      known.loop-i.invariant.2 known.loop-i.invariant.1 known.loop-i-test.is omega known.loop-k-test.is known.r7.is
+
+pub dense_rows2-loop-k-2-preserved {𝓁} : dense_rows2-loop-k-2-preserved-goal {𝓁}
+dense_rows2-loop-k-2-preserved known =
+    let iinv = known.loop-i-2.invariant in
+    let kinv = known.loop-k-2.invariant in
+    let lt = known.loop-k-2-test.is in
+    let kk = known.k.is in
+    let xs = known.args.x.now in
+    let zs = known.args.z.now in
+    let ws = known.args.w.now in
+    let r = known.args.r in
+    let m = known.len-m.result in
+    let i = known.loop-i-2.i in
+    let k = known.loop-k-2.k in
+    let len : length known.loop-k-2.y ≡ m =
+      known.loop-k-2.y-keeps_length ∙ known.loop-i-2.y-keeps_length ∙ known.loop-i.y-keeps_length
+        ∙ known.loop-j.y-keeps_length ∙ sym iinv.1 in
+    let lenv : length known.loop-k-2.v ≡ m =
+      known.loop-k-2.v-keeps_length ∙ known.loop-i-2.v-keeps_length ∙ known.loop-i.v-keeps_length
+        ∙ known.loop-j.v-keeps_length ∙ sym iinv.4 in
+    let step : known.k.result ≤ m = omega in
+    let fits : SegFits xs ws m r = subst (λ q. SegFits xs ws q r) (sym iinv.1) known.requires.fits in
+    let fitz : SegFits zs ws m r = subst (λ q. SegFits zs ws q r) (sym iinv.1) known.requires.fits_z in
+    let li : i < length xs = subst (λ q. i < q) iinv.2 known.loop-i-2-test.is in
+    let liz : i < length zs = subst (λ q. i < q) iinv.5 known.loop-i-2-test.is in
+    let a = seg_get xs ws m r i k known.loop-k-2.y known.element-y.value lt len known.element-y.is kinv.2 in
+    let h = seg_hop xs ws m r k i (i + 1) known.row.result known.element-y.value known.element-x.value
+      known.element-w.value known.mul_add-y-2.result refl fits lt li known.element-x.is known.row.is
+      known.element-w.is a known.mul_add-y-2.ensures.number in
+    let both = seg_put xs ws m r i (i + 1) k known.k.result known.loop-k-2.y known.mul_add-y-2.result kk lt len
+      kinv.1 kinv.2 h in
+    let az = seg_get zs ws m r i k known.loop-k-2.v known.element-v.value lt lenv known.element-v.is kinv.4 in
+    let g = seg_hop zs ws m r k i (i + 1) known.row.result known.element-v.value known.element-z.value
+      known.element-w.value known.mul_add-v-2.result refl fitz lt liz known.element-z.is known.row.is
+      known.element-w.is az known.mul_add-v-2.ensures.number in
+    let bothz = seg_put zs ws m r i (i + 1) k known.k.result known.loop-k-2.v known.mul_add-v-2.result kk lt lenv
+      kinv.3 kinv.4 g in
+    (step, both.0, both.1, bothz.0, bothz.1)
+
+-- ---- dots2
+
+-- Row first + u + 1 starts below the address space: it is an index of w.
+pub dots2-overflow_mul-r1 {𝓁} : dots2-overflow_mul-r1-goal {𝓁}
+dots2-overflow_mul-r1 known =
+    let lt = known.loop-u-test.is in
+    let ml = known.len-m.ensures.value in
+    let nl = known.len-n.ensures.value in
+    let pos = known.requires.unnamed-1.0 in
+    row_in_range known.args.x.now known.args.w.now (known.args.first + length known.args.y.old) known.len-n.result
+      (known.args.first + known.loop-u.u + 1) _ _ known.requires.fits nl omega omega refl known.ranges.w-length
+
+pub dots2-overflow_mul-y {𝓁} : dots2-overflow_mul-y-goal {𝓁}
+dots2-overflow_mul-y known =
+    let inv = known.loop-u-2.invariant in
+    let lt = known.loop-u-2-test.is in
+    let ml = inv.1 in
+    let nl = known.len-n.ensures.value in
+    let pos = known.requires.unnamed-1.0 in
+    row_in_range known.args.x.now known.args.w.now (known.args.first + length known.args.y.old) known.len-n.result
+      (known.args.first + known.loop-u-2.u) _ _ known.requires.fits nl omega omega refl known.ranges.w-length
+
+pub dots2-loop-i-init {𝓁} : dots2-loop-i-init-goal {𝓁}
+dots2-loop-i-init known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    (omega, acc_start x w known.r0.result, acc_start x w known.r1.result, acc_start x w known.r2.result,
+      acc_start x w known.r3.result, acc_start z w known.r0.result, acc_start z w known.r1.result,
+      acc_start z w known.r2.result, acc_start z w known.r3.result)
+
+pub dots2-loop-i-preserved {𝓁} : dots2-loop-i-preserved-goal {𝓁}
+dots2-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let fits = known.requires.fits in
+    let f = known.args.first in
+    let L = length known.args.y.old in
+    let M = f + L in
+    let n = known.len-n.result in
+    let nl = known.len-n.ensures.value in
+    let zl : length z ≡ length x = known.requires.unnamed-1.1 in
+    let nlz : n ≡ length z = nl ∙ sym zl in
+    let fitz : RowsFit z w (length z) M =
+      subst (λ q. RowsFit z w q M) (sym zl) known.requires.fits_z in
+    let ml = known.len-m.ensures.value in
+    let u = known.loop-u.u in
+    let ut = known.loop-u-test.is in
+    let i = known.loop-i.i in
+    let i' = known.i.result in
+    let ii = known.i.is in
+    let lt = known.loop-i-test.is in
+    let vx = known.element-x.value in
+    let gx = known.element-x.is in
+    let vz = known.element-z.value in
+    let gz = known.element-z.is in
+    let step : i' ≤ n = omega in
+    (step,
+      acc_next x w M n (f + u) known.r0.result i i' vx known.element-w.value known.loop-i.a0 known.mul_add-a0.result
+        ii fits nl omega known.r0.is lt gx known.element-w.is inv.1 known.mul_add-a0.ensures.number,
+      acc_next x w M n (f + u + 1) known.r1.result i i' vx known.element-w-2.value known.loop-i.a1 known.mul_add-a1.result
+        ii fits nl omega known.r1.is lt gx known.element-w-2.is inv.2 known.mul_add-a1.ensures.number,
+      acc_next x w M n (f + u + 2) known.r2.result i i' vx known.element-w-3.value known.loop-i.a2 known.mul_add-a2.result
+        ii fits nl omega known.r2.is lt gx known.element-w-3.is inv.3 known.mul_add-a2.ensures.number,
+      acc_next x w M n (f + u + 3) known.r3.result i i' vx known.element-w-4.value known.loop-i.a3 known.mul_add-a3.result
+        ii fits nl omega known.r3.is lt gx known.element-w-4.is inv.4 known.mul_add-a3.ensures.number,
+      acc_next z w M n (f + u) known.r0.result i i' vz known.element-w.value known.loop-i.c0 known.mul_add-c0.result
+        ii fitz nlz omega known.r0.is lt gz known.element-w.is inv.5 known.mul_add-c0.ensures.number,
+      acc_next z w M n (f + u + 1) known.r1.result i i' vz known.element-w-2.value known.loop-i.c1 known.mul_add-c1.result
+        ii fitz nlz omega known.r1.is lt gz known.element-w-2.is inv.6 known.mul_add-c1.ensures.number,
+      acc_next z w M n (f + u + 2) known.r2.result i i' vz known.element-w-3.value known.loop-i.c2 known.mul_add-c2.result
+        ii fitz nlz omega known.r2.is lt gz known.element-w-3.is inv.7 known.mul_add-c2.ensures.number,
+      acc_next z w M n (f + u + 3) known.r3.result i i' vz known.element-w-4.value known.loop-i.c3 known.mul_add-c3.result
+        ii fitz nlz omega known.r3.is lt gz known.element-w-4.is inv.8 known.mul_add-c3.ensures.number)
+
+pub dots2-loop-u-preserved {𝓁} : dots2-loop-u-preserved-goal {𝓁}
+dots2-loop-u-preserved known =
+    let inv = known.loop-u.invariant in
+    let iinv = known.loop-i.invariant in
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let L = length known.args.y.old in
+    let n = known.len-n.result in
+    let u = known.loop-u.u in
+    let ut = known.loop-u-test.is in
+    let ml = inv.1 in
+    let uu = known.u.is in
+    let i = known.loop-i.i in
+    let le = iinv.0 in
+    let ge = known.loop-i-test.is in
+    let big : u + 4 ≤ L = omega in
+    let f = known.args.first in
+    let step : known.u.result ≤ known.len-m.result = omega in
+    let ylen : length known.loop-u.y ≡ L = known.loop-u.y-keeps_length in
+    let vlen : length known.loop-u.v ≡ L = known.loop-u.v-keeps_length ∙ sym inv.4 ∙ inv.1 in
+    let y1 = rows_put x w known.loop-u.y n f L u (u + 1) known.loop-i.a0 refl omega ylen inv.3
+      (acc_done x w known.r0.result n i (f + u) known.loop-i.a0 known.r0.is le ge iinv.1) in
+    let y2 = rows_put x w _ n f L (u + 1) (u + 2) known.loop-i.a1 omega omega y1.1 y1.0
+      (acc_done x w known.r1.result n i (f + (u + 1)) known.loop-i.a1 (known.r1.is ∙ ap (λ q. q * n) (let h : f + u + 1 ≡ f + (u + 1) = omega in h)) le ge iinv.2) in
+    let y3 = rows_put x w _ n f L (u + 2) (u + 3) known.loop-i.a2 omega omega y2.1 y2.0
+      (acc_done x w known.r2.result n i (f + (u + 2)) known.loop-i.a2 (known.r2.is ∙ ap (λ q. q * n) (let h : f + u + 2 ≡ f + (u + 2) = omega in h)) le ge iinv.3) in
+    let y4 = rows_put x w _ n f L (u + 3) known.u.result known.loop-i.a3 omega omega y3.1 y3.0
+      (acc_done x w known.r3.result n i (f + (u + 3)) known.loop-i.a3 (known.r3.is ∙ ap (λ q. q * n) (let h : f + u + 3 ≡ f + (u + 3) = omega in h)) le ge iinv.4) in
+    let v1 = rows_put z w known.loop-u.v n f L u (u + 1) known.loop-i.c0 refl omega vlen inv.5
+      (acc_done z w known.r0.result n i (f + u) known.loop-i.c0 known.r0.is le ge iinv.5) in
+    let v2 = rows_put z w _ n f L (u + 1) (u + 2) known.loop-i.c1 omega omega v1.1 v1.0
+      (acc_done z w known.r1.result n i (f + (u + 1)) known.loop-i.c1 (known.r1.is ∙ ap (λ q. q * n) (let h : f + u + 1 ≡ f + (u + 1) = omega in h)) le ge iinv.6) in
+    let v3 = rows_put z w _ n f L (u + 2) (u + 3) known.loop-i.c2 omega omega v2.1 v2.0
+      (acc_done z w known.r2.result n i (f + (u + 2)) known.loop-i.c2 (known.r2.is ∙ ap (λ q. q * n) (let h : f + u + 2 ≡ f + (u + 2) = omega in h)) le ge iinv.7) in
+    let v4 = rows_put z w _ n f L (u + 3) known.u.result known.loop-i.c3 omega omega v3.1 v3.0
+      (acc_done z w known.r3.result n i (f + (u + 3)) known.loop-i.c3 (known.r3.is ∙ ap (λ q. q * n) (let h : f + u + 3 ≡ f + (u + 3) = omega in h)) le ge iinv.8) in
+    (step, inv.1, inv.2, y4.0, inv.4, v4.0)
+
+pub dots2-loop-u-2-preserved {𝓁} : dots2-loop-u-2-preserved-goal {𝓁}
+dots2-loop-u-2-preserved known =
+    let inv = known.loop-u-2.invariant in
+    let L = length known.args.y.old in
+    let ylen : length known.loop-u-2.y ≡ L = known.loop-u-2.y-keeps_length ∙ known.loop-u.y-keeps_length in
+    let vlen : length known.loop-u-2.v ≡ L =
+      known.loop-u-2.v-keeps_length ∙ known.loop-u.v-keeps_length ∙ sym inv.4 ∙ inv.1 in
+    let test = known.loop-u-2-test.is in
+    let ml = inv.1 in
+    let uu = known.u.is in
+    let lt : known.loop-u-2.u < L = omega in
+    let step : known.u.result ≤ known.len-m.result = omega in
+    let p = rows_put known.args.x.now known.args.w.now known.loop-u-2.y known.len-n.result known.args.first L
+      known.loop-u-2.u known.u.result known.dot-y.result uu lt ylen inv.3 known.dot-y.ensures.value in
+    let q = rows_put known.args.z.now known.args.w.now known.loop-u-2.v known.len-n.result known.args.first L
+      known.loop-u-2.u known.u.result known.dot-v.result uu lt vlen inv.5 known.dot-v.ensures.value in
+    (step, inv.1, inv.2, p.0, inv.4, q.0)

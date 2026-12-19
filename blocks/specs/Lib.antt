@@ -10,7 +10,9 @@ from vespr.Faithful use Faithful, IsFirstBest, Near, NearSoftmax, Trace, Faithfu
 from vespr.Gpt2 use attention_scale, gpt2_small
 from vespr.Greedy use joined
 from vespr.Linear use Vector, dot
-from vespr.Real use whole, ℝ, ℝ_field, ◌*◌ as ◌*ℝ◌, ◌≤◌ as ◌≤ℝ◌
+from vespr.Real use whole, ℝ, ℝ_field, ◌*◌ as ◌*ℝ◌, ◌≤◌ as ◌≤ℝ◌, ◌+◌ as ◌+ℝ◌
+from Rattle.kernels.specs use NearAddAll
+from Rattle.norm.specs use NearNormAll
 from compose.Blocks use BlockFacts, Stages
 from compose.Traces use Prefix
 from Rattle.lemmas.specs.Prelude use Float
@@ -251,3 +253,39 @@ AttnDone x b cache l pos qkv mixed attended scores weights =
               → get_or C ((l * 1024 + u) * 2304 + j) zero ≡ get_or cache ((l * 1024 + u) * 2304 + j) zero)
           → ((j : ℕ) → j < 2304 → get_or C ((l * 1024 + pos) * 2304 + j) zero ≡ get_or qkv j zero)
           → (h : ℕ) → h < 12 → HeadFacts C l pos h scores weights mixed)
+
+-- ---- Two positions at once
+
+-- Only block l's rows at positions pos to pos + n − 1 changed.
+abbrev pub OnlyRows : (old new : List Float) → ℕ → ℕ → ℕ → Type 0
+OnlyRows old new l pos n =
+    (length new ≡ length old)
+      × ((k : ℕ) → k < length old → (k < (l * 1024 + pos) * 2304) ⊎ ((l * 1024 + pos + n) * 2304 ≤ k)
+          → get_or new k zero ≡ get_or old k zero)
+
+-- The stream after block l's attention: 768 finite entries within its bound.
+abbrev pub MiddleFits : ℕ → List Float → Type 0
+MiddleFits l m =
+    (length m ≡ 768) × AllFinite m
+      × ((j : ℕ) → j < 768 → abs (vec m j) ≤ℝ stream_bound l +ℝ whole (3 * 2 ^ 44 + 2 ^ 41))
+
+-- Block l's attention at pos for the stream x, from the old cache's rows below pos: normed is the
+-- first layer norm, the heads' facts are AttnDone's, the new cache holds qkv as the row at pos, and
+-- middle is x plus the projection of the mix.
+abbrev pub AttnHalf : (b : Block) (old new : List Float) (l pos : ℕ)
+    (x normed qkv mixed attended middle : List Float) (scores weights : List (List Float)) → Type 0
+AttnHalf b old new l pos x normed qkv mixed attended middle scores weights =
+    (length normed ≡ 768) × NearNormAll x b.ln_1_g b.ln_1_b normed
+      × AttnDone normed b old l pos qkv mixed attended scores weights
+      × ((j : ℕ) → j < 2304 → get_or new ((l * 1024 + pos) * 2304 + j) zero ≡ get_or qkv j zero)
+      × NearAddAll x 0 attended 0 middle × MiddleFits l middle
+
+-- Block l's MLP for the stream middle after attention: normed_2 its second layer norm, widened
+-- the first layer, activated its GELU, narrowed the second layer, and y the block's output.
+abbrev pub MlpHalf : (b : Block) (l : ℕ) (middle normed_2 widened activated narrowed y : List Float) → Type 0
+MlpHalf b l middle normed_2 widened activated narrowed y =
+    (length normed_2 ≡ 768) × NearNormAll middle b.ln_2_g b.ln_2_b normed_2
+      × (length widened ≡ 3072) × NearDenseAll normed_2 b.fc_w b.fc_b 3072 widened
+      × (length activated ≡ 3072) × NearGeluAll widened activated
+      × (length narrowed ≡ 768) × NearDenseAll activated b.out_w b.out_b 768 narrowed
+      × NearAddAll middle 0 narrowed 0 y × StreamFits (l + 1) y
