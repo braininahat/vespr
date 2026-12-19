@@ -12,6 +12,7 @@ pub mod Seg
 pub mod Multi
 pub mod Lanes
 pub mod Four
+pub mod Slice
 
 from Rattle.kernels.crate.needs use
     dot_cols-loop-j-preserved-goal, dot_cols-loop-k-preserved-goal, dot_cols-returns-clause-near-goal
@@ -125,6 +126,22 @@ from native.List use get_or-set_same, get_or-set-ne
 from Rattle.kernels.crate.needs use add_parts-returns-clause-join-goal, add_parts-returns-clause-finish-goal
 from Rattle.kernels.crate.proofs.Seg use sums_join, sums_finish
 from Rattle.kernels.specs use SumsAre
+from Rattle.kernels.crate.needs use
+    rows4-fma8-v0-requires-clause-fits-goal, rows4-fma8-v1-requires-clause-fits-goal,
+    rows4-fma8-v2-requires-clause-fits-goal, rows4-fma8-v3-requires-clause-fits-goal,
+    rows4-fma8-v0-requires-clause-acc-goal, rows4-fma8-v1-requires-clause-acc-goal,
+    rows4-fma8-v2-requires-clause-acc-goal, rows4-fma8-v3-requires-clause-acc-goal,
+    rows4-loop-k-preserved-goal,
+    rows4x2-fma8-v0-requires-clause-fits-goal, rows4x2-fma8-v1-requires-clause-fits-goal,
+    rows4x2-fma8-v2-requires-clause-fits-goal, rows4x2-fma8-v3-requires-clause-fits-goal,
+    rows4x2-fma8-u0-requires-clause-fits-goal, rows4x2-fma8-u1-requires-clause-fits-goal,
+    rows4x2-fma8-u2-requires-clause-fits-goal, rows4x2-fma8-u3-requires-clause-fits-goal,
+    rows4x2-fma8-v0-requires-clause-acc-goal, rows4x2-fma8-v1-requires-clause-acc-goal,
+    rows4x2-fma8-v2-requires-clause-acc-goal, rows4x2-fma8-v3-requires-clause-acc-goal,
+    rows4x2-fma8-u0-requires-clause-acc-goal, rows4x2-fma8-u1-requires-clause-acc-goal,
+    rows4x2-fma8-u2-requires-clause-acc-goal, rows4x2-fma8-u3-requires-clause-acc-goal,
+    rows4x2-loop-k-preserved-goal
+from Rattle.kernels.crate.proofs.Slice use cut_fits, cut_acc, cut_next, cut_loaded
 
 pub dense_one-loop-i-init {𝓁} : dense_one-loop-i-init-goal {𝓁}
 dense_one-loop-i-init known =
@@ -2181,22 +2198,26 @@ rows4x2-fma8-v3-requires-clause-load known =
 
 pub rows4x2-fma8-u0-requires-clause-load {𝓁} : rows4x2-fma8-u0-requires-clause-load-goal {𝓁}
 rows4x2-fma8-u0-requires-clause-load known =
-    loaded known.args.z.now (8 * known.loop-k.k) known.index-2.result.now known.from_slice-zv.result
+    cut_loaded known.args.z.now known.index-zz.result.now known.index-2.result.now known.from_slice-zv.result
+      known.len-n.result (8 * known.loop-k.k) known.index-zz.ensures.value known.loop-k.invariant.2
       known.index-2.ensures.value known.from_slice-zv.ensures.value known.from_slice-zv.range-length
 
 pub rows4x2-fma8-u1-requires-clause-load {𝓁} : rows4x2-fma8-u1-requires-clause-load-goal {𝓁}
 rows4x2-fma8-u1-requires-clause-load known =
-    loaded known.args.z.now (8 * known.loop-k.k) known.index-2.result.now known.from_slice-zv.result
+    cut_loaded known.args.z.now known.index-zz.result.now known.index-2.result.now known.from_slice-zv.result
+      known.len-n.result (8 * known.loop-k.k) known.index-zz.ensures.value known.loop-k.invariant.2
       known.index-2.ensures.value known.from_slice-zv.ensures.value known.from_slice-zv.range-length
 
 pub rows4x2-fma8-u2-requires-clause-load {𝓁} : rows4x2-fma8-u2-requires-clause-load-goal {𝓁}
 rows4x2-fma8-u2-requires-clause-load known =
-    loaded known.args.z.now (8 * known.loop-k.k) known.index-2.result.now known.from_slice-zv.result
+    cut_loaded known.args.z.now known.index-zz.result.now known.index-2.result.now known.from_slice-zv.result
+      known.len-n.result (8 * known.loop-k.k) known.index-zz.ensures.value known.loop-k.invariant.2
       known.index-2.ensures.value known.from_slice-zv.ensures.value known.from_slice-zv.range-length
 
 pub rows4x2-fma8-u3-requires-clause-load {𝓁} : rows4x2-fma8-u3-requires-clause-load-goal {𝓁}
 rows4x2-fma8-u3-requires-clause-load known =
-    loaded known.args.z.now (8 * known.loop-k.k) known.index-2.result.now known.from_slice-zv.result
+    cut_loaded known.args.z.now known.index-zz.result.now known.index-2.result.now known.from_slice-zv.result
+      known.len-n.result (8 * known.loop-k.k) known.index-zz.ensures.value known.loop-k.invariant.2
       known.index-2.ensures.value known.from_slice-zv.ensures.value known.from_slice-zv.range-length
 
 pub rows4x2-loop-i-preserved {𝓁} : rows4x2-loop-i-preserved-goal {𝓁}
@@ -2291,3 +2312,278 @@ rows4x2-returns-clause-near known =
     let lm : length M ≡ length Y0 = p.1.0 in
     let q = put4 z w M o n B c0 c1 c2 c3 omega e0 e1 e2 e3 in
     subst₂ (λ L Y. TwoFour x z w o L Y0 Y A B) inv.1 (sym known.end-ys) (M, p.1, p.0, q.1, q.0)
+
+-- ---- rows4 and rows4x2 read each row through a cut of exactly n floats
+
+pub rows4-fma8-v0-requires-clause-fits {𝓁} : rows4-fma8-v0-requires-clause-fits-goal {𝓁}
+rows4-fma8-v0-requires-clause-fits known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let o = known.args.o in
+    let n = known.len-n.result in
+    let nl : n ≡ length x = known.len-n.ensures.value in
+    let f : DotFits x 0 1 w o 1 n =
+      subst₂ (λ a L. DotFits x 0 1 w a 1 L) (zero_off o (length x)) (sym nl) (known.requires.fits 0 omega) in
+    cut_fits x w known.index-t0.result.now known.index-w0.result.now o n
+      known.index-t0.ensures.value known.index-w0.ensures.value nl f
+
+pub rows4-fma8-v1-requires-clause-fits {𝓁} : rows4-fma8-v1-requires-clause-fits-goal {𝓁}
+rows4-fma8-v1-requires-clause-fits known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let o = known.args.o in
+    let n = known.len-n.result in
+    let nl : n ≡ length x = known.len-n.ensures.value in
+    let f : DotFits x 0 1 w known.r1.result 1 n =
+      subst₂ (λ a L. DotFits x 0 1 w a 1 L) (one_off o n (length x) nl ∙ sym known.r1.is) (sym nl) (known.requires.fits 1 omega) in
+    cut_fits x w known.index-t1.result.now known.index-w1.result.now known.r1.result n
+      known.index-t1.ensures.value known.index-w1.ensures.value nl f
+
+pub rows4-fma8-v2-requires-clause-fits {𝓁} : rows4-fma8-v2-requires-clause-fits-goal {𝓁}
+rows4-fma8-v2-requires-clause-fits known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let o = known.args.o in
+    let n = known.len-n.result in
+    let nl : n ≡ length x = known.len-n.ensures.value in
+    let f : DotFits x 0 1 w known.r2.result 1 n =
+      subst₂ (λ a L. DotFits x 0 1 w a 1 L) (k_off o n (length x) 2 nl ∙ sym known.r2.is) (sym nl) (known.requires.fits 2 omega) in
+    cut_fits x w known.index-t2.result.now known.index-w2.result.now known.r2.result n
+      known.index-t2.ensures.value known.index-w2.ensures.value nl f
+
+pub rows4-fma8-v3-requires-clause-fits {𝓁} : rows4-fma8-v3-requires-clause-fits-goal {𝓁}
+rows4-fma8-v3-requires-clause-fits known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let o = known.args.o in
+    let n = known.len-n.result in
+    let nl : n ≡ length x = known.len-n.ensures.value in
+    let f : DotFits x 0 1 w known.r3.result 1 n =
+      subst₂ (λ a L. DotFits x 0 1 w a 1 L) (k_off o n (length x) 3 nl ∙ sym known.r3.is) (sym nl) (known.requires.fits 3 omega) in
+    cut_fits x w known.index-t3.result.now known.index-w3.result.now known.r3.result n
+      known.index-t3.ensures.value known.index-w3.ensures.value nl f
+
+pub rows4-fma8-v0-requires-clause-acc {𝓁} : rows4-fma8-v0-requires-clause-acc-goal {𝓁}
+rows4-fma8-v0-requires-clause-acc known =
+    cut_acc known.args.x.now known.args.w.now known.index-t0.result.now known.index-w0.result.now known.loop-k.v0
+      known.args.o known.len-n.result known.loop-k.k known.index-t0.ensures.value known.index-w0.ensures.value
+      known.loop-k-test.is known.loop-k.invariant.2
+
+pub rows4-fma8-v1-requires-clause-acc {𝓁} : rows4-fma8-v1-requires-clause-acc-goal {𝓁}
+rows4-fma8-v1-requires-clause-acc known =
+    cut_acc known.args.x.now known.args.w.now known.index-t1.result.now known.index-w1.result.now known.loop-k.v1
+      known.r1.result known.len-n.result known.loop-k.k known.index-t1.ensures.value known.index-w1.ensures.value
+      known.loop-k-test.is known.loop-k.invariant.3
+
+pub rows4-fma8-v2-requires-clause-acc {𝓁} : rows4-fma8-v2-requires-clause-acc-goal {𝓁}
+rows4-fma8-v2-requires-clause-acc known =
+    cut_acc known.args.x.now known.args.w.now known.index-t2.result.now known.index-w2.result.now known.loop-k.v2
+      known.r2.result known.len-n.result known.loop-k.k known.index-t2.ensures.value known.index-w2.ensures.value
+      known.loop-k-test.is known.loop-k.invariant.4
+
+pub rows4-fma8-v3-requires-clause-acc {𝓁} : rows4-fma8-v3-requires-clause-acc-goal {𝓁}
+rows4-fma8-v3-requires-clause-acc known =
+    cut_acc known.args.x.now known.args.w.now known.index-t3.result.now known.index-w3.result.now known.loop-k.v3
+      known.r3.result known.len-n.result known.loop-k.k known.index-t3.ensures.value known.index-w3.ensures.value
+      known.loop-k-test.is known.loop-k.invariant.5
+
+pub rows4-loop-k-preserved {𝓁} : rows4-loop-k-preserved-goal {𝓁}
+rows4-loop-k-preserved known =
+    let inv = known.loop-k.invariant in
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let n = known.len-n.result in
+    let k = known.loop-k.k in
+    let k' = known.k.result in
+    let test = known.loop-k-test.is in
+    let ek = known.k.is in
+    (omega, inv.1,
+      cut_next x w known.index-t0.result.now known.index-w0.result.now known.fma8-v0.result known.args.o n k k'
+        known.index-t0.ensures.value known.index-w0.ensures.value test ek known.fma8-v0.ensures.acc,
+      cut_next x w known.index-t1.result.now known.index-w1.result.now known.fma8-v1.result known.r1.result n k k'
+        known.index-t1.ensures.value known.index-w1.ensures.value test ek known.fma8-v1.ensures.acc,
+      cut_next x w known.index-t2.result.now known.index-w2.result.now known.fma8-v2.result known.r2.result n k k'
+        known.index-t2.ensures.value known.index-w2.ensures.value test ek known.fma8-v2.ensures.acc,
+      cut_next x w known.index-t3.result.now known.index-w3.result.now known.fma8-v3.result known.r3.result n k k'
+        known.index-t3.ensures.value known.index-w3.ensures.value test ek known.fma8-v3.ensures.acc)
+
+pub rows4x2-fma8-v0-requires-clause-fits {𝓁} : rows4x2-fma8-v0-requires-clause-fits-goal {𝓁}
+rows4x2-fma8-v0-requires-clause-fits known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let o = known.args.o in
+    let n = known.len-n.result in
+    let nl : n ≡ length x = known.len-n.ensures.value in
+    let f : DotFits x 0 1 w o 1 n =
+      subst₂ (λ a L. DotFits x 0 1 w a 1 L) (zero_off o (length x)) (sym nl) (known.requires.fits 0 omega) in
+    cut_fits x w known.index-t0.result.now known.index-w0.result.now o n
+      known.index-t0.ensures.value known.index-w0.ensures.value nl f
+
+pub rows4x2-fma8-v1-requires-clause-fits {𝓁} : rows4x2-fma8-v1-requires-clause-fits-goal {𝓁}
+rows4x2-fma8-v1-requires-clause-fits known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let o = known.args.o in
+    let n = known.len-n.result in
+    let nl : n ≡ length x = known.len-n.ensures.value in
+    let f : DotFits x 0 1 w known.r1.result 1 n =
+      subst₂ (λ a L. DotFits x 0 1 w a 1 L) (one_off o n (length x) nl ∙ sym known.r1.is) (sym nl) (known.requires.fits 1 omega) in
+    cut_fits x w known.index-t1.result.now known.index-w1.result.now known.r1.result n
+      known.index-t1.ensures.value known.index-w1.ensures.value nl f
+
+pub rows4x2-fma8-v2-requires-clause-fits {𝓁} : rows4x2-fma8-v2-requires-clause-fits-goal {𝓁}
+rows4x2-fma8-v2-requires-clause-fits known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let o = known.args.o in
+    let n = known.len-n.result in
+    let nl : n ≡ length x = known.len-n.ensures.value in
+    let f : DotFits x 0 1 w known.r2.result 1 n =
+      subst₂ (λ a L. DotFits x 0 1 w a 1 L) (k_off o n (length x) 2 nl ∙ sym known.r2.is) (sym nl) (known.requires.fits 2 omega) in
+    cut_fits x w known.index-t2.result.now known.index-w2.result.now known.r2.result n
+      known.index-t2.ensures.value known.index-w2.ensures.value nl f
+
+pub rows4x2-fma8-v3-requires-clause-fits {𝓁} : rows4x2-fma8-v3-requires-clause-fits-goal {𝓁}
+rows4x2-fma8-v3-requires-clause-fits known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let o = known.args.o in
+    let n = known.len-n.result in
+    let nl : n ≡ length x = known.len-n.ensures.value in
+    let f : DotFits x 0 1 w known.r3.result 1 n =
+      subst₂ (λ a L. DotFits x 0 1 w a 1 L) (k_off o n (length x) 3 nl ∙ sym known.r3.is) (sym nl) (known.requires.fits 3 omega) in
+    cut_fits x w known.index-t3.result.now known.index-w3.result.now known.r3.result n
+      known.index-t3.ensures.value known.index-w3.ensures.value nl f
+
+pub rows4x2-fma8-u0-requires-clause-fits {𝓁} : rows4x2-fma8-u0-requires-clause-fits-goal {𝓁}
+rows4x2-fma8-u0-requires-clause-fits known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let o = known.args.o in
+    let n = known.len-n.result in
+    let nl : n ≡ length x = known.len-n.ensures.value in
+    let nz : n ≡ length z = known.loop-k.invariant.2 in
+    let g : DotFits z 0 1 w o 1 n =
+      subst₂ (λ a L. DotFits z 0 1 w a 1 L) (zero_off o (length x)) (sym nl) (known.requires.fits_z 0 omega) in
+    cut_fits z w known.index-t0.result.now known.index-w0.result.now o n
+      known.index-t0.ensures.value known.index-w0.ensures.value nz g
+
+pub rows4x2-fma8-u1-requires-clause-fits {𝓁} : rows4x2-fma8-u1-requires-clause-fits-goal {𝓁}
+rows4x2-fma8-u1-requires-clause-fits known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let o = known.args.o in
+    let n = known.len-n.result in
+    let nl : n ≡ length x = known.len-n.ensures.value in
+    let nz : n ≡ length z = known.loop-k.invariant.2 in
+    let g : DotFits z 0 1 w known.r1.result 1 n =
+      subst₂ (λ a L. DotFits z 0 1 w a 1 L) (one_off o n (length x) nl ∙ sym known.r1.is) (sym nl) (known.requires.fits_z 1 omega) in
+    cut_fits z w known.index-t1.result.now known.index-w1.result.now known.r1.result n
+      known.index-t1.ensures.value known.index-w1.ensures.value nz g
+
+pub rows4x2-fma8-u2-requires-clause-fits {𝓁} : rows4x2-fma8-u2-requires-clause-fits-goal {𝓁}
+rows4x2-fma8-u2-requires-clause-fits known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let o = known.args.o in
+    let n = known.len-n.result in
+    let nl : n ≡ length x = known.len-n.ensures.value in
+    let nz : n ≡ length z = known.loop-k.invariant.2 in
+    let g : DotFits z 0 1 w known.r2.result 1 n =
+      subst₂ (λ a L. DotFits z 0 1 w a 1 L) (k_off o n (length x) 2 nl ∙ sym known.r2.is) (sym nl) (known.requires.fits_z 2 omega) in
+    cut_fits z w known.index-t2.result.now known.index-w2.result.now known.r2.result n
+      known.index-t2.ensures.value known.index-w2.ensures.value nz g
+
+pub rows4x2-fma8-u3-requires-clause-fits {𝓁} : rows4x2-fma8-u3-requires-clause-fits-goal {𝓁}
+rows4x2-fma8-u3-requires-clause-fits known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let o = known.args.o in
+    let n = known.len-n.result in
+    let nl : n ≡ length x = known.len-n.ensures.value in
+    let nz : n ≡ length z = known.loop-k.invariant.2 in
+    let g : DotFits z 0 1 w known.r3.result 1 n =
+      subst₂ (λ a L. DotFits z 0 1 w a 1 L) (k_off o n (length x) 3 nl ∙ sym known.r3.is) (sym nl) (known.requires.fits_z 3 omega) in
+    cut_fits z w known.index-t3.result.now known.index-w3.result.now known.r3.result n
+      known.index-t3.ensures.value known.index-w3.ensures.value nz g
+
+pub rows4x2-fma8-v0-requires-clause-acc {𝓁} : rows4x2-fma8-v0-requires-clause-acc-goal {𝓁}
+rows4x2-fma8-v0-requires-clause-acc known =
+    cut_acc known.args.x.now known.args.w.now known.index-t0.result.now known.index-w0.result.now known.loop-k.v0
+      known.args.o known.len-n.result known.loop-k.k known.index-t0.ensures.value known.index-w0.ensures.value
+      known.loop-k-test.is known.loop-k.invariant.3
+
+pub rows4x2-fma8-v1-requires-clause-acc {𝓁} : rows4x2-fma8-v1-requires-clause-acc-goal {𝓁}
+rows4x2-fma8-v1-requires-clause-acc known =
+    cut_acc known.args.x.now known.args.w.now known.index-t1.result.now known.index-w1.result.now known.loop-k.v1
+      known.r1.result known.len-n.result known.loop-k.k known.index-t1.ensures.value known.index-w1.ensures.value
+      known.loop-k-test.is known.loop-k.invariant.4
+
+pub rows4x2-fma8-v2-requires-clause-acc {𝓁} : rows4x2-fma8-v2-requires-clause-acc-goal {𝓁}
+rows4x2-fma8-v2-requires-clause-acc known =
+    cut_acc known.args.x.now known.args.w.now known.index-t2.result.now known.index-w2.result.now known.loop-k.v2
+      known.r2.result known.len-n.result known.loop-k.k known.index-t2.ensures.value known.index-w2.ensures.value
+      known.loop-k-test.is known.loop-k.invariant.5
+
+pub rows4x2-fma8-v3-requires-clause-acc {𝓁} : rows4x2-fma8-v3-requires-clause-acc-goal {𝓁}
+rows4x2-fma8-v3-requires-clause-acc known =
+    cut_acc known.args.x.now known.args.w.now known.index-t3.result.now known.index-w3.result.now known.loop-k.v3
+      known.r3.result known.len-n.result known.loop-k.k known.index-t3.ensures.value known.index-w3.ensures.value
+      known.loop-k-test.is known.loop-k.invariant.6
+
+pub rows4x2-fma8-u0-requires-clause-acc {𝓁} : rows4x2-fma8-u0-requires-clause-acc-goal {𝓁}
+rows4x2-fma8-u0-requires-clause-acc known =
+    cut_acc known.args.z.now known.args.w.now known.index-t0.result.now known.index-w0.result.now known.loop-k.u0
+      known.args.o known.len-n.result known.loop-k.k known.index-t0.ensures.value known.index-w0.ensures.value
+      known.loop-k-test.is known.loop-k.invariant.7
+
+pub rows4x2-fma8-u1-requires-clause-acc {𝓁} : rows4x2-fma8-u1-requires-clause-acc-goal {𝓁}
+rows4x2-fma8-u1-requires-clause-acc known =
+    cut_acc known.args.z.now known.args.w.now known.index-t1.result.now known.index-w1.result.now known.loop-k.u1
+      known.r1.result known.len-n.result known.loop-k.k known.index-t1.ensures.value known.index-w1.ensures.value
+      known.loop-k-test.is known.loop-k.invariant.8
+
+pub rows4x2-fma8-u2-requires-clause-acc {𝓁} : rows4x2-fma8-u2-requires-clause-acc-goal {𝓁}
+rows4x2-fma8-u2-requires-clause-acc known =
+    cut_acc known.args.z.now known.args.w.now known.index-t2.result.now known.index-w2.result.now known.loop-k.u2
+      known.r2.result known.len-n.result known.loop-k.k known.index-t2.ensures.value known.index-w2.ensures.value
+      known.loop-k-test.is known.loop-k.invariant.9
+
+pub rows4x2-fma8-u3-requires-clause-acc {𝓁} : rows4x2-fma8-u3-requires-clause-acc-goal {𝓁}
+rows4x2-fma8-u3-requires-clause-acc known =
+    cut_acc known.args.z.now known.args.w.now known.index-t3.result.now known.index-w3.result.now known.loop-k.u3
+      known.r3.result known.len-n.result known.loop-k.k known.index-t3.ensures.value known.index-w3.ensures.value
+      known.loop-k-test.is known.loop-k.invariant.10
+
+pub rows4x2-loop-k-preserved {𝓁} : rows4x2-loop-k-preserved-goal {𝓁}
+rows4x2-loop-k-preserved known =
+    let inv = known.loop-k.invariant in
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let n = known.len-n.result in
+    let k = known.loop-k.k in
+    let k' = known.k.result in
+    let test = known.loop-k-test.is in
+    let ek = known.k.is in
+    (omega, inv.1, inv.2,
+      cut_next x w known.index-t0.result.now known.index-w0.result.now known.fma8-v0.result known.args.o n k k'
+        known.index-t0.ensures.value known.index-w0.ensures.value test ek known.fma8-v0.ensures.acc,
+      cut_next x w known.index-t1.result.now known.index-w1.result.now known.fma8-v1.result known.r1.result n k k'
+        known.index-t1.ensures.value known.index-w1.ensures.value test ek known.fma8-v1.ensures.acc,
+      cut_next x w known.index-t2.result.now known.index-w2.result.now known.fma8-v2.result known.r2.result n k k'
+        known.index-t2.ensures.value known.index-w2.ensures.value test ek known.fma8-v2.ensures.acc,
+      cut_next x w known.index-t3.result.now known.index-w3.result.now known.fma8-v3.result known.r3.result n k k'
+        known.index-t3.ensures.value known.index-w3.ensures.value test ek known.fma8-v3.ensures.acc,
+      cut_next z w known.index-t0.result.now known.index-w0.result.now known.fma8-u0.result known.args.o n k k'
+        known.index-t0.ensures.value known.index-w0.ensures.value test ek known.fma8-u0.ensures.acc,
+      cut_next z w known.index-t1.result.now known.index-w1.result.now known.fma8-u1.result known.r1.result n k k'
+        known.index-t1.ensures.value known.index-w1.ensures.value test ek known.fma8-u1.ensures.acc,
+      cut_next z w known.index-t2.result.now known.index-w2.result.now known.fma8-u2.result known.r2.result n k k'
+        known.index-t2.ensures.value known.index-w2.ensures.value test ek known.fma8-u2.ensures.acc,
+      cut_next z w known.index-t3.result.now known.index-w3.result.now known.fma8-u3.result known.r3.result n k k'
+        known.index-t3.ensures.value known.index-w3.ensures.value test ek known.fma8-u3.ensures.acc)

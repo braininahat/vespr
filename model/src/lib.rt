@@ -269,7 +269,7 @@ fn skip_at(prompt: &[u32], out: &[u32], pos: usize) -> usize
 /// at pos was never seen before, the one guess is by skip_at. A narrow pass guesses only that way.
 fn drafts(prompt: &[u32], out: &[u32], pos: usize, here: usize, most: usize, narrow: bool) -> Vec<usize>
     requires { 0 < length prompt.now × pos < length prompt.now + length out.now × here < 50257 × 0 < most }
-    requires small { pos < 1024 × most ≤ 32 }
+    requires small { pos < 1024 × most ≤ 64 }
     ensures { 0 < length result × length result ≤ most }
     ensures first { specs.entry result 0 ≡ here }
     ensures vocab { (k : ℕ) → k < length result → specs.entry result k < 50257 }
@@ -324,8 +324,9 @@ fn drafts(prompt: &[u32], out: &[u32], pos: usize, here: usize, most: usize, nar
     d
 }
 
-/// Positions in a pass at most.
-const MAX_WIDTH: usize = 32;
+/// Positions in a pass at most. A pass may take more than 32 only after one of at least 32 drafted
+/// positions kept them all.
+const MAX_WIDTH: usize = 64;
 
 /// The positions pos to pos + n − 1 for the n tokens there, and the first best after each: the
 /// blocks by `position` for one, by `position2` for two, and by `position_n` for more, and the
@@ -334,7 +335,7 @@ pub fn pass<level k>(w: &Weights, cache: &mut Vec<f32>, tokens: &[usize], pos: u
 where
     k >= 1,
     logic k
-    requires { 0 < length tokens.now × length tokens.now ≤ 32 × pos + length tokens.now ≤ 1024 }
+    requires { 0 < length tokens.now × length tokens.now ≤ 64 × pos + length tokens.now ≤ 1024 }
     requires vocab { (s : ℕ) → s < length tokens.now → specs.entry tokens.now s < 50257 }
     requires shaped { specs.Shaped w.now }
     requires cache { specs.AllRowsFit cache.old pos }
@@ -364,8 +365,9 @@ where
 /// it. The cache is kept across tokens. Each pass computes the last position, whose token is known,
 /// and the positions after it for drafts at the tokens there; the first best after each position
 /// is kept as long as the drafts before it were. A pass takes one position more than the last one
-/// kept, and after one that kept all its drafts twice as many as it could, up to MAX_WIDTH. After a
-/// pass of one, the next may still take two for a guess by skip_at.
+/// kept, and after one that kept all its drafts twice as many as it could, up to 32, or up to
+/// MAX_WIDTH once a pass of at least 32 kept them all. After a pass of one, the next may still take
+/// two for a guess by skip_at.
 pub fn generate<level k>(w: &Weights, prompt: &[u32], n: usize) -> Vec<u32>
 where
     k >= 1,
@@ -407,12 +409,13 @@ where
                 go = false;
             }
         }
+        let cap = if d.len() >= 32 { MAX_WIDTH } else { 32 };
         if j < d.len() {
             width = j;
-        } else if 2 * width < MAX_WIDTH {
+        } else if 2 * width < cap {
             width = 2 * width;
         } else {
-            width = MAX_WIDTH;
+            width = cap;
         }
     }
     out
@@ -428,7 +431,7 @@ pub fn position_n<level k>(w: &Weights, cache: &mut Vec<f32>, tokens: &[usize], 
 where
     k >= 1,
     logic k
-    requires { 0 < length tokens.now × length tokens.now ≤ 32 × pos + length tokens.now ≤ 1024 }
+    requires { 0 < length tokens.now × length tokens.now ≤ 64 × pos + length tokens.now ≤ 1024 }
     requires vocab { (s : ℕ) → s < length tokens.now → specs.entry tokens.now s < 50257 }
     requires shaped { specs.Shaped w.now }
     requires cache { specs.AllRowsFit cache.old pos }
@@ -465,7 +468,7 @@ pub fn next_tokens_n<level k>(w: &Weights, xs: &[Vec<f32>]) -> Vec<usize>
 where
     k >= 1,
     logic k
-    requires { 0 < length xs.now × length xs.now ≤ 32 }
+    requires { 0 < length xs.now × length xs.now ≤ 64 }
     requires shaped { specs.Shaped w.now }
     requires input { (s : ℕ) → s < length xs.now → specs.StreamFits 12 (specs.nth xs.now s) }
     ensures { length result ≡ length xs.now }
@@ -502,7 +505,7 @@ fn best_part<level k>(xs: &[Vec<f32>], w: &[f32], first: usize, count: usize) ->
 where
     k >= 1,
     logic k
-    requires { 0 < length xs.now × length xs.now ≤ 32 × 0 < count × count ≤ 65536 }
+    requires { 0 < length xs.now × length xs.now ≤ 64 × 0 < count × count ≤ 65536 }
     requires sizes { (s : ℕ) → s < length xs.now → length (specs.nth xs.now s) ≡ 768 }
     requires fits { (s : ℕ) → s < length xs.now → specs.RowsFit (specs.nth xs.now s) w.now 768 (first + count) }
     ensures { (length result.0 ≡ length xs.now) × (length result.1 ≡ length xs.now) }
@@ -585,7 +588,7 @@ fn best_span<level k>(xs: &[Vec<f32>], w: &[f32], first: usize, count: usize, wa
 where
     k >= 1,
     logic k
-    requires { 0 < length xs.now × length xs.now ≤ 32 × 0 < ways × 7180 * (ways - 1) < count × count ≤ 65536 }
+    requires { 0 < length xs.now × length xs.now ≤ 64 × 0 < ways × 7180 * (ways - 1) < count × count ≤ 65536 }
     requires sizes { (s : ℕ) → s < length xs.now → length (specs.nth xs.now s) ≡ 768 }
     requires fits { (s : ℕ) → s < length xs.now → specs.RowsFit (specs.nth xs.now s) w.now 768 (first + count) }
     ensures { (length result.0 ≡ length xs.now) × (length result.1 ≡ length xs.now) }
@@ -602,7 +605,7 @@ where
     let (a, b) = thread::join(
         ||
             requires {
-                0 < length xs.now × length xs.now ≤ 32
+                0 < length xs.now × length xs.now ≤ 64
                   × ((s : ℕ) → s < length xs.now → length (specs.nth xs.now s) ≡ 768)
                   × ((s : ℕ) → s < length xs.now → specs.RowsFit (specs.nth xs.now s) w.now 768 (first.now + 7180))
             }
@@ -617,7 +620,7 @@ where
         { best_part(xs, w, first, LOGIT_SHARE) },
         ||
             requires {
-                0 < length xs.now × length xs.now ≤ 32 × 1 < ways.now × 7180 * (ways.now - 1) < count.now
+                0 < length xs.now × length xs.now ≤ 64 × 1 < ways.now × 7180 * (ways.now - 1) < count.now
                   × count.now ≤ 65536
                   × ((s : ℕ) → s < length xs.now → length (specs.nth xs.now s) ≡ 768)
                   × ((s : ℕ) → s < length xs.now → specs.RowsFit (specs.nth xs.now s) w.now 768 (first.now + count.now))

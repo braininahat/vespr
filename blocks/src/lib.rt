@@ -1146,7 +1146,7 @@ where
     k >= 1,
     logic k
     requires { 0 < length xs.now × first + c ≤ length b.now }
-    requires small { (length xs.now ≤ 32) × (c ≤ 65536) }
+    requires small { (length xs.now ≤ 64) × (c ≤ 65536) }
     requires sizes {
         (length w.now ≡ length (specs.nth xs.now 0) * length b.now)
           × ((s : ℕ) → s < length xs.now → length (specs.nth xs.now s) ≡ length (specs.nth xs.now 0))
@@ -1173,7 +1173,7 @@ where
     k >= 1,
     logic k
     requires { 0 < length xs.now }
-    requires small { (length xs.now ≤ 32) × (m ≤ 65536) }
+    requires small { (length xs.now ≤ 64) × (m ≤ 65536) }
     requires sizes { (s : ℕ) → s < length xs.now → length (specs.nth xs.now s) ≡ length (specs.nth xs.now 0) }
     requires fits { (s : ℕ) → s < length xs.now → specs.SegFits (specs.nth xs.now s) w.now m r }
     ensures { length result ≡ length xs.now }
@@ -1255,7 +1255,7 @@ where
     k >= 1,
     logic k
     requires { 0 < ways × ways ≤ 8 × 384 * (ways - 1) < count × first + count ≤ 2304 }
-    requires few { 0 < length xs.now × length xs.now ≤ 32 }
+    requires few { 0 < length xs.now × length xs.now ≤ 64 }
     requires shaped { specs.BlockShaped b.now }
     requires input { (s : ℕ) → s < length xs.now → specs.NormedFits (specs.nth xs.now s) }
     ensures { length result ≡ length xs.now }
@@ -1273,7 +1273,7 @@ where
     let (lo, hi) = thread::join(
         ||
             requires {
-                first.now + 384 ≤ 2304 × 0 < length xs.now × length xs.now ≤ 32 × specs.BlockShaped b.now
+                first.now + 384 ≤ 2304 × 0 < length xs.now × length xs.now ≤ 64 × specs.BlockShaped b.now
                   × ((s : ℕ) → s < length xs.now → specs.NormedFits (specs.nth xs.now s))
             }
             ensures {
@@ -1289,7 +1289,7 @@ where
         ||
             requires {
                 1 < ways.now × ways.now ≤ 8 × 384 * (ways.now - 1) < count.now × first.now + count.now ≤ 2304
-                  × 0 < length xs.now × length xs.now ≤ 32 × specs.BlockShaped b.now
+                  × 0 < length xs.now × length xs.now ≤ 64 × specs.BlockShaped b.now
                   × ((s : ℕ) → s < length xs.now → specs.NormedFits (specs.nth xs.now s))
             }
             ensures {
@@ -1355,7 +1355,7 @@ fn pair_n<level k>(b: &Block, cache: &[f32], l: usize, pos: usize, ns: usize, t:
 where
     k >= 1,
     logic k
-    requires { l < 12 × 0 < ns × ns ≤ 32 × pos + ns ≤ 1024 × t < 6 }
+    requires { l < 12 × 0 < ns × ns ≤ 64 × pos + ns ≤ 1024 × t < 6 }
     requires shaped { specs.BlockShaped b.now }
     requires cache { specs.RowsFit cache.now l (pos + ns) }
     ensures { (length result.0 ≡ ns) × (length result.1 ≡ ns) }
@@ -1463,7 +1463,7 @@ fn heads_span_n<level k>(b: &Block, cache: &[f32], l: usize, pos: usize, ns: usi
 where
     k >= 1,
     logic k
-    requires { l < 12 × 0 < ns × ns ≤ 32 × pos + ns ≤ 1024 × t < 6 }
+    requires { l < 12 × 0 < ns × ns ≤ 64 × pos + ns ≤ 1024 × t < 6 }
     requires shaped { specs.BlockShaped b.now }
     requires cache { specs.RowsFit cache.now l (pos + ns) }
     ensures { (length result.0 ≡ ns) × (length result.1 ≡ ns) }
@@ -1480,7 +1480,7 @@ where
     let (lo, hi) = thread::join(
         ||
             requires {
-                l.now < 12 × 0 < ns.now × ns.now ≤ 32 × pos.now + ns.now ≤ 1024 × t.now < 6 × specs.BlockShaped b.now
+                l.now < 12 × 0 < ns.now × ns.now ≤ 64 × pos.now + ns.now ≤ 1024 × t.now < 6 × specs.BlockShaped b.now
                   × specs.RowsFit cache.now l.now (pos.now + ns.now)
             }
             ensures {
@@ -1494,7 +1494,7 @@ where
         { pair_n(b, cache, l, pos, ns, t) },
         ||
             requires {
-                l.now < 12 × 0 < ns.now × ns.now ≤ 32 × pos.now + ns.now ≤ 1024 × t.now < 5 × specs.BlockShaped b.now
+                l.now < 12 × 0 < ns.now × ns.now ≤ 64 × pos.now + ns.now ≤ 1024 × t.now < 5 × specs.BlockShaped b.now
                   × specs.RowsFit cache.now l.now (pos.now + ns.now)
             }
             ensures {
@@ -1542,7 +1542,7 @@ where
     k >= 1,
     logic k
     requires { 0 < count × first + count ≤ 3072 }
-    requires few { 0 < length xs.now × length xs.now ≤ 32 }
+    requires few { 0 < length xs.now × length xs.now ≤ 64 }
     requires shaped { specs.BlockShaped b.now }
     requires input { (s : ℕ) → s < length xs.now → specs.NormedFits (specs.nth xs.now s) }
     ensures { (length result.0 ≡ length xs.now) × (length result.1 ≡ length xs.now) × (length result.2 ≡ length xs.now) }
@@ -1577,7 +1577,7 @@ where
     k >= 1,
     logic k
     requires { 0 < count × first + count ≤ 3072 }
-    requires few { 0 < length xs.now × length xs.now ≤ 32 }
+    requires few { 0 < length xs.now × length xs.now ≤ 64 }
     requires shaped { specs.BlockShaped b.now }
     requires input { (s : ℕ) → s < length xs.now → specs.NormedFits (specs.nth xs.now s) }
     ensures { length result ≡ length xs.now }
@@ -1650,7 +1650,7 @@ where
     k >= 1,
     logic k
     requires { 0 < ways × ways ≤ 8 × 512 * (ways - 1) < count × first + count ≤ 3072 }
-    requires few { 0 < length xs.now × length xs.now ≤ 32 }
+    requires few { 0 < length xs.now × length xs.now ≤ 64 }
     requires shaped { specs.BlockShaped b.now }
     requires input { (s : ℕ) → s < length xs.now → specs.NormedFits (specs.nth xs.now s) }
     ensures { length result ≡ length xs.now }
@@ -1666,7 +1666,7 @@ where
     let (lo, hi) = thread::join(
         ||
             requires {
-                first.now + 512 ≤ 3072 × 0 < length xs.now × length xs.now ≤ 32 × specs.BlockShaped b.now
+                first.now + 512 ≤ 3072 × 0 < length xs.now × length xs.now ≤ 64 × specs.BlockShaped b.now
                   × ((s : ℕ) → s < length xs.now → specs.NormedFits (specs.nth xs.now s))
             }
             ensures {
@@ -1679,7 +1679,7 @@ where
         ||
             requires {
                 1 < ways.now × ways.now ≤ 8 × 512 * (ways.now - 1) < count.now × first.now + count.now ≤ 3072
-                  × 0 < length xs.now × length xs.now ≤ 32 × specs.BlockShaped b.now
+                  × 0 < length xs.now × length xs.now ≤ 64 × specs.BlockShaped b.now
                   × ((s : ℕ) → s < length xs.now → specs.NormedFits (specs.nth xs.now s))
             }
             ensures {
@@ -1722,7 +1722,7 @@ pub fn block_n<level k>(b: &Block, cache: &mut [f32], l: usize, pos: usize, xs: 
 where
     k >= 1,
     logic k
-    requires { l < 12 × 0 < length xs.now × length xs.now ≤ 32 × pos + length xs.now ≤ 1024 }
+    requires { l < 12 × 0 < length xs.now × length xs.now ≤ 64 × pos + length xs.now ≤ 1024 }
     requires shaped { specs.BlockShaped b.now }
     requires cache { specs.RowsFit cache.old l pos }
     requires input { (s : ℕ) → s < length xs.now → specs.StreamFits l (specs.nth xs.now s) }
@@ -1830,7 +1830,7 @@ where
     k >= 1,
     logic k
     requires { 0 < length xs.now × 0 < length (specs.nth xs.now 0) }
-    requires small { (length xs.now ≤ 32) × (c ≤ 65536) }
+    requires small { (length xs.now ≤ 64) × (c ≤ 65536) }
     requires sizes { (s : ℕ) → s < length xs.now → length (specs.nth xs.now s) ≡ length (specs.nth xs.now 0) }
     requires fits {
         (s : ℕ) → s < length xs.now → specs.DotRowsFit (specs.nth xs.now s) w.now (length (specs.nth xs.now 0)) (first + c)

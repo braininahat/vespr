@@ -1,0 +1,132 @@
+-- The rows of rows4 and rows4x2, each cut once to exactly n floats, so that their loops check no
+-- bounds: entry j < n of the cut row is entry r + j of w. What holds of the row of w from r holds
+-- of the cut row from 0, and back, as far as the entries below n go.
+
+from Prim.Native.Nat use ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌-◌ as ◌-ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
+from Rattle.kernels.specs use
+    AllFinite, DotFits, IsFinite, LanesAt, Loaded, at, dot_size, dot_upto, lane_tol, limit, real,
+    zero as float_zero
+from Rattle.lemmas.specs.Prelude use Float, ap, refl, subst, subst₂, sym, ℕ, ◌∙◌, ◌≡◌, ◌≤±◌, ◌-◌ as ◌-ℝ◌
+from vespr.Real use ℝ, ℝ_field, ◌*◌ as ◌*ℝ◌, ◌≤◌ as ◌≤ℝ◌
+from reals.Field.CompleteField use abs
+from native.List use get_or, length, take, drop, get_or-take, get_or-drop, length-take, length-drop, take-length
+from Prim.Native.Nat use min
+from native.Nat use min-eq_left, min-le_left
+from std.List use List
+from Rattle.kernels.crate.proofs.Seg use sum_congr
+from Rattle.kernels.crate.proofs.Lanes use loaded
+
+-- Entry j < n of the n entries of ws from r is entry r + j of ws.
+pub row_entry : (ws t w0 : List Float) (r n j : ℕ) → t ≡ drop r ws → w0 ≡ take n t → j <ℕ n
+    → get_or w0 j float_zero ≡ get_or ws (r +ℕ j) float_zero
+row_entry ws t w0 r n j et ew lt =
+    ap (λ l. get_or l j float_zero) ew
+      ∙ get_or-take n t j float_zero lt
+      ∙ ap (λ l. get_or l j float_zero) et
+      ∙ get_or-drop r ws j float_zero
+
+-- The cut row has at most n entries,
+pub row_short : (t w0 : List Float) (n : ℕ) → w0 ≡ take n t → length w0 ≤ℕ n
+row_short t w0 n ew =
+    let e : length w0 ≡ min n (length t) = ap length ew ∙ length-take n t in
+    subst (λ m. m ≤ℕ n) (sym e) (min-le_left n (length t))
+
+-- and exactly n when ws has them from r on.
+pub row_length : (ws t w0 : List Float) (r n : ℕ) → t ≡ drop r ws → w0 ≡ take n t → r +ℕ n ≤ℕ length ws
+    → length w0 ≡ n
+row_length ws t w0 r n et ew room =
+    let lt : length t ≡ length ws -ℕ r = ap length et ∙ length-drop r ws in
+    let le : n ≤ℕ length t = omega in
+    ap length ew ∙ length-take n t ∙ min-eq_left le
+
+-- A dot product with the row of ws from r is one with the cut row from 0.
+pub fits_move : (xs ws t w0 : List Float) (r n : ℕ) → t ≡ drop r ws → w0 ≡ take n t
+    → DotFits xs 0 1 ws r 1 n → DotFits xs 0 1 w0 0 1 n
+fits_move xs ws t w0 r n et ew (fx, fw, bound, count, inside) =
+    let short : length w0 ≤ℕ n = row_short t w0 n ew in
+    let es : dot_size xs 0 1 w0 0 1 n ≡ dot_size xs 0 1 ws r 1 n =
+      sum_congr (λ i. abs (at xs 0 1 i *ℝ at w0 0 1 i)) (λ i. abs (at xs 0 1 i *ℝ at ws r 1 i)) n
+        (λ i hi.
+            let e1 : 0 +ℕ i *ℕ 1 ≡ i = omega in
+            let e2 : r +ℕ i ≡ r +ℕ i *ℕ 1 = omega in
+            let E : get_or w0 (0 +ℕ i *ℕ 1) float_zero ≡ get_or ws (r +ℕ i *ℕ 1) float_zero =
+              ap (λ j. get_or w0 j float_zero) e1 ∙ row_entry ws t w0 r n i et ew hi
+                ∙ ap (λ j. get_or ws j float_zero) e2 in
+            ap (λ g. abs (at xs 0 1 i *ℝ real g)) E) in
+    let fin : AllFinite w0 = λ j hj.
+        let hn : j <ℕ n = omega in
+        let ins : r +ℕ j *ℕ 1 <ℕ length ws = (inside j hn).1 in
+        subst (λ g. IsFinite g) (sym (row_entry ws t w0 r n j et ew hn)) (fw (r +ℕ j) omega) in
+    let idx : (i : ℕ) → i <ℕ n → (0 +ℕ i *ℕ 1 <ℕ length xs) × (0 +ℕ i *ℕ 1 <ℕ length w0) =
+      λ i hi.
+        let top : r +ℕ (n -ℕ 1) *ℕ 1 <ℕ length ws = (inside (n -ℕ 1) omega).1 in
+        let len : length w0 ≡ n = row_length ws t w0 r n et ew omega in
+        ((inside i hi).0, omega) in
+    (fx, fin, subst (λ s. s ≤ℝ limit) (sym es) bound, count, idx)
+
+-- Lane q's terms over k steps read entries below n of the cut row.
+pub lane_entry : (ws t w0 : List Float) (r n k q i : ℕ) → t ≡ drop r ws → w0 ≡ take n t
+    → 8 *ℕ k ≤ℕ n → q <ℕ 8 → i <ℕ k
+    → get_or w0 (0 +ℕ q +ℕ i *ℕ 8) float_zero ≡ get_or ws (r +ℕ q +ℕ i *ℕ 8) float_zero
+lane_entry ws t w0 r n k q i et ew le hq hi =
+    let e1 : 0 +ℕ q +ℕ i *ℕ 8 ≡ q +ℕ i *ℕ 8 = omega in
+    let e2 : r +ℕ (q +ℕ i *ℕ 8) ≡ r +ℕ q +ℕ i *ℕ 8 = omega in
+    let lt : q +ℕ i *ℕ 8 <ℕ n = omega in
+    ap (λ a. get_or w0 a float_zero) e1 ∙ row_entry ws t w0 r n (q +ℕ i *ℕ 8) et ew lt
+      ∙ ap (λ a. get_or ws a float_zero) e2
+
+-- Lanes after k steps over the row of ws from r are lanes over the cut row,
+pub lanes_to_slice : (xs ws t w0 v : List Float) (r n k : ℕ) → t ≡ drop r ws → w0 ≡ take n t
+    → 8 *ℕ k ≤ℕ n → LanesAt xs ws r k v → LanesAt xs w0 0 k v
+lanes_to_slice xs ws t w0 v r n k et ew le acc =
+    (acc.0, λ q hq.
+        let a = get_or v q float_zero in
+        let eu : dot_upto xs q 8 ws (r +ℕ q) 8 k ≡ dot_upto xs q 8 w0 (0 +ℕ q) 8 k =
+          sum_congr (λ i. at xs q 8 i *ℝ at ws (r +ℕ q) 8 i) (λ i. at xs q 8 i *ℝ at w0 (0 +ℕ q) 8 i) k
+            (λ i hi. ap (λ g. at xs q 8 i *ℝ real g) (sym (lane_entry ws t w0 r n k q i et ew le hq hi))) in
+        let es : dot_size xs q 8 ws (r +ℕ q) 8 k ≡ dot_size xs q 8 w0 (0 +ℕ q) 8 k =
+          sum_congr (λ i. abs (at xs q 8 i *ℝ at ws (r +ℕ q) 8 i)) (λ i. abs (at xs q 8 i *ℝ at w0 (0 +ℕ q) 8 i)) k
+            (λ i hi. ap (λ g. abs (at xs q 8 i *ℝ real g)) (sym (lane_entry ws t w0 r n k q i et ew le hq hi))) in
+        subst₂ (λ U S. IsFinite a × (real a -ℝ U ≤± lane_tol k 0 S)) eu es (acc.1 q hq))
+
+-- and back.
+pub lanes_from_slice : (xs ws t w0 v : List Float) (r n k : ℕ) → t ≡ drop r ws → w0 ≡ take n t
+    → 8 *ℕ k ≤ℕ n → LanesAt xs w0 0 k v → LanesAt xs ws r k v
+lanes_from_slice xs ws t w0 v r n k et ew le acc =
+    (acc.0, λ q hq.
+        let a = get_or v q float_zero in
+        let eu : dot_upto xs q 8 w0 (0 +ℕ q) 8 k ≡ dot_upto xs q 8 ws (r +ℕ q) 8 k =
+          sum_congr (λ i. at xs q 8 i *ℝ at w0 (0 +ℕ q) 8 i) (λ i. at xs q 8 i *ℝ at ws (r +ℕ q) 8 i) k
+            (λ i hi. ap (λ g. at xs q 8 i *ℝ real g) (lane_entry ws t w0 r n k q i et ew le hq hi)) in
+        let es : dot_size xs q 8 w0 (0 +ℕ q) 8 k ≡ dot_size xs q 8 ws (r +ℕ q) 8 k =
+          sum_congr (λ i. abs (at xs q 8 i *ℝ at w0 (0 +ℕ q) 8 i)) (λ i. abs (at xs q 8 i *ℝ at ws (r +ℕ q) 8 i)) k
+            (λ i hi. ap (λ g. abs (at xs q 8 i *ℝ real g)) (lane_entry ws t w0 r n k q i et ew le hq hi)) in
+        subst₂ (λ U S. IsFinite a × (real a -ℝ U ≤± lane_tol k 0 S)) eu es (acc.1 q hq))
+
+-- ---- What rows4's and rows4x2's loops need of a cut row
+
+-- fma8's fits, from the row's.
+pub cut_fits : (xs ws t w0 : List Float) (r n : ℕ) → t ≡ drop r ws → w0 ≡ take n t → n ≡ length xs
+    → DotFits xs 0 1 ws r 1 n → DotFits xs 0 1 w0 0 1 (length xs)
+cut_fits xs ws t w0 r n et ew nl f = subst (λ L. DotFits xs 0 1 w0 0 1 L) nl (fits_move xs ws t w0 r n et ew f)
+
+-- fma8's lanes, from the loop's.
+pub cut_acc : (xs ws t w0 v : List Float) (r n k : ℕ) → t ≡ drop r ws → w0 ≡ take n t
+    → 8 *ℕ k +ℕ 8 ≤ℕ n → LanesAt xs ws r k v → LanesAt xs w0 0 k v
+cut_acc xs ws t w0 v r n k et ew test acc = lanes_to_slice xs ws t w0 v r n k et ew omega acc
+
+-- The loop's lanes after the step, from fma8's.
+pub cut_next : (xs ws t w0 v : List Float) (r n k k' : ℕ) → t ≡ drop r ws → w0 ≡ take n t
+    → 8 *ℕ k +ℕ 8 ≤ℕ n → k' ≡ k +ℕ 1 → LanesAt xs w0 0 (k +ℕ 1) v → LanesAt xs ws r k' v
+cut_next xs ws t w0 v r n k k' et ew test ek acc =
+    subst (λ j. LanesAt xs ws r j v) (sym ek) (lanes_from_slice xs ws t w0 v r n (k +ℕ 1) et ew omega acc)
+
+-- z cut to its own length is z.
+pub cut_whole : (z zz : List Float) (n : ℕ) → zz ≡ take n z → n ≡ length z → zz ≡ z
+cut_whole z zz n ez nl = ez ∙ ap (λ m. take m z) nl ∙ take-length z
+
+-- Eight entries of z loaded from i on, through its cut.
+pub cut_loaded : (z zz part v : List Float) (n i : ℕ) → zz ≡ take n z → n ≡ length z
+    → part ≡ drop i zz → v ≡ take 8 part → length v ≡ 8 → Loaded z i v
+cut_loaded z zz part v n i ez nl ep ev lv =
+    loaded z i part v (ep ∙ ap (λ l. drop i l) (cut_whole z zz n ez nl)) ev lv
