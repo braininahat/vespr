@@ -7,7 +7,12 @@ from std.Path use ◌≡◌
 from Rattle.model.crate.given use position-given, position2-given, guess-given, generate-given, last_logits-given
 from Rattle.model.crate.given use position_n-given, next_tokens_n-given, drafts-given, skip_at-given
 from Rattle.model.crate.given use longest_match-given
-from Rattle.model.crate.given use best_part-given, best_join-given
+from Rattle.model.crate.given use best_part-given, best_join-given, approx_rows-given, approx_rows2-given, qtheta-given, qselect-given, quantize_x-given, quant_row-given, quantize-given
+from Rattle.model.specs use QUpto
+from Rattle.model.specs use RowUpto
+from Rattle.model.specs use XQUpto
+from Rattle.model.specs use SelUpto
+from Rattle.kernels.specs use IDot, iget
 from Rattle.model.crate.closures use best_span-closure-2-Value
 from Rattle.model.specs use PosNLoop, PosFacts, StreamFits, NextDone, entry, nth, row, BestRows, value
 from Rattle.kernels.specs use NearRowsAt, AllFinite, vec
@@ -21,6 +26,7 @@ from Rattle.kernels.specs use NearDot, zero
 from Rattle.model.crate.closures use span-closure-2-Value
 from Rattle.lemmas.specs.Prelude use Float, List
 from RattleOwnership.References use RefValue
+use Rattle.model.crate.given as given
 
 -- span calls itself through its second closure with one way fewer, so each call is smaller.
 abbrev pub span-size {𝓁} : RefValue (List Float) → RefValue (List Float) → ℕ → ℕ → ℕ → ℕ
@@ -165,4 +171,75 @@ last_logits = record {
     (now.pos ≤ length now.prompt.now - 1) × AllRowsFit now.cache now.pos
       × Ready now.w.now (λ k. get_or now.prompt.now k 0) now.pos now.cache;
   loop-pos-measure = λ now. length now.prompt - now.pos;
+}
+
+-- So does qbest_span.
+abbrev pub qbest_span-size {𝓁} : given.qbest_span-size-type {𝓁}
+qbest_span-size _ _ _ _ _ _ _ _ _ _ ways = 2 * ways + 1
+
+abbrev pub qbest_span-closure-2-FnOnce-call_once-size {𝓁} : given.qbest_span-closure-2-FnOnce-call_once-size-type {𝓁}
+qbest_span-closure-2-FnOnce-call_once-size _ it _ = 2 * it.ways.now
+
+-- And qbest_span2.
+abbrev pub qbest_span2-size {𝓁} : given.qbest_span2-size-type {𝓁}
+qbest_span2-size _ _ _ _ _ _ _ _ _ _ _ _ _ _ ways = 2 * ways + 1
+
+abbrev pub qbest_span2-closure-2-FnOnce-call_once-size {𝓁} : given.qbest_span2-closure-2-FnOnce-call_once-size-type {𝓁}
+qbest_span2-closure-2-FnOnce-call_once-size _ it _ = 2 * it.ways.now
+
+-- The integer dots of rows first to first + u − 1.
+abbrev pub approx_rows {𝓁} : approx_rows-given {𝓁, _}
+approx_rows = record {
+  loop-u = λ now. (now.u ≤ now.count) × (length now.zs ≡ now.u)
+      × ((v : ℕ) → v < now.u → IDot now.xq.now now.q.now ((now.first + v) * 768) (iget now.zs v));
+  loop-u-measure = λ now. now.count - now.u;
+}
+
+-- Nothing about theta is needed.
+abbrev pub qtheta {𝓁} : qtheta-given {𝓁, _}
+qtheta = record {
+  loop-u = λ now. now.u ≤ now.count;
+  loop-u-measure = λ now. now.count - now.u;
+}
+
+-- The rows so far, by SelUpto.
+abbrev pub qselect {𝓁} : qselect-given {𝓁, _}
+qselect = record {
+  loop-u = λ now. (now.u ≤ now.count)
+      × SelUpto now.lx.now now.wte.now now.first now.u now.theta now.found now.b now.bv;
+  loop-u-measure = λ now. now.count - now.u;
+}
+
+-- quantize_x: nothing about the largest entry; then XQUpto.
+abbrev pub quantize_x {𝓁} : quantize_x-given {𝓁, _}
+quantize_x = record {
+  loop-i = λ now. now.i ≤ 768;
+  loop-i-measure = λ now. 768 - now.i;
+  loop-i-2 = λ now. XQUpto now.x.now now.xq now.s now.nx now.good now.i;
+  loop-i-2-measure = λ now. 768 - now.i;
+}
+
+-- quant_row: nothing about the largest entry; then RowUpto from the q it was given.
+abbrev pub quant_row {𝓁} : quant_row-given {𝓁, _}
+quant_row = record {
+  loop-i = λ now. now.i ≤ 768;
+  loop-i-measure = λ now. 768 - now.i;
+  loop-j = λ now. RowUpto now.wte.now now.args.q.old now.q.old now.o now.s now.sum now.good now.j;
+  loop-j-measure = λ now. 768 - now.j;
+}
+
+-- quantize: QUpto.
+abbrev pub quantize {𝓁} : quantize-given {𝓁, _}
+quantize = record {
+  loop-u = λ now. QUpto now.w.now.wte now.q now.sc now.aq now.u;
+  loop-u-measure = λ now. 50257 - now.u;
+}
+
+-- approx_rows for two streams: both lists so far.
+abbrev pub approx_rows2 {𝓁} : approx_rows2-given {𝓁, _}
+approx_rows2 = record {
+  loop-u = λ now. (now.u ≤ now.count)
+      × (length now.zx ≡ now.u) × ((v : ℕ) → v < now.u → IDot now.xq.now now.q.now ((now.first + v) * 768) (iget now.zx v))
+      × (length now.zz ≡ now.u) × ((v : ℕ) → v < now.u → IDot now.zq.now now.q.now ((now.first + v) * 768) (iget now.zz v));
+  loop-u-measure = λ now. now.count - now.u;
 }

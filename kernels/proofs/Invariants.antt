@@ -8,12 +8,12 @@ from Rattle.kernels.crate.given use
     dense_rows-given, seg_join-given, seg_finish-given, put_all-given,
     dense_cols2-given, dense_rows2-given, dots2-given,
     cols8-given, cols1-given, segs8-given, segs1-given, rows4-given, rows4x2-given, put_bias-given, put_zero-given,
-    sum8-given, sum_into-given, cols8x2-given, segs8x2-given
+    sum8-given, sum_into-given, cols8x2-given, segs8x2-given, qrow-given, qrow2-given
 from Rattle.kernels.crate.proofs.Pair use Out2
 from Rattle.kernels.specs use SumsAre
 from Rattle.kernels.specs use DenseAcc, SameOut, PartAcc
 from Rattle.kernels.specs use ColAcc, DotAcc, NearRowsFrom, NearRowsAt, RowAcc, PartialAt, NearDenseAt, tol1, BestUpto, IsFinite, NearAddUpto, NearDenseUpto, dot_size, dot_upto, real, size_upto, tol, value_upto
-from Rattle.kernels.specs use SegAt, SegOne, zero, LanesAt
+from Rattle.kernels.specs use SegAt, SegOne, zero, LanesAt, IDotUpto
 from native.List use get_or
 from std.Path use ◌≡◌
 from Rattle.lemmas.specs.Prelude use ℝ_field, ◌-◌ as ◌-ℝ◌, ◌≤±◌
@@ -466,4 +466,18 @@ put_zero = record {
       × ((q : ℕ) → q < now.j → SegOne now.x.now now.w.now now.m now.r q 0 0 (get_or now.ys.old (now.o + q) zero))
       × SameOut now.args.ys.old now.ys.old now.o now.m;
   loop-j-measure = λ now. now.m - now.j;
+}
+
+-- After i trips, s holds the first i terms of the integer dot, exactly.
+abbrev pub qrow {𝓁} : qrow-given {𝓁, _}
+qrow = record {
+  loop-i = λ now. (now.i ≤ 768) × IDotUpto now.x.now now.q.now now.o now.i now.s;
+  loop-i-measure = λ now. 768 - now.i;
+}
+
+-- qrow for two streams: both sums exact so far.
+abbrev pub qrow2 {𝓁} : qrow2-given {𝓁, _}
+qrow2 = record {
+  loop-i = λ now. (now.i ≤ 768) × IDotUpto now.x.now now.q.now now.o now.i now.s × IDotUpto now.z.now now.q.now now.o now.i now.t;
+  loop-i-measure = λ now. 768 - now.i;
 }

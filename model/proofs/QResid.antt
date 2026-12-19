@@ -1,0 +1,168 @@
+-- The quantizers' checks: an entry that passes lies near its scale times its integer.
+
+use Prim.Native.Nat as Nat
+from Prim.Native.Nat use suc, ℕ
+from Rattle.lemmas.specs.Floats use rat-neg, IsFinite, Rounds, huge, int_rounds, le_true, mul_add_rounds, real, rounding_error
+from Rattle.lemmas.specs.Prelude use
+    abs, atom, follows, le, linear, neg, of_≡, rat, refl, subst, sym, true, whole, whole_mono,
+    ℝ, ℝ_field, ℤ, 𝟘, 𝟙, ◌&◌, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌∙◌, ◌≡◌, ◌≤±◌, ◌≤◌, ◌✕◌, Float, ap, false
+from Rattle.lemmas.specs.Reals use ◌✕±◌
+from Rattle.kernels.specs use zr
+from Rattle.model.crate.proofs.QFloat use not_nan, rat-int, zr_size
+from RattleIeee.Arithmetic use mul_add
+from RattleIeee.Convert use of_int
+from RattleIeee.Float use binary32, is_nan
+from RattleIntegers.Integer use magnitude
+from RattleFloats.Proofs.Whole use int
+use reals.Rational.Rat as Q
+
+mod _ where
+  unfolding follows
+
+  -- s times a constant k, rounded once.
+  pub scaled : (s k z0 x : Float) (v A : ℝ) → IsFinite s → IsFinite k → IsFinite z0 → real z0 ≡ rat (0 // 1)
+      → real k ≡ v → real s * v ≤± A → A ≤ rat (16384 // 1)
+      → (is_nan (mul_add binary32 s k z0) ≡ false → x ≡ mul_add binary32 s k z0)
+      → IsFinite x × (real x - real s * v ≤± rat (1 // 16777216) * A + rat (1 // 1393796574908163946345982392040522594123776))
+  scaled s k z0 x v A fs fk fz0 vz0 vk h small nx =
+      let p = of_≡ vz0 & of_≡ (ap (λ t. real s * t) vk) & h & small in
+      let fits : (real s * real k + real z0 ≤± A) × (A ≤ whole 2 * huge) =
+        ((linear p (reify atom), linear p (reify atom)), linear p (reify atom)) in
+      let (fm, em) = rounding_error (mul_add_rounds binary32 s k fs fk z0 fz0) A fits in
+      let same = nx (not_nan _ fm) in
+      let q = of_≡ (ap real same) in
+      (subst IsFinite (sym same) fm, (linear (em & q & p) (reify atom), linear (em & q & p) (reify atom)))
+
+  -- One entry's check: with |c| ≤ 128, if nbig ≤ w ≤ big and low ≤ r ≤ lim, where r rounds
+  -- c · (−s) + w and lim, big are s scaled, then w lies within 33 // 64 of s · c, in units of s.
+  pub resid_w : (c : ℤ) (s ns lim low big nbig w cf r m1 kf nkf bf nbf z0 : Float)
+      → IsFinite s → rat (1 // 1099511627776) ≤ real s → real s ≤ 𝟙
+      → magnitude c Nat.≤ 128
+      → IsFinite m1 → real m1 ≡ rat (Q.neg (1 // 1))
+      → IsFinite kf → real kf ≡ rat (65 // 128) → IsFinite nkf → real nkf ≡ rat (Q.neg (65 // 128))
+      → IsFinite bf → real bf ≡ rat (128 // 1) → IsFinite nbf → real nbf ≡ rat (Q.neg (128 // 1))
+      → IsFinite z0 → real z0 ≡ rat (0 // 1)
+      → (is_nan (mul_add binary32 s m1 z0) ≡ false → ns ≡ mul_add binary32 s m1 z0)
+      → (is_nan (mul_add binary32 s kf z0) ≡ false → lim ≡ mul_add binary32 s kf z0)
+      → (is_nan (mul_add binary32 s nkf z0) ≡ false → low ≡ mul_add binary32 s nkf z0)
+      → (is_nan (mul_add binary32 s bf z0) ≡ false → big ≡ mul_add binary32 s bf z0)
+      → (is_nan (mul_add binary32 s nbf z0) ≡ false → nbig ≡ mul_add binary32 s nbf z0)
+      → cf ≡ of_int binary32 c
+      → (is_nan (mul_add binary32 cf ns w) ≡ false → r ≡ mul_add binary32 cf ns w)
+      → IsFinite w
+      → le nbig w ≡ true → le w big ≡ true → le r lim ≡ true → le low r ≡ true
+      → real w - real s * zr c ≤± rat (33 // 64) * real s
+  resid_w c s ns lim low big nbig w cf r m1 kf nkf bf nbf z0 fs s0 s1 mc fm1 vm1 fkf vkf fnkf vnkf
+      fbf vbf fnbf vnbf fz0 vz0 nns nlim nlow nbg nnbg ecf nr fw t_nbig t_big t_lim t_low =
+      let S : ℝ = real s in
+      let ss = s0 & s1 in
+      let (fns, ens) = scaled s m1 z0 ns (neg (rat (1 // 1))) S fs fm1 fz0 vz0 (vm1 ∙ rat-neg (1 // 1))
+        (linear ss (reify atom), linear ss (reify atom)) (linear ss (reify atom)) nns in
+      let (flim, e_lim) = scaled s kf z0 lim (rat (65 // 128)) (rat (65 // 128) * S) fs fkf fz0 vz0 vkf
+        (linear ss (reify atom), linear ss (reify atom)) (linear ss (reify atom)) nlim in
+      let (flow, elow) = scaled s nkf z0 low (neg (rat (65 // 128))) (rat (65 // 128) * S) fs fnkf fz0 vz0 (vnkf ∙ rat-neg (65 // 128))
+        (linear ss (reify atom), linear ss (reify atom)) (linear ss (reify atom)) nlow in
+      let (fbig, ebig) = scaled s bf z0 big (rat (128 // 1)) (rat (128 // 1) * S) fs fbf fz0 vz0 vbf
+        (linear ss (reify atom), linear ss (reify atom)) (linear ss (reify atom)) nbg in
+      let (fnbig, enbig) = scaled s nbf z0 nbig (neg (rat (128 // 1))) (rat (128 // 1) * S) fs fnbf fz0 vz0 (vnbf ∙ rat-neg (128 // 1))
+        (linear ss (reify atom), linear ss (reify atom)) (linear ss (reify atom)) nnbg in
+      -- c as a float, and c itself
+      let C : ℝ = zr c in
+      let zs = zr_size c in
+      let wm = whole_mono ℝ (magnitude c) 128 mc in
+      let Cb : C ≤± rat (128 // 1) = (linear (zs & wm) (reify atom), linear (zs & wm) (reify atom)) in
+      let cb : rat (int c) ≤± rat (128 // 1) = subst (λ t. t ≤± rat (128 // 1)) (sym (rat-int c)) Cb in
+      let (fci, eci) = rounding_error (int_rounds binary32 c) (rat (128 // 1)) (cb, linear tt (reify atom)) in
+      let fcf : IsFinite cf = subst IsFinite (sym ecf) fci in
+      let qcf = of_≡ (ap real ecf) & of_≡ (rat-int c) in
+      let dcf : real cf - C ≤± rat (1 // 512) = (linear (eci & qcf) (reify atom), linear (eci & qcf) (reify atom)) in
+      let cfb : real cf ≤± rat (128 // 1) + rat (1 // 512) = (linear (dcf & Cb) (reify atom), linear (dcf & Cb) (reify atom)) in
+      let nsb : real ns ≤± whole 2 * S = (linear (ens & ss) (reify atom), linear (ens & ss) (reify atom)) in
+      let p0 = cfb ✕± nsb in
+      -- the checks
+      let w_lo = le_true nbig w fnbig fw t_nbig in
+      let w_hi = le_true w big fw fbig t_big in
+      let wb : real w ≤± whole 2 * rat (128 // 1) * S =
+        (linear (w_lo & enbig & ss) (reify atom), linear (w_hi & ebig & ss) (reify atom)) in
+      let Z : ℝ = (rat (128 // 1) + rat (1 // 512)) * (whole 2 * S) + whole 2 * rat (128 // 1) * S in
+      let fits : (real cf * real ns + real w ≤± Z) × (Z ≤ whole 2 * huge) =
+        ((linear (p0 & wb) (reify atom), linear (p0 & wb) (reify atom)), linear ss (reify atom)) in
+      let (fr0, er0) = rounding_error (mul_add_rounds binary32 cf ns fcf fns w fw) Z fits in
+      let same = nr (not_nan _ fr0) in
+      let fr : IsFinite r = subst IsFinite (sym same) fr0 in
+      let qr = of_≡ (ap real same) in
+      let r_hi = le_true r lim fr flim t_lim in
+      let r_lo = le_true low r flow fr t_low in
+      let p1 = dcf ✕± nsb in
+      let dns : real ns + S ≤± rat (1 // 16777216) * S + rat (1 // 1393796574908163946345982392040522594123776) =
+        (linear ens (reify atom), linear ens (reify atom)) in
+      let p2 = Cb ✕± dns in
+      let all = er0 & qr & r_hi & r_lo & e_lim & elow & p1 & p2 & ss in
+      (linear all (reify atom), linear all (reify atom))
+
+  -- One entry's check: with |c| ≤ 16384, if nbig ≤ w ≤ big and low ≤ r ≤ lim, where r rounds
+  -- c · (−s) + w and lim, big are s scaled, then w lies within 17 // 32 of s · c, in units of s.
+  pub resid_x : (c : ℤ) (s ns lim low big nbig w cf r m1 kf nkf bf nbf z0 : Float)
+      → IsFinite s → rat (1 // 1099511627776) ≤ real s → real s ≤ 𝟙
+      → magnitude c Nat.≤ 16384
+      → IsFinite m1 → real m1 ≡ rat (Q.neg (1 // 1))
+      → IsFinite kf → real kf ≡ rat (1 // 2) → IsFinite nkf → real nkf ≡ rat (Q.neg (1 // 2))
+      → IsFinite bf → real bf ≡ rat (16384 // 1) → IsFinite nbf → real nbf ≡ rat (Q.neg (16384 // 1))
+      → IsFinite z0 → real z0 ≡ rat (0 // 1)
+      → (is_nan (mul_add binary32 s m1 z0) ≡ false → ns ≡ mul_add binary32 s m1 z0)
+      → (is_nan (mul_add binary32 s kf z0) ≡ false → lim ≡ mul_add binary32 s kf z0)
+      → (is_nan (mul_add binary32 s nkf z0) ≡ false → low ≡ mul_add binary32 s nkf z0)
+      → (is_nan (mul_add binary32 s bf z0) ≡ false → big ≡ mul_add binary32 s bf z0)
+      → (is_nan (mul_add binary32 s nbf z0) ≡ false → nbig ≡ mul_add binary32 s nbf z0)
+      → cf ≡ of_int binary32 c
+      → (is_nan (mul_add binary32 cf ns w) ≡ false → r ≡ mul_add binary32 cf ns w)
+      → IsFinite w
+      → le nbig w ≡ true → le w big ≡ true → le r lim ≡ true → le low r ≡ true
+      → real w - real s * zr c ≤± rat (17 // 32) * real s
+  resid_x c s ns lim low big nbig w cf r m1 kf nkf bf nbf z0 fs s0 s1 mc fm1 vm1 fkf vkf fnkf vnkf
+      fbf vbf fnbf vnbf fz0 vz0 nns nlim nlow nbg nnbg ecf nr fw t_nbig t_big t_lim t_low =
+      let S : ℝ = real s in
+      let ss = s0 & s1 in
+      let (fns, ens) = scaled s m1 z0 ns (neg (rat (1 // 1))) S fs fm1 fz0 vz0 (vm1 ∙ rat-neg (1 // 1))
+        (linear ss (reify atom), linear ss (reify atom)) (linear ss (reify atom)) nns in
+      let (flim, e_lim) = scaled s kf z0 lim (rat (1 // 2)) (rat (1 // 2) * S) fs fkf fz0 vz0 vkf
+        (linear ss (reify atom), linear ss (reify atom)) (linear ss (reify atom)) nlim in
+      let (flow, elow) = scaled s nkf z0 low (neg (rat (1 // 2))) (rat (1 // 2) * S) fs fnkf fz0 vz0 (vnkf ∙ rat-neg (1 // 2))
+        (linear ss (reify atom), linear ss (reify atom)) (linear ss (reify atom)) nlow in
+      let (fbig, ebig) = scaled s bf z0 big (rat (16384 // 1)) (rat (16384 // 1) * S) fs fbf fz0 vz0 vbf
+        (linear ss (reify atom), linear ss (reify atom)) (linear ss (reify atom)) nbg in
+      let (fnbig, enbig) = scaled s nbf z0 nbig (neg (rat (16384 // 1))) (rat (16384 // 1) * S) fs fnbf fz0 vz0 (vnbf ∙ rat-neg (16384 // 1))
+        (linear ss (reify atom), linear ss (reify atom)) (linear ss (reify atom)) nnbg in
+      -- c as a float, and c itself
+      let C : ℝ = zr c in
+      let zs = zr_size c in
+      let wm = whole_mono ℝ (magnitude c) 16384 mc in
+      let Cb : C ≤± rat (16384 // 1) = (linear (zs & wm) (reify atom), linear (zs & wm) (reify atom)) in
+      let cb : rat (int c) ≤± rat (16384 // 1) = subst (λ t. t ≤± rat (16384 // 1)) (sym (rat-int c)) Cb in
+      let (fci, eci) = rounding_error (int_rounds binary32 c) (rat (16384 // 1)) (cb, linear tt (reify atom)) in
+      let fcf : IsFinite cf = subst IsFinite (sym ecf) fci in
+      let qcf = of_≡ (ap real ecf) & of_≡ (rat-int c) in
+      let dcf : real cf - C ≤± rat (1 // 512) = (linear (eci & qcf) (reify atom), linear (eci & qcf) (reify atom)) in
+      let cfb : real cf ≤± rat (16384 // 1) + rat (1 // 512) = (linear (dcf & Cb) (reify atom), linear (dcf & Cb) (reify atom)) in
+      let nsb : real ns ≤± whole 2 * S = (linear (ens & ss) (reify atom), linear (ens & ss) (reify atom)) in
+      let p0 = cfb ✕± nsb in
+      -- the checks
+      let w_lo = le_true nbig w fnbig fw t_nbig in
+      let w_hi = le_true w big fw fbig t_big in
+      let wb : real w ≤± whole 2 * rat (16384 // 1) * S =
+        (linear (w_lo & enbig & ss) (reify atom), linear (w_hi & ebig & ss) (reify atom)) in
+      let Z : ℝ = (rat (16384 // 1) + rat (1 // 512)) * (whole 2 * S) + whole 2 * rat (16384 // 1) * S in
+      let fits : (real cf * real ns + real w ≤± Z) × (Z ≤ whole 2 * huge) =
+        ((linear (p0 & wb) (reify atom), linear (p0 & wb) (reify atom)), linear ss (reify atom)) in
+      let (fr0, er0) = rounding_error (mul_add_rounds binary32 cf ns fcf fns w fw) Z fits in
+      let same = nr (not_nan _ fr0) in
+      let fr : IsFinite r = subst IsFinite (sym same) fr0 in
+      let qr = of_≡ (ap real same) in
+      let r_hi = le_true r lim fr flim t_lim in
+      let r_lo = le_true low r flow fr t_low in
+      let p1 = dcf ✕± nsb in
+      let dns : real ns + S ≤± rat (1 // 16777216) * S + rat (1 // 1393796574908163946345982392040522594123776) =
+        (linear ens (reify atom), linear ens (reify atom)) in
+      let p2 = Cb ✕± dns in
+      let all = er0 & qr & r_hi & r_lo & e_lim & elow & p1 & p2 & ss in
+      (linear all (reify atom), linear all (reify atom))

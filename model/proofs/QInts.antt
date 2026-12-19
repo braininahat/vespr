@@ -1,0 +1,83 @@
+-- Integers as reals: zr keeps the arithmetic, so a 32-bit sum of products of small integers, which
+-- never overflows, is the exact dot product.
+
+use Prim.Native.Nat as Nat
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.lemmas.specs.Prelude use
+    ap, atom, follows, linear, negsuc, of_≡, pos, refl, sym, to_≡, whole, whole-add, whole-mul, ℝ, ℝ_field, ℤ,
+    ◌*◌, ◌+◌, ◌-◌, ◌∙◌, ◌≡◌, ◌≤◌, ◌&◌, subst
+from RattleIntegers.Integer use magnitude, negative, negative_part, positive_part, ◌*ℤ◌, ◌+ℤ◌
+from RattleIntegers.Proofs.Integer use integers, negative_part-mul, positive_part-mul
+from Rattle.kernels.specs use IDotUpto, idot, iget, zr
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, length
+from native.Nat use mul-le-mul_right
+from std.List use List
+from std.Option use some, some-injective
+from reals.Field.Sum use sum
+
+mod _ where
+  unfolding follows
+
+  pub zr-add : (m n : ℤ) → zr (m +ℤ n) ≡ zr m + zr n
+  zr-add m n =
+      let sums : positive_part (m +ℤ n) Nat.+ negative_part m Nat.+ negative_part n
+          ≡ negative_part (m +ℤ n) Nat.+ positive_part m Nat.+ positive_part n =
+        grind integers in
+      to_≡ (linear (of_≡ (simp whole-add at (ap (whole {R = ℝ}) sums))) (reify atom))
+
+  pub zr-mul : (m n : ℤ) → zr (m *ℤ n) ≡ zr m * zr n
+  zr-mul m n =
+      rw (positive_part-mul m n, negative_part-mul m n)
+        (simp (whole-add, whole-mul) (to_≡ (linear tt (reify atom))))
+
+  pub zr-zero : zr (pos 0) ≡ whole 0
+  zr-zero = to_≡ (linear tt (reify atom))
+
+pub mag-add : (m n : ℤ) → magnitude (m +ℤ n) Nat.≤ magnitude m Nat.+ magnitude n
+mag-add m n = grind integers
+
+magnitude-negative : (n : ℕ) → magnitude (negative n) ≡ n
+magnitude-negative zero = refl
+magnitude-negative (suc _) = refl
+
+pub mag-mul : (a b : ℤ) → magnitude (a *ℤ b) ≡ magnitude a Nat.* magnitude b
+mag-mul (pos _) (pos _) = refl
+mag-mul (negsuc _) (negsuc _) = refl
+mag-mul (pos m) (negsuc n) = magnitude-negative (m Nat.* suc n)
+mag-mul (negsuc m) (pos n) = magnitude-negative (suc m Nat.* n)
+
+-- A product of an integer of at most 2¹⁴ and an int8 is at most 2²¹ in size.
+pub mag-small : (a b : ℤ) → magnitude a Nat.≤ 16384 → magnitude b Nat.≤ 128
+    → magnitude (a *ℤ b) Nat.≤ 2097152
+mag-small a b ha hb =
+    let e = mag-mul a b in
+    let m : magnitude a Nat.* magnitude b Nat.≤ 16384 Nat.* magnitude b = mul-le-mul_right (magnitude b) ha in
+    omega
+
+-- Entry i of a list of integers, from get_elem?.
+pub igot : (xs : List ℤ) (i : ℕ) (v : ℤ) → i Nat.< length xs → get_elem? xs i ≡ some v → iget xs i ≡ v
+igot xs i v lt g = some-injective _ _ (sym (get_elem?-eq-get_or xs (pos 0) lt) ∙ g)
+
+-- No terms yet.
+pub idot_start : (x c : List ℤ) (o : ℕ) → IDotUpto x c o 0 (pos 0)
+unfolding sum follows
+idot_start x c o = (to_≡ (linear tt (reify atom)), omega)
+
+-- One more term.
+pub idot_step : (x c : List ℤ) (o i : ℕ) (s xv cv s' : ℤ)
+    → IDotUpto x c o i s
+    → iget x i ≡ xv → iget c (o Nat.+ i) ≡ cv
+    → magnitude xv Nat.≤ 16384 → magnitude cv Nat.≤ 128
+    → s' ≡ s +ℤ (xv *ℤ cv)
+    → IDotUpto x c o (i Nat.+ 1) s'
+unfolding sum follows
+idot_step x c o i s xv cv s' (value, size) ex ec mx mc es =
+    let ei : i Nat.+ 1 ≡ suc i = omega in
+    let term : zr (iget x i) * zr (iget c (o Nat.+ i)) ≡ zr xv * zr cv = ap (λ a. zr a * zr (iget c (o Nat.+ i))) ex ∙ ap (λ b. zr xv * zr b) ec in
+    let now : zr s' ≡ zr s + zr xv * zr cv = ap zr es ∙ zr-add s (xv *ℤ cv) ∙ ap (λ p. zr s + p) (zr-mul xv cv) in
+    let grown : zr s' ≡ idot x c o (suc i) =
+      to_≡ (linear (of_≡ now & of_≡ value & of_≡ term) (reify atom)) in
+    let ms = mag-add s (xv *ℤ cv) in
+    let mp = mag-small xv cv mx mc in
+    let m' : magnitude s' ≡ magnitude (s +ℤ (xv *ℤ cv)) = ap magnitude es in
+    (subst (λ k. zr s' ≡ idot x c o k) (sym ei) grown, omega)

@@ -1,0 +1,277 @@
+-- First bests over real stand-ins for the logits: two shares joined, a share from float logits,
+-- and the next token from all shares.
+
+from Prim.Native.Nat use ℕ, ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌-◌ as ◌-ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
+from native.Bool use ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use get_or, length
+from std.Bool use cond, false, true
+from std.List use List
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+from Rattle.kernels.specs use FirstBest, IsFinite, NearDot, NearRowsAt, at, dot_size, dot_upto, mat, real, tol1, vec, zero
+from Rattle.model.specs use BestRows, NextDone, QBest, QNear, Selected, SelUpto, below
+from reals.Field.Sum use sum_nonneg
+from vespr.Faithful use tiny, unit
+from Rattle.lemmas.specs.Prelude use ≤±-abs, 𝟘, ◌-◌, ◌≤±◌, Bool
+from std.Bool use false≢true
+from Rattle.lemmas.specs.Reals use bit, by_margin
+from Rattle.lemmas.specs.Prelude use atom, follows, linear, ◌&◌, ◌+◌
+from Rattle.lemmas.specs.Prelude use Float, abs, lt, ℝ, ℝ_field, ◌<◌, ◌≤◌, ◌*◌, ≤_refl, ≤_trans, ≤_of_<, ≤±_more
+from reals.Field.FieldLaws use <_of_≤_of_<
+from Rattle.lemmas.specs.Floats use lt_false, lt_true, strictly
+from Rattle.model.crate.proofs.Glue use tol1_le
+from Rattle.model.crate.proofs.Pure use next_faithful
+from Rattle.norm.specs use NearNormAll
+from Rattle.layout.specs use Shaped, meaning
+from Rattle.layout.types use Weights
+from compose.Blocks use sum_ext
+from reals.Field.Sum use sum
+from vespr.Faithful use IsFirstBest, Near, NearNorm, sum_tol
+from vespr.Linear use Vector, dot
+
+-- Two vectors side by side: A below size, then B.
+abbrev pub beside : (A B : ℕ → ℝ) (size : ℕ) → ℕ → ℝ
+beside A B size = λ u. cond (ltb u size) (A u) (B (u -ℕ size))
+
+pub beside_lo : (A B : ℕ → ℝ) (size u : ℕ) → u <ℕ size → beside A B size u ≡ A u
+beside_lo A B size u h = ap (λ c. cond c (A u) (B (u -ℕ size))) ((ltb-eq-true_iff u size).1 h)
+
+pub beside_hi : (A B : ℕ → ℝ) (size u : ℕ) → size ≤ℕ u → beside A B size u ≡ B (u -ℕ size)
+beside_hi A B size u h = ap (λ c. cond c (A u) (B (u -ℕ size))) ((ltb-eq-false_iff u size).1 h)
+
+-- A float near a row's dot is a real near it.
+pub qnear_of_dot : (x wte : List Float) (u : ℕ) (r : Float) → NearDot x 0 1 wte (u *ℕ 768) 1 768 r
+    → QNear x wte u (real r)
+unfolding dot
+qnear_of_dot x wte u r (finite, near) =
+    let a : (i : ℕ) → at x 0 1 i ≡ vec x i = λ i. ap (λ q. real (get_or x q zero)) (let h : 0 +ℕ i *ℕ 1 ≡ i = omega in h) in
+    let b : (i : ℕ) → at wte (u *ℕ 768) 1 i ≡ mat 768 wte u i =
+      λ i. ap (λ q. real (get_or wte q zero)) (let h : u *ℕ 768 +ℕ i *ℕ 1 ≡ u *ℕ 768 +ℕ i = omega in h) in
+    let size = sum_ext (λ i. abs (at x 0 1 i * at wte (u *ℕ 768) 1 i)) (λ i. abs (vec x i * mat 768 wte u i)) 768
+      (λ i hi. ap₂ (λ p q. abs (p * q)) (a i) (b i)) in
+    let value = sum_ext (λ i. at x 0 1 i * at wte (u *ℕ 768) 1 i) (λ i. vec x i * mat 768 wte u i) 768
+      (λ i hi. ap₂ (λ p q. p * q) (a i) (b i)) in
+    let wide = ≤±_more _ _ _ near (tol1_le (dot_size x 0 1 wte (u *ℕ 768) 1 768)) in
+    subst₂ (λ S V. Near (sum_tol 768 S) (real r) V) size value wide
+
+-- A share's first best from its float logits.
+pub qbest_of_rows : (x w : List Float) (first count b : ℕ) (v : Float) → BestRows x w first count b v
+    → QBest x w first count b v
+qbest_of_rows x w first count b v (ys, ly, near, fb, ev) =
+    let lb : b <ℕ length ys = fb.0.0 in
+    let rows : (u : ℕ) → u <ℕ count → QNear x w (first +ℕ u) (vec ys u) =
+      λ u hu. qnear_of_dot x w (first +ℕ u) (get_or ys u zero) (near u hu) in
+    let fv : IsFinite v = subst IsFinite ev ((near b omega).0) in
+    (vec ys, rows, subst (λ m. IsFirstBest m (vec ys) b) ly fb, ap real ev, fv)
+
+-- Two neighbouring shares' first bests joined: the second's where its value is larger, else the
+-- first's.
+pub qbest_join : (x w : List Float) (first size rest ba bb : ℕ) (va vb : Float)
+    → QBest x w first size ba va → QBest x w (first +ℕ size) rest bb vb
+    → ((lt va vb ≡ true) → QBest x w first (size +ℕ rest) (size +ℕ bb) vb)
+      × ((lt va vb ≡ false) → QBest x w first (size +ℕ rest) ba va)
+qbest_join x w first size rest ba bb va vb (A, na, ((lba, a_le), a_lt), ea, fa) (B, nb, ((lbb, b_le), b_lt), eb, fb) =
+    let L : ℕ → ℝ = beside A B size in
+    let rows : (u : ℕ) → u <ℕ size +ℕ rest → QNear x w (first +ℕ u) (L u) =
+      λ u hu.
+        let cases : (u <ℕ size) ⊎ (size ≤ℕ u) = omega in
+        elim cases [
+          | inl lo ↦ subst (λ r. QNear x w (first +ℕ u) r) (sym (beside_lo A B size u lo)) (na u lo)
+          | inr hi ↦
+              let e : first +ℕ size +ℕ (u -ℕ size) ≡ first +ℕ u = omega in
+              subst₂ (λ k r. QNear x w k r) e (sym (beside_hi A B size u hi)) (nb (u -ℕ size) omega)
+        ] in
+    let at_a : L ba ≡ real va = beside_lo A B size ba lba ∙ ea in
+    let b0 : ℕ = size +ℕ bb in
+    let back : b0 -ℕ size ≡ bb = omega in
+    let at_b : L b0 ≡ real vb = beside_hi A B size b0 omega ∙ ap B back ∙ eb in
+    (λ t.
+        let up : real va < real vb = strictly (lt_true va vb fa fb t) in
+        let all_le : (u : ℕ) → u <ℕ size +ℕ rest → L u ≤ L b0 =
+          λ u hu.
+            let cases : (u <ℕ size) ⊎ (size ≤ℕ u) = omega in
+            subst (λ r. L u ≤ r) (sym at_b)
+              (elim cases [
+                | inl lo ↦
+                    subst (λ r. r ≤ real vb) (sym (beside_lo A B size u lo))
+                      (≤_trans _ _ _ (subst (λ r. A u ≤ r) ea (a_le u lo)) (≤_of_< _ _ up))
+                | inr hi ↦
+                    subst (λ r. r ≤ real vb) (sym (beside_hi A B size u hi))
+                      (subst (λ r. B (u -ℕ size) ≤ r) eb (b_le (u -ℕ size) omega))
+              ]) in
+        let all_lt : (u : ℕ) → u <ℕ b0 → L u < L b0 =
+          λ u hu.
+            let cases : (u <ℕ size) ⊎ (size ≤ℕ u) = omega in
+            subst (λ r. L u < r) (sym at_b)
+              (elim cases [
+                | inl lo ↦
+                    subst (λ r. r < real vb) (sym (beside_lo A B size u lo))
+                      (<_of_≤_of_< _ _ _ (subst (λ r. A u ≤ r) ea (a_le u lo)) up)
+                | inr hi ↦
+                    subst (λ r. r < real vb) (sym (beside_hi A B size u hi))
+                      (subst (λ r. B (u -ℕ size) < r) eb (b_lt (u -ℕ size) omega))
+              ]) in
+        (L, rows, ((omega, all_le), all_lt), at_b, fb),
+     λ t.
+        let down : real vb ≤ real va = lt_false va vb fa fb t in
+        let all_le : (u : ℕ) → u <ℕ size +ℕ rest → L u ≤ L ba =
+          λ u hu.
+            let cases : (u <ℕ size) ⊎ (size ≤ℕ u) = omega in
+            subst (λ r. L u ≤ r) (sym at_a)
+              (elim cases [
+                | inl lo ↦
+                    subst (λ r. r ≤ real va) (sym (beside_lo A B size u lo)) (subst (λ r. A u ≤ r) ea (a_le u lo))
+                | inr hi ↦
+                    subst (λ r. r ≤ real va) (sym (beside_hi A B size u hi))
+                      (≤_trans _ _ _ (subst (λ r. B (u -ℕ size) ≤ r) eb (b_le (u -ℕ size) omega)) down)
+              ]) in
+        let all_lt : (u : ℕ) → u <ℕ ba → L u < L ba =
+          λ u hu.
+            let lo : u <ℕ size = omega in
+            subst₂ (λ p r. p < r) (sym (beside_lo A B size u lo)) (sym (beside_lo A B size ba lba)) (a_lt u hu) in
+        (L, rows, ((omega, all_le), all_lt), at_a, fa))
+
+-- The first best over every token's row, after the final layer norm: the next token.
+pub qnext : (w : Weights) (x last : List Float) (b : ℕ) (v : Float) → Shaped w → length x ≡ 768
+    → NearNormAll x w.ln_f_g w.ln_f_b last → QBest last w.wte 0 50257 b v
+    → (b <ℕ 50257) × NextDone w x b
+qnext w x last b v shaped len (finite, norm) (L, rows, fb, eb, fv) =
+    (fb.0.0, λ tokens t e prefix same.
+      let norm' : NearNorm 768 (vec w.ln_f_g) (vec w.ln_f_b) (vec x) (vec last) =
+        subst (λ m. NearNorm m (vec w.ln_f_g) (vec w.ln_f_b) (vec x) (vec last)) len norm in
+      let r = next_faithful (meaning w) tokens t e (vec x) (vec last) L prefix same norm'
+        (λ u hu. subst (λ k. QNear last w.wte k (L u)) (let h : 0 +ℕ u ≡ u = omega in h) (rows u hu)) in
+      (r.0, r.1, subst (λ M. IsFirstBest 50257 M b) (sym r.2) fb))
+
+mod _ where
+  unfolding follows
+
+  -- A share's first best over the rows not ruled out, with the threshold below its value by 2⁻⁹:
+  -- the first best over all of them.
+  pub sel_best : (x w : List Float) (first count : ℕ) (theta : Float) (b : ℕ) (v : Float)
+      → Selected x w first count theta b v → below theta + bit 9 ≤ real v → QBest x w first count b v
+  sel_best x w first count theta b v (L, rows, lb, eb, fv, each) gap =
+      let le_v : (u : ℕ) → u <ℕ count → L u ≤ L b =
+        λ u hu. subst (λ r. L u ≤ r) (sym eb)
+          (elim (each u hu) [
+            | inl lo ↦ linear (lo & gap) (reify atom)
+            | inr hi ↦ hi.0
+          ]) in
+      let lt_v : (u : ℕ) → u <ℕ b → L u < L b =
+        λ u hu. subst (λ r. L u < r) (sym eb)
+          (elim (each u omega) [
+            | inl lo ↦ by_margin 9 (linear (lo & gap) (reify atom))
+            | inr hi ↦ hi.1 hu
+          ]) in
+      (L, rows, ((lb, le_v), lt_v), eb, fv)
+
+  -- The exact dot stands for itself.
+  pub qnear_exact : (x wte : List Float) (u : ℕ) → QNear x wte u (dot 768 (vec x) (mat 768 wte u))
+  qnear_exact x wte u =
+      let S = sum (λ i. abs (vec x i * mat 768 wte u i)) 768 in
+      let pS : 𝟘 ≤ S = sum_nonneg (λ i. abs (vec x i * mat 768 wte u i)) 768
+        (λ k _. let b = ≤±-abs (vec x k * mat 768 wte u k) in linear (b.0 & b.1) (reify atom)) in
+      (linear pS (reify atom), linear pS (reify atom))
+
+  -- One more row onto a vector.
+  abbrev pub grown : (ℕ → ℝ) → ℕ → ℝ → ℕ → ℝ
+  grown L u X = beside L (λ _. X) u
+
+  pub sel_start : (x wte : List Float) (first : ℕ) (theta : Float) (v : Float) → SelUpto x wte first 0 theta false 0 v
+  sel_start x wte first theta v =
+      (λ _. 𝟘, λ t h. absurd omega, λ e. absurd (false≢true e), λ t h. absurd omega)
+
+  pub sel_cast : (x wte : List Float) (first u : ℕ) (theta : Float) (f f' : Bool) (b b' : ℕ) (v v' : Float)
+      → SelUpto x wte first u theta f b v → f' ≡ f → b' ≡ b → v' ≡ v → SelUpto x wte first u theta f' b' v'
+  sel_cast x wte first u theta f f' b b' v v' h ef eb ev =
+      subst (λ q. SelUpto x wte first u theta f' b' q) (sym ev)
+        (subst (λ q. SelUpto x wte first u theta f' q v) (sym eb)
+          (subst (λ q. SelUpto x wte first u theta q b v) (sym ef) h))
+
+  -- A row cut by its bound.
+  pub sel_prune : (x wte : List Float) (first u : ℕ) (theta : Float) (f : Bool) (b : ℕ) (v : Float)
+      → SelUpto x wte first u theta f b v → (D : ℝ) → QNear x wte (first +ℕ u) D → D ≤ below theta
+      → SelUpto x wte first (u +ℕ 1) theta f b v
+  sel_prune x wte first u theta f b v (L, rows, fd, each) D nD low =
+      let L' = grown L u D in
+      let old : (t : ℕ) → t <ℕ u → L' t ≡ L t = λ t h. beside_lo L (λ _. D) u t h in
+      let new : L' u ≡ D = beside_hi L (λ _. D) u u omega in
+      (L',
+        λ t h. let cases : (t <ℕ u) ⊎ (t ≡ u) = omega in
+          elim cases [
+            | inl lo ↦ subst (λ r. QNear x wte (first +ℕ t) r) (sym (old t lo)) (rows t lo)
+            | inr e ↦ subst (λ k. QNear x wte (first +ℕ k) (L' k)) (sym e) (subst (λ r. QNear x wte (first +ℕ u) r) (sym new) nD)
+          ],
+        λ e. let (lb, eb, fv) = fd e in (omega, old b lb ∙ eb, fv),
+        λ t h. let cases : (t <ℕ u) ⊎ (t ≡ u) = omega in
+          elim cases [
+            | inl lo ↦ subst (λ r. (r ≤ below theta) ⊎ ((f ≡ true) × (r ≤ real v) × (t <ℕ b → r < real v))) (sym (old t lo)) (each t lo)
+            | inr e ↦ inl (subst (λ k. L' k ≤ below theta) (sym e) (subst (λ r. r ≤ below theta) (sym new) low))
+          ])
+
+  -- A kept row that is the new best.
+  pub sel_new : (x wte : List Float) (first u : ℕ) (theta : Float) (f : Bool) (b : ℕ) (v y : Float)
+      → SelUpto x wte first u theta f b v → QNear x wte (first +ℕ u) (real y) → IsFinite y
+      → (f ≡ false) ⊎ ((f ≡ true) × (real v < real y))
+      → SelUpto x wte first (u +ℕ 1) theta true u y
+  sel_new x wte first u theta f b v y (L, rows, fd, each) nY fy up =
+      let L' = grown L u (real y) in
+      let old : (t : ℕ) → t <ℕ u → L' t ≡ L t = λ t h. beside_lo L (λ _. real y) u t h in
+      let new : L' u ≡ real y = beside_hi L (λ _. real y) u u omega in
+      (L',
+        λ t h. let cases : (t <ℕ u) ⊎ (t ≡ u) = omega in
+          elim cases [
+            | inl lo ↦ subst (λ r. QNear x wte (first +ℕ t) r) (sym (old t lo)) (rows t lo)
+            | inr e ↦ subst (λ k. QNear x wte (first +ℕ k) (L' k)) (sym e) (subst (λ r. QNear x wte (first +ℕ u) r) (sym new) nY)
+          ],
+        λ _. (omega, new, fy),
+        λ t h. let cases : (t <ℕ u) ⊎ (t ≡ u) = omega in
+          elim cases [
+            | inl lo ↦
+                subst (λ r. (r ≤ below theta) ⊎ ((true ≡ true) × (r ≤ real y) × (t <ℕ u → r < real y))) (sym (old t lo))
+                  (elim (each t lo) [
+                    | inl low ↦ inl low
+                    | inr hi ↦
+                        elim up [
+                          | inl nf ↦ absurd (false≢true (sym nf ∙ hi.0))
+                          | inr bigger ↦ inr (refl, ≤_of_< _ _ (<_of_≤_of_< _ _ _ hi.1 bigger.1), λ _. <_of_≤_of_< _ _ _ hi.1 bigger.1)
+                        ]
+                  ])
+            | inr e ↦
+                subst (λ k. (L' k ≤ below theta) ⊎ ((true ≡ true) × (L' k ≤ real y) × (k <ℕ u → L' k < real y))) (sym e)
+                  (inr (refl, subst (λ r. r ≤ real y) (sym new) (≤_refl _), λ bad. absurd omega))
+          ])
+
+  -- A kept row that is not above the best so far.
+  pub sel_keep : (x wte : List Float) (first u : ℕ) (theta : Float) (b : ℕ) (v y : Float)
+      → SelUpto x wte first u theta true b v → QNear x wte (first +ℕ u) (real y) → real y ≤ real v
+      → SelUpto x wte first (u +ℕ 1) theta true b v
+  sel_keep x wte first u theta b v y (L, rows, fd, each) nY le =
+      let L' = grown L u (real y) in
+      let old : (t : ℕ) → t <ℕ u → L' t ≡ L t = λ t h. beside_lo L (λ _. real y) u t h in
+      let new : L' u ≡ real y = beside_hi L (λ _. real y) u u omega in
+      let (lb, eb, fv) = fd refl in
+      (L',
+        λ t h. let cases : (t <ℕ u) ⊎ (t ≡ u) = omega in
+          elim cases [
+            | inl lo ↦ subst (λ r. QNear x wte (first +ℕ t) r) (sym (old t lo)) (rows t lo)
+            | inr e ↦ subst (λ k. QNear x wte (first +ℕ k) (L' k)) (sym e) (subst (λ r. QNear x wte (first +ℕ u) r) (sym new) nY)
+          ],
+        λ _. (omega, old b lb ∙ eb, fv),
+        λ t h. let cases : (t <ℕ u) ⊎ (t ≡ u) = omega in
+          elim cases [
+            | inl lo ↦ subst (λ r. (r ≤ below theta) ⊎ ((true ≡ true) × (r ≤ real v) × (t <ℕ b → r < real v))) (sym (old t lo)) (each t lo)
+            | inr e ↦
+                subst (λ k. (L' k ≤ below theta) ⊎ ((true ≡ true) × (L' k ≤ real v) × (k <ℕ b → L' k < real v))) (sym e)
+                  (inr (refl, subst (λ r. r ≤ real v) (sym new) le, λ bad. absurd omega))
+          ])
+
+  pub sel_end : (x wte : List Float) (first count : ℕ) (theta : Float) (b : ℕ) (v : Float)
+      → SelUpto x wte first count theta true b v → Selected x wte first count theta b v
+  sel_end x wte first count theta b v (L, rows, fd, each) =
+      let (lb, eb, fv) = fd refl in
+      (L, rows, lb, eb, fv,
+        λ t h. elim (each t h) [
+          | inl low ↦ inl low
+          | inr hi ↦ inr (hi.1, hi.2)
+        ])

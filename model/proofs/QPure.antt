@@ -1,0 +1,52 @@
+-- Small pieces for the int8 rows: a pushed entry, and sizes of the integer bounds.
+
+use Prim.Native.Nat as Nat
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from native.List use get_or, length, length-append
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use subst, sym, ◌∙◌, ◌≡◌
+from RattleIntegers.Integer use magnitude, pos, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌
+from RattleIntegers.Proofs.Integer use integers
+from Rattle.model.crate.proofs.Nway use before_at, last_at
+from Rattle.model.crate.proofs.QInts use mag-add, mag-mul
+
+-- One more entry pushed on a list whose entries so far hold P.
+pub push_one : {A : Type 0} (P : ℕ → A → Type 1) (xs : List A) (x d : A) (s : ℕ)
+    → length xs ≡ s → ((t : ℕ) → t < s → P t (get_or xs t d)) → P s x
+    → (length (xs ++ (x ∷ [])) ≡ s + 1) × ((t : ℕ) → t < s + 1 → P t (get_or (xs ++ (x ∷ [])) t d))
+push_one P xs x d s len done now =
+    let la = length-append xs (x ∷ []) in
+    (omega, λ t ht.
+        let cases : (t < s) ⊎ (t ≡ s) = omega in
+        elim cases [
+          | inl lo ↦ subst (λ q. P t q) (sym (before_at xs x d t omega)) (done t lo)
+          | inr e ↦ subst (λ q. P t q) (sym (last_at xs x d t (len ∙ sym e))) (subst (λ k. P k x) (sym e) now)
+        ])
+
+pub mag-sub : (m n : ℤ) → magnitude (m -ℤ n) ≤ magnitude m + magnitude n
+mag-sub m n = grind integers
+
+-- 17 · nx + 6732.
+pub jbound : (nx : ℤ) → magnitude nx ≤ 12582912
+    → (magnitude (pos 17 *ℤ nx) ≤ 268435456) × (magnitude ((pos 17 *ℤ nx) +ℤ pos 6732) ≤ 268435456)
+jbound nx h =
+    let m = mag-mul (pos 17) nx in
+    let a = mag-add (pos 17 *ℤ nx) (pos 6732) in
+    (omega, omega)
+
+-- 32 · S ± j ± 17 · a, and their parts.
+pub zbound : (S j a : ℤ) → magnitude S ≤ 1610612736 → magnitude j ≤ 268435456 → magnitude a ≤ 98304
+    → (magnitude (pos 32 *ℤ S) ≤ 68719476736) × (magnitude (pos 17 *ℤ a) ≤ 68719476736)
+      × (magnitude ((pos 32 *ℤ S) -ℤ j) ≤ 68719476736)
+      × (magnitude (((pos 32 *ℤ S) -ℤ j) -ℤ (pos 17 *ℤ a)) ≤ 68719476736)
+      × (magnitude ((pos 32 *ℤ S) +ℤ j) ≤ 68719476736)
+      × (magnitude (((pos 32 *ℤ S) +ℤ j) +ℤ (pos 17 *ℤ a)) ≤ 68719476736)
+zbound S j a hS hj ha =
+    let m1 = mag-mul (pos 32) S in
+    let m2 = mag-mul (pos 17) a in
+    let s1 = mag-sub (pos 32 *ℤ S) j in
+    let s2 = mag-sub ((pos 32 *ℤ S) -ℤ j) (pos 17 *ℤ a) in
+    let a1 = mag-add (pos 32 *ℤ S) j in
+    let a2 = mag-add ((pos 32 *ℤ S) +ℤ j) (pos 17 *ℤ a) in
+    (omega, omega, omega, omega, omega, omega)

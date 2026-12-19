@@ -1227,3 +1227,48 @@ where
         j += 1;
     }
 }
+
+// ---- Exact integer dots of int8 rows, for bounding the logits from above
+
+/// Σᵢ x[i] · q[o + i] over i < 768, exactly: x's integers are at most 2¹⁴ in size and q's are
+/// int8, so the 32-bit sum stays below 768 · 2²¹ < 2³¹. The loop's sums are independent of order,
+/// so it vectorizes.
+#[total]
+pub fn qrow<level l>(x: &[i32], q: &[i8], o: usize) -> i32
+where
+    l >= 1,
+    logic l
+    requires { length x.now ≡ 768 × o + 768 ≤ length q.now }
+    requires small { specs.IntsBelow x.now 16384 }
+    ensures { specs.IDot x.now q.now o result }
+{
+    let mut s = 0i32;
+    let mut i = 0;
+    while i < 768 {
+        s = s + x[i] * (q[o + i] as i32);
+        i += 1;
+    }
+    s
+}
+
+/// `qrow` for two streams x and z at once, reading the row once.
+#[total]
+pub fn qrow2<level l>(x: &[i32], z: &[i32], q: &[i8], o: usize) -> (i32, i32)
+where
+    l >= 1,
+    logic l
+    requires { length x.now ≡ 768 × length z.now ≡ 768 × o + 768 ≤ length q.now }
+    requires small { specs.IntsBelow x.now 16384 × specs.IntsBelow z.now 16384 }
+    ensures { specs.IDot x.now q.now o result.0 × specs.IDot z.now q.now o result.1 }
+{
+    let mut s = 0i32;
+    let mut t = 0i32;
+    let mut i = 0;
+    while i < 768 {
+        let c = q[o + i] as i32;
+        s = s + x[i] * c;
+        t = t + z[i] * c;
+        i += 1;
+    }
+    (s, t)
+}

@@ -7,7 +7,9 @@
 #![targets("x86_64-linux")]
 
 use blocks::{block, block2, block_n, dots_n};
-use kernels::{add, dots, first_best, put_rows};
+use kernels::{add, dot, dots, first_best, put_rows, qrow, qrow2};
+use std::num::MaybeNan;
+use std::num::casts::FloatCast;
 use layout::Weights;
 use norm::layer_norm;
 use std::thread;
@@ -365,13 +367,16 @@ const LOOP_WIDTH: usize = 128;
 /// The positions pos to pos + n − 1 for the n tokens there, and the first best after each: the
 /// blocks by `position` for one, by `position2` for two, and by `position_n` for more, and the
 /// first bests by `next_tokens_n`.
-pub fn pass<level k>(w: &Weights, cache: &mut Vec<f32>, tokens: &[usize], pos: usize) -> (Vec<Vec<f32>>, Vec<usize>)
+pub fn pass<level k>(
+    w: &Weights, q: &[i8], sc: &[f32], aq: &[i32], cache: &mut Vec<f32>, tokens: &[usize], pos: usize,
+) -> (Vec<Vec<f32>>, Vec<usize>)
 where
     k >= 1,
     logic k
     requires { 0 < length tokens.now × length tokens.now ≤ 128 × pos + length tokens.now ≤ 1024 }
     requires vocab { (s : ℕ) → s < length tokens.now → specs.entry tokens.now s < 50257 }
     requires shaped { specs.Shaped w.now }
+    requires quant { specs.Quantized w.now.wte q.now sc.now aq.now }
     requires cache { specs.AllRowsFit cache.old pos }
     ensures { specs.PassDone w.now cache.old cache.new tokens.now pos result.0 result.1 }
     total_if { 2 < this-call.lock_limit }
@@ -381,13 +386,16 @@ where
     let mut best: Vec<usize> = Vec::new();
     if tokens.len() == 1 {
         let x = position(w, cache, tokens[0], pos);
+        let b = next_one_q(w, q, sc, aq, x.as_slice());
         xs.push(x);
-        best = next_tokens_n(w, xs.as_slice());
+        best.push(b);
     } else if tokens.len() == 2 {
         let (x, z) = position2(w, cache, tokens[0], tokens[1], pos);
+        let (b0, b1) = next_two_q(w, q, sc, aq, x.as_slice(), z.as_slice());
         xs.push(x);
         xs.push(z);
-        best = next_tokens_n(w, xs.as_slice());
+        best.push(b0);
+        best.push(b1);
     } else {
         xs = position_n(w, cache, tokens, pos);
         best = next_tokens_n(w, xs.as_slice());
@@ -423,6 +431,7 @@ where
         position(w, &mut cache, token, pos);
         pos += 1;
     }
+    let (q, sc, aq) = quantize(w);
     let mut i = 0;
     let mut width = 2;
     while i < n {
@@ -431,7 +440,7 @@ where
         let big = if width < 32 { most } else if LOOP_WIDTH < n - i { LOOP_WIDTH } else { n - i };
         let token = token_at(prompt, out.as_slice(), pos);
         let d = drafts(prompt, out.as_slice(), pos, token, most, big);
-        let (xs, best) = pass(w, &mut cache, d.as_slice(), pos);
+        let (xs, best) = pass(w, q.as_slice(), sc.as_slice(), aq.as_slice(), &mut cache, d.as_slice(), pos);
         let mut j = 0;
         let mut go = true;
         while go {
@@ -672,4 +681,503 @@ where
         { best_span(xs, w, first + LOGIT_SHARE, count - LOGIT_SHARE, ways - 1) },
     );
     best_join(xs, w, first, LOGIT_SHARE, count - LOGIT_SHARE, a, b)
+}
+
+// ---- One stream's first best from int8 rows. Each token's row of wte is kept also as 768 int8
+// lanes q and a scale sc, and the stream as 768 integers xq and a scale s. The exact integer dot S
+// of xq with a row's lanes then bounds the row's logit from above: 32 times the logit is at most
+// s · sc · (32·S + 17·Σ|xq| + 17·Σ|q| + 6732). A row whose bound falls below the best of the
+// lower bounds cannot be the first best, and only the others get their exact dot. Reading 768
+// bytes of a row instead of 3072 makes the logits of a one-position pass about twice as fast.
+
+/// Row u of wte as int8 lanes q[768u..768u + 767] and its scale, and Σ|q| over the row, or −1
+/// when the row's check fails: then every entry lies within 33/64 · sc of sc · q, and
+/// 2⁻⁶⁰ ≤ sc ≤ 1/16. Entries of q outside the row are kept.
+#[total]
+fn quant_row<level k>(wte: &[f32], q: &mut [i8], u: usize) -> (f32, i32)
+where
+    k >= 1,
+    logic k
+    requires { u < 50257 × length wte.now ≡ 38597376 × length q.old ≡ 38597376 }
+    requires finite { specs.Finites wte.now }
+    ensures { specs.RowDone wte.now q.old q.new u result.0 result.1 }
+{
+    let o = u * 768;
+    let mut m = 0.0f32;
+    let mut i = 0;
+    while i < 768 {
+        let a = wte[o + i];
+        let b = a.mul_add(-1.0f32, 0.0f32);
+        if a > m {
+            m = a;
+        }
+        if b > m {
+            m = b;
+        }
+        i += 1;
+    }
+    let s = m.mul_add(0.007874016f32, 0.0f32);
+    let mut aq = -1i32;
+    if s.is_finite() && 0.0000000000009094947017729282f32 <= s && s <= 0.0625f32 {
+        let inv = MaybeNan::<f32>::from(1.0f32) / MaybeNan::<f32>::from(s);
+        let ns = s.mul_add(-1.0f32, 0.0f32);
+        let lim = s.mul_add(0.5078125f32, 0.0f32);
+        let low = s.mul_add(-0.5078125f32, 0.0f32);
+        let big = s.mul_add(128.0f32, 0.0f32);
+        let nbig = s.mul_add(-128.0f32, 0.0f32);
+        let mut good = true;
+        let mut sum = 0i32;
+        let mut j = 0;
+        while j < 768 {
+            let w = wte[o + j];
+            let t = MaybeNan::<f32>::from(w) * inv;
+            let half = if w < 0.0f32 { MaybeNan::<f32>::from(-0.5f32) } else { MaybeNan::<f32>::from(0.5f32) };
+            let c: i8 = FloatCast::cast(t + half);
+            q[o + j] = c;
+            sum = sum + if c < 0 { -(c as i32) } else { c as i32 };
+            let r = (c as f32).mul_add(ns, w);
+            if !(nbig <= w && w <= big && r <= lim && low <= r) {
+                good = false;
+            }
+            j += 1;
+        }
+        if good {
+            aq = sum;
+        }
+    }
+    (s, aq)
+}
+
+/// Every row by `quant_row`: q, the scales and the sums of Quantized.
+pub fn quantize<level k>(w: &Weights) -> (Vec<i8>, Vec<f32>, Vec<i32>)
+where
+    k >= 1,
+    logic k
+    requires shaped { specs.Shaped w.now }
+    ensures { specs.Quantized w.now.wte result.0 result.1 result.2 }
+    total_if { ⊤ }
+    panics_only_if { ⊥ }
+{
+    let mut q: Vec<i8> = vec![0i8; 38597376];
+    let mut sc: Vec<f32> = Vec::new();
+    let mut aq: Vec<i32> = Vec::new();
+    let mut u = 0;
+    while u < 50257 {
+        let (s, a) = quant_row(w.wte.as_slice(), q.as_mut_slice(), u);
+        sc.push(s);
+        aq.push(a);
+        u += 1;
+    }
+    (q, sc, aq)
+}
+
+/// The stream x as integers xq, each at most 2¹⁴ in size, and a scale s: XQuant, with nx = Σ|xq|.
+/// The first entry says whether the checks held.
+#[total]
+fn quantize_x<level k>(x: &[f32]) -> (bool, Vec<i32>, f32, i64)
+where
+    k >= 1,
+    logic k
+    requires { length x.now ≡ 768 }
+    requires finite { specs.Finites x.now }
+    ensures { result.0 ≡ true → specs.XQuant x.now result.1 result.2 result.3 }
+{
+    let mut m = 0.0f32;
+    let mut i = 0;
+    while i < 768 {
+        let a = x[i];
+        let b = a.mul_add(-1.0f32, 0.0f32);
+        if a > m {
+            m = a;
+        }
+        if b > m {
+            m = b;
+        }
+        i += 1;
+    }
+    let s = m.mul_add(0.0000610389f32, 0.0f32);
+    let mut good = s.is_finite() && 0.0000000000009094947017729282f32 <= s && s <= 1.0f32;
+    let inv = MaybeNan::<f32>::from(1.0f32) / MaybeNan::<f32>::from(s);
+    let ns = s.mul_add(-1.0f32, 0.0f32);
+    let lim = s.mul_add(0.5f32, 0.0f32);
+    let low = s.mul_add(-0.5f32, 0.0f32);
+    let big = s.mul_add(16384.0f32, 0.0f32);
+    let nbig = s.mul_add(-16384.0f32, 0.0f32);
+    let mut xq: Vec<i32> = Vec::new();
+    let mut nx = 0i64;
+    i = 0;
+    while i < 768 {
+        let v = x[i];
+        let t = MaybeNan::<f32>::from(v) * inv;
+        let half = if v < 0.0f32 { MaybeNan::<f32>::from(-0.5f32) } else { MaybeNan::<f32>::from(0.5f32) };
+        let c0: i32 = FloatCast::cast(t + half);
+        let c = if c0 > 16384 { 16384 } else if c0 < -16384 { -16384 } else { c0 };
+        xq.push(c);
+        nx = nx + if c < 0 { (-c) as i64 } else { c as i64 };
+        let r = (c as f32).mul_add(ns, v);
+        if !(nbig <= v && v <= big && r <= lim && low <= r) {
+            good = false;
+        }
+        i += 1;
+    }
+    (good, xq, s, nx)
+}
+
+/// The exact integer dots of xq with rows first to first + count − 1 of q.
+#[total]
+fn approx_rows<level k>(xq: &[i32], q: &[i8], first: usize, count: usize) -> Vec<i64>
+where
+    k >= 1,
+    logic k
+    requires { length xq.now ≡ 768 × first + count ≤ 50257 × length q.now ≡ 38597376 }
+    requires small { specs.SmallInts xq.now }
+    ensures { specs.RowDots xq.now q.now first count result }
+{
+    let mut zs: Vec<i64> = Vec::new();
+    let mut u = 0;
+    while u < count {
+        zs.push(qrow(xq, q, (first + u) * 768) as i64);
+        u += 1;
+    }
+    zs
+}
+
+/// `approx_rows` for two streams at once, each row read once.
+#[total]
+fn approx_rows2<level k>(xq: &[i32], zq: &[i32], q: &[i8], first: usize, count: usize) -> (Vec<i64>, Vec<i64>)
+where
+    k >= 1,
+    logic k
+    requires { length xq.now ≡ 768 × length zq.now ≡ 768 × first + count ≤ 50257 × length q.now ≡ 38597376 }
+    requires small { specs.SmallInts xq.now × specs.SmallInts zq.now }
+    ensures { specs.RowDots xq.now q.now first count result.0 × specs.RowDots zq.now q.now first count result.1 }
+{
+    let mut zx: Vec<i64> = Vec::new();
+    let mut zz: Vec<i64> = Vec::new();
+    let mut u = 0;
+    while u < count {
+        let (a, b) = qrow2(xq, zq, q, (first + u) * 768);
+        zx.push(a as i64);
+        zz.push(b as i64);
+        u += 1;
+    }
+    (zx, zz)
+}
+
+/// s · sc · z in f64, where z, at most 2⁴⁰, is exact: within 1/16 of it where it lies within 2¹⁷.
+#[total]
+fn upper<level k>(z: i64, sc: f32, s: f32) -> f64
+where
+    k >= 1,
+    logic k
+    requires { specs.Scales z sc s }
+    ensures { specs.UpperOf z sc s result }
+{
+    (z as f64).mul_add(sc as f64, 0.0f64).mul_add(s as f64, 0.0f64)
+}
+
+/// The best of the rows' lower bounds s · sc · (32·S − 17·nx − 6732 − 17·a), over the rows whose
+/// check held, and −2¹⁷: rows whose upper bound falls below it cannot be the first best. Nothing
+/// rests on it being right: qselect checks what it keeps against it.
+#[total]
+fn qtheta<level k>(
+    s: f32, nx: i64, sc: &[f32], aq: &[i32], first: usize, count: usize, zs: &[i64],
+) -> f64
+where
+    k >= 1,
+    logic k
+    requires { first + count ≤ 50257 × length sc.now ≡ 50257 × length aq.now ≡ 50257 }
+    requires bounds { specs.Bounds s nx sc.now aq.now first count zs.now }
+{
+    let jx = 17 * nx + 6732;
+    let mut theta = -131072.0f64;
+    let mut u = 0;
+    while u < count {
+        let a = aq[first + u];
+        if a >= 0 {
+            let lo = upper(32 * zs[u] - jx - 17 * (a as i64), sc[first + u], s);
+            if lo > theta {
+                theta = lo;
+            }
+        }
+        u += 1;
+    }
+    theta
+}
+
+/// The first of the best exact dots of rows first to first + count − 1 of wte against lx, over
+/// the rows that its int8 lanes cannot rule out: those whose upper bound reaches theta. The first
+/// entry says whether any row was left.
+#[total]
+fn qselect<level k>(
+    lx: &[f32], xq: &[i32], s: f32, nx: i64, q: &[i8], sc: &[f32], aq: &[i32], wte: &[f32],
+    first: usize, count: usize, zs: &[i64], theta: f64,
+) -> (bool, usize, f32)
+where
+    k >= 1,
+    logic k
+    requires { 0 < count × first + count ≤ 50257 × length lx.now ≡ 768 }
+    requires fits { specs.RowsFit lx.now wte.now 768 (first + count) }
+    requires quant { specs.Quantized wte.now q.now sc.now aq.now }
+    requires xq { specs.XQuant lx.now xq.now s nx }
+    requires dots { specs.RowDots xq.now q.now first count zs.now }
+    requires theta { specs.Finite theta }
+    ensures { result.0 ≡ true → specs.Selected lx.now wte.now first count theta result.1 result.2 }
+{
+    let jx = 17 * nx + 6732;
+    let mut found = false;
+    let mut b = 0;
+    let mut bv = 0.0f32;
+    let mut u = 0;
+    while u < count {
+        let a = aq[first + u];
+        let mut keep = true;
+        if a >= 0 {
+            let p = upper(32 * zs[u] + jx + 17 * (a as i64), sc[first + u], s);
+            if p <= theta {
+                keep = false;
+            }
+        }
+        if keep {
+            let y = dot(lx, 0, 1, wte, (first + u) * 768, 1, 768);
+            if !found || y > bv {
+                found = true;
+                b = u;
+                bv = y;
+            }
+        }
+        u += 1;
+    }
+    (found, b, bv)
+}
+
+/// The first best of rows first to first + count − 1 of wte against lx, counted from first, and
+/// its value: from the int8 rows, with theta the best of the rows' lower bounds, where the checks
+/// hold; else from every row's exact dot.
+#[total]
+fn qbest_part<level k>(
+    lx: &[f32], xq: &[i32], s: f32, nx: i64, q: &[i8], sc: &[f32], aq: &[i32], wte: &[f32],
+    first: usize, count: usize,
+) -> (usize, f32)
+where
+    k >= 1,
+    logic k
+    requires { 0 < count × count ≤ 65536 × first + count ≤ 50257 × length lx.now ≡ 768 }
+    requires fits { specs.RowsFit lx.now wte.now 768 (first + count) }
+    requires quant { specs.Quantized wte.now q.now sc.now aq.now }
+    requires xq { specs.XQuant lx.now xq.now s nx }
+    ensures { specs.QBest lx.now wte.now first count result.0 result.1 }
+{
+    let zs = approx_rows(xq, q, first, count);
+    qfinish(lx, xq, s, nx, q, sc, aq, wte, first, count, zs.as_slice())
+}
+
+/// The rest of `qbest_part`, given the rows' integer dots zs.
+#[total]
+fn qfinish<level k>(
+    lx: &[f32], xq: &[i32], s: f32, nx: i64, q: &[i8], sc: &[f32], aq: &[i32], wte: &[f32],
+    first: usize, count: usize, zs: &[i64],
+) -> (usize, f32)
+where
+    k >= 1,
+    logic k
+    requires { 0 < count × count ≤ 65536 × first + count ≤ 50257 × length lx.now ≡ 768 }
+    requires fits { specs.RowsFit lx.now wte.now 768 (first + count) }
+    requires quant { specs.Quantized wte.now q.now sc.now aq.now }
+    requires xq { specs.XQuant lx.now xq.now s nx }
+    requires dots { specs.RowDots xq.now q.now first count zs.now }
+    ensures { specs.QBest lx.now wte.now first count result.0 result.1 }
+{
+    let theta = qtheta(s, nx, sc, aq, first, count, zs);
+    if theta.is_finite() && -131072.0f64 <= theta && theta <= 131072.0f64 {
+        let (found, b, bv) = qselect(lx, xq, s, nx, q, sc, aq, wte, first, count, zs, theta);
+        if found {
+            let t2 = theta.mul_add(0.03125f64, 0.0078125f64);
+            if t2 <= bv as f64 {
+                return (b, bv);
+            }
+        }
+    }
+    let mut ys = vec![0.0f32; count];
+    dots(lx, wte, first, ys.as_mut_slice());
+    let c = first_best(ys.as_slice());
+    (c, ys[c])
+}
+
+/// `qbest_part` for two streams: the rows' integer dots by `approx_rows2`.
+#[total]
+fn qbest_part2<level k>(
+    lx: &[f32], xq: &[i32], s: f32, nx: i64, lz: &[f32], zq: &[i32], s2: f32, nz: i64,
+    q: &[i8], sc: &[f32], aq: &[i32], wte: &[f32], first: usize, count: usize,
+) -> ((usize, f32), (usize, f32))
+where
+    k >= 1,
+    logic k
+    requires { 0 < count × count ≤ 65536 × first + count ≤ 50257 × length lx.now ≡ 768 × length lz.now ≡ 768 }
+    requires fits { specs.RowsFit lx.now wte.now 768 (first + count) × specs.RowsFit lz.now wte.now 768 (first + count) }
+    requires quant { specs.Quantized wte.now q.now sc.now aq.now }
+    requires xq { specs.XQuant lx.now xq.now s nx × specs.XQuant lz.now zq.now s2 nz }
+    ensures { specs.QBest lx.now wte.now first count result.0.0 result.0.1 × specs.QBest lz.now wte.now first count result.1.0 result.1.1 }
+{
+    let (zx, zz) = approx_rows2(xq, zq, q, first, count);
+    let a = qfinish(lx, xq, s, nx, q, sc, aq, wte, first, count, zx.as_slice());
+    let b = qfinish(lz, zq, s2, nz, q, sc, aq, wte, first, count, zz.as_slice());
+    (a, b)
+}
+
+/// `qbest_part2` on `ways` threads, shared as in `qbest_span`.
+fn qbest_span2<level k>(
+    lx: &[f32], xq: &[i32], s: f32, nx: i64, lz: &[f32], zq: &[i32], s2: f32, nz: i64,
+    q: &[i8], sc: &[f32], aq: &[i32], wte: &[f32], first: usize, count: usize, ways: usize,
+) -> ((usize, f32), (usize, f32))
+where
+    k >= 1,
+    logic k
+    requires { 0 < ways × 7180 * (ways - 1) < count × count ≤ 65536 × first + count ≤ 50257 × length lx.now ≡ 768 × length lz.now ≡ 768 }
+    requires fits { specs.RowsFit lx.now wte.now 768 (first + count) × specs.RowsFit lz.now wte.now 768 (first + count) }
+    requires quant { specs.Quantized wte.now q.now sc.now aq.now }
+    requires xq { specs.XQuant lx.now xq.now s nx × specs.XQuant lz.now zq.now s2 nz }
+    ensures { specs.QBest lx.now wte.now first count result.0.0 result.0.1 × specs.QBest lz.now wte.now first count result.1.0 result.1.1 }
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    if ways == 1 {
+        return qbest_part2(lx, xq, s, nx, lz, zq, s2, nz, q, sc, aq, wte, first, count);
+    }
+    let (a, b) = thread::join(
+        ||
+            requires {
+                (first.now + 7180 ≤ 50257) × (length lx.now ≡ 768) × (length lz.now ≡ 768)
+                  × specs.RowsFit lx.now wte.now 768 (first.now + 7180) × specs.RowsFit lz.now wte.now 768 (first.now + 7180)
+                  × specs.Quantized wte.now q.now sc.now aq.now
+                  × specs.XQuant lx.now xq.now s.now nx.now × specs.XQuant lz.now zq.now s2.now nz.now
+            }
+            ensures { specs.QBest lx.now wte.now first.now 7180 result.0.0 result.0.1 × specs.QBest lz.now wte.now first.now 7180 result.1.0 result.1.1 }
+            total_if { ⊤ }
+            panics_only_if { ⊥ }
+        { qbest_part2(lx, xq, s, nx, lz, zq, s2, nz, q, sc, aq, wte, first, LOGIT_SHARE) },
+        ||
+            requires {
+                (1 < ways.now) × (7180 * (ways.now - 1) < count.now) × (count.now ≤ 65536)
+                  × (first.now + count.now ≤ 50257) × (length lx.now ≡ 768) × (length lz.now ≡ 768)
+                  × specs.RowsFit lx.now wte.now 768 (first.now + count.now) × specs.RowsFit lz.now wte.now 768 (first.now + count.now)
+                  × specs.Quantized wte.now q.now sc.now aq.now
+                  × specs.XQuant lx.now xq.now s.now nx.now × specs.XQuant lz.now zq.now s2.now nz.now
+            }
+            ensures { specs.QBest lx.now wte.now (first.now + 7180) (count.now - 7180) result.0.0 result.0.1 × specs.QBest lz.now wte.now (first.now + 7180) (count.now - 7180) result.1.0 result.1.1 }
+            total_if { 2 < this-call.lock_limit }
+            panics_only_if { ⊥ }
+        { qbest_span2(lx, xq, s, nx, lz, zq, s2, nz, q, sc, aq, wte, first + LOGIT_SHARE, count - LOGIT_SHARE, ways - 1) },
+    );
+    let x = if b.0.1 > a.0.1 { (LOGIT_SHARE + b.0.0, b.0.1) } else { a.0 };
+    let z = if b.1.1 > a.1.1 { (LOGIT_SHARE + b.1.0, b.1.1) } else { a.1 };
+    (x, z)
+}
+
+/// `qbest_part` on `ways` threads: this one takes the last share, and each of the others
+/// LOGIT_SHARE rows.
+fn qbest_span<level k>(
+    lx: &[f32], xq: &[i32], s: f32, nx: i64, q: &[i8], sc: &[f32], aq: &[i32], wte: &[f32],
+    first: usize, count: usize, ways: usize,
+) -> (usize, f32)
+where
+    k >= 1,
+    logic k
+    requires { 0 < ways × 7180 * (ways - 1) < count × count ≤ 65536 × first + count ≤ 50257 × length lx.now ≡ 768 }
+    requires fits { specs.RowsFit lx.now wte.now 768 (first + count) }
+    requires quant { specs.Quantized wte.now q.now sc.now aq.now }
+    requires xq { specs.XQuant lx.now xq.now s nx }
+    ensures { specs.QBest lx.now wte.now first count result.0 result.1 }
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    if ways == 1 {
+        return qbest_part(lx, xq, s, nx, q, sc, aq, wte, first, count);
+    }
+    let (a, b) = thread::join(
+        ||
+            requires {
+                (first.now + 7180 ≤ 50257) × (length lx.now ≡ 768)
+                  × specs.RowsFit lx.now wte.now 768 (first.now + 7180)
+                  × specs.Quantized wte.now q.now sc.now aq.now × specs.XQuant lx.now xq.now s.now nx.now
+            }
+            ensures { specs.QBest lx.now wte.now first.now 7180 result.0 result.1 }
+            total_if { ⊤ }
+            panics_only_if { ⊥ }
+        { qbest_part(lx, xq, s, nx, q, sc, aq, wte, first, LOGIT_SHARE) },
+        ||
+            requires {
+                (1 < ways.now) × (7180 * (ways.now - 1) < count.now) × (count.now ≤ 65536)
+                  × (first.now + count.now ≤ 50257) × (length lx.now ≡ 768)
+                  × specs.RowsFit lx.now wte.now 768 (first.now + count.now)
+                  × specs.Quantized wte.now q.now sc.now aq.now × specs.XQuant lx.now xq.now s.now nx.now
+            }
+            ensures { specs.QBest lx.now wte.now (first.now + 7180) (count.now - 7180) result.0 result.1 }
+            total_if { 2 < this-call.lock_limit }
+            panics_only_if { ⊥ }
+        { qbest_span(lx, xq, s, nx, q, sc, aq, wte, first + LOGIT_SHARE, count - LOGIT_SHARE, ways - 1) },
+    );
+    if b.1 > a.1 {
+        (LOGIT_SHARE + b.0, b.1)
+    } else {
+        a
+    }
+}
+
+/// The next token after the stream x, after the last block: the final layer norm, then the first
+/// best logit from the int8 rows where the stream's checks hold, else from every row's exact dot.
+pub fn next_one_q<level k>(w: &Weights, q: &[i8], sc: &[f32], aq: &[i32], x: &[f32]) -> usize
+where
+    k >= 1,
+    logic k
+    requires shaped { specs.Shaped w.now }
+    requires quant { specs.Quantized w.now.wte q.now sc.now aq.now }
+    requires input { specs.StreamFits 12 x.now }
+    ensures { (result < 50257) × specs.NextDone w.now x.now result }
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    let mut lx = vec![0.0f32; 768];
+    layer_norm(x, w.ln_f_g.as_slice(), w.ln_f_b.as_slice(), lx.as_mut_slice());
+    let (good, xq, s, nx) = quantize_x(lx.as_slice());
+    if good {
+        let found = qbest_span(lx.as_slice(), xq.as_slice(), s, nx, q, sc, aq, w.wte.as_slice(), 0, 50257, THREADS);
+        found.0
+    } else {
+        let mut ls: Vec<Vec<f32>> = Vec::new();
+        ls.push(lx);
+        let found = best_span(ls.as_slice(), w.wte.as_slice(), 0, 50257, THREADS);
+        found.0[0]
+    }
+}
+
+/// `next_one_q` for two streams x and z at once.
+pub fn next_two_q<level k>(w: &Weights, q: &[i8], sc: &[f32], aq: &[i32], x: &[f32], z: &[f32]) -> (usize, usize)
+where
+    k >= 1,
+    logic k
+    requires shaped { specs.Shaped w.now }
+    requires quant { specs.Quantized w.now.wte q.now sc.now aq.now }
+    requires input { specs.StreamFits 12 x.now × specs.StreamFits 12 z.now }
+    ensures { (result.0 < 50257) × specs.NextDone w.now x.now result.0 × (result.1 < 50257) × specs.NextDone w.now z.now result.1 }
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    let mut lx = vec![0.0f32; 768];
+    layer_norm(x, w.ln_f_g.as_slice(), w.ln_f_b.as_slice(), lx.as_mut_slice());
+    let mut lz = vec![0.0f32; 768];
+    layer_norm(z, w.ln_f_g.as_slice(), w.ln_f_b.as_slice(), lz.as_mut_slice());
+    let (gx, xq, s, nx) = quantize_x(lx.as_slice());
+    let (gz, zq, s2, nz) = quantize_x(lz.as_slice());
+    if gx && gz {
+        let found = qbest_span2(lx.as_slice(), xq.as_slice(), s, nx, lz.as_slice(), zq.as_slice(), s2, nz,
+          q, sc, aq, w.wte.as_slice(), 0, 50257, THREADS);
+        (found.0.0, found.1.0)
+    } else {
+        let mut ls: Vec<Vec<f32>> = Vec::new();
+        ls.push(lx);
+        ls.push(lz);
+        let found = best_span(ls.as_slice(), w.wte.as_slice(), 0, 50257, THREADS);
+        (found.0[0], found.0[1])
+    }
 }

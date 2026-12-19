@@ -4,6 +4,7 @@ from native.List use get_or, length
 from std.List use List, []
 from std.Path use ◌≡◌
 from std.Logic use ◌⊎◌
+from std.Bool use Bool, true
 from reals.Field.CompleteField use abs
 from reals.Field.Sum use sum
 from vespr.Faithful use Faithful, IsFirstBest, Near, NearAdd, NearSoftmax, Trace, FaithfulContinuation, sum_tol
@@ -20,6 +21,9 @@ pub from Rattle.kernels.specs use NearRowsAt, RowsFit
 from Rattle.layout.specs use block_meaning, meaning
 pub from Rattle.layout.specs use BlockShaped, Shaped
 from Rattle.layout.types use Block, Weights
+from Rattle.lemmas.specs.Prelude use rat, 𝟘, 𝟙, ◌+◌ as ◌+ℝ◌, ◌<◌ as ◌<ℝ◌, ◌-◌ as ◌-ℝ◌, ◌//◌, ◌≤±◌
+from RattleIntegers.Integer use magnitude, pos as ipos, ℤ, ◌≤ℤ◌
+from Rattle.kernels.specs use IDot, IntsBelow, iget, mat, zr
 pub from Rattle.blocks.specs use
     CacheFits, StreamFits, cache_size, qkv_bound, row, stream_bound, nth
 
@@ -168,3 +172,136 @@ abbrev pub BestRows : (x w : List Float) (first count b : ℕ) (v : Float) → T
 BestRows x w first count b v =
     (ys : List Float) × (length ys ≡ count) × NearRowsAt x w 768 first count ys × FirstBest ys b
       × (get_or ys b zero ≡ v)
+
+-- ---- First bests from int8 rows
+
+-- Entry i of a list of integers, as a real.
+abbrev pub qv : List ℤ → ℕ → ℝ
+qv xs i = zr (iget xs i)
+
+-- Row u of wte against its int8 lanes from q and its scale sc: every entry within 33/64 · sc of
+-- sc · q, sc between 2⁻⁴⁰ and 1/16, and a, at most 98304, at least Σ|q| over the row.
+abbrev pub QRow : (wte : List Float) (q : List ℤ) (sc : Float) (a : ℤ) (u : ℕ) → Type 0
+QRow wte q sc a u =
+    IsFinite sc × (rat (1 // 1099511627776) ≤ℝ real sc) × (real sc ≤ℝ rat (1 // 16))
+      × (magnitude a ≤ 98304) × (sum (λ k. whole (magnitude (iget q (u * 768 + k)))) 768 ≤ℝ zr a)
+      × ((k : ℕ) → k < 768 → real (get_or wte (u * 768 + k) zero) -ℝ real sc *ℝ qv q (u * 768 + k)
+          ≤± rat (33 // 64) *ℝ real sc)
+
+-- Every row of wte with int8 lanes in q, its scale in sc, and in aq its lanes' size or, where
+-- the row's check failed, a negative number.
+abbrev pub Quantized : (wte : List Float) (q : List ℤ) (sc : List Float) (aq : List ℤ) → Type 0
+Quantized wte q sc aq =
+    (length q ≡ 38597376) × (length sc ≡ 50257) × (length aq ≡ 50257)
+      × ((u : ℕ) → u < 50257 → ipos 0 ≤ℤ iget aq u → QRow wte q (get_or sc u zero) (iget aq u) u)
+
+-- The stream x as integers xq of at most 2¹⁴ and a scale s: every entry within 17/32 · s of
+-- s · xq, s between 2⁻⁴⁰ and 1, and nx, at most 768 · 2¹⁴, at least Σ|xq|.
+abbrev pub XQuant : (x : List Float) (xq : List ℤ) (s : Float) (nx : ℤ) → Type 0
+XQuant x xq s nx =
+    (length xq ≡ 768) × IntsBelow xq 16384 × IsFinite s
+      × (rat (1 // 1099511627776) ≤ℝ real s) × (real s ≤ℝ 𝟙)
+      × (magnitude nx ≤ 12582912) × (sum (λ k. whole (magnitude (iget xq k))) 768 ≤ℝ zr nx)
+      × ((k : ℕ) → k < 768 → real (get_or x k zero) -ℝ real s *ℝ qv xq k ≤± rat (17 // 32) *ℝ real s)
+
+-- zs holds the exact integer dots of xq with rows first to first + count − 1 of q.
+abbrev pub RowDots : (xq q : List ℤ) (first count : ℕ) (zs : List ℤ) → Type 1
+RowDots xq q first count zs = (length zs ≡ count) × ((u : ℕ) → u < count → IDot xq q ((first + u) * 768) (iget zs u))
+
+-- What `upper` takes: finite scales between 0 and 1 and an integer of at most 2⁴⁰.
+abbrev pub Scales : ℤ → Float → Float → Type 0
+Scales z sc s =
+    IsFinite sc × IsFinite s × (𝟘 ≤ℝ real sc) × (real sc ≤ℝ 𝟙) × (𝟘 ≤ℝ real s) × (real s ≤ℝ 𝟙)
+      × (magnitude z ≤ 1099511627776)
+
+-- p is finite and bounds s · sc · z from above, within 1/16.
+abbrev pub UpperOf : ℤ → Float → Float → Float → Type 0
+UpperOf z sc s p = IsFinite p × (real s *ℝ real sc *ℝ zr z ≤ℝ real p +ℝ rat (1 // 16))
+
+-- l stands for row u of wte against x: within the Spec's tolerance of their dot.
+abbrev pub QNear : (x wte : List Float) (u : ℕ) (l : ℝ) → Type 0
+QNear x wte u l = Near (sum_tol 768 (sum (λ i. abs (vec x i *ℝ mat 768 wte u i)) 768)) l (dot 768 (vec x) (mat 768 wte u))
+
+-- Rows first to first + count − 1 of wte against x have their first best at b, counted from
+-- first, and v there: some reals near those rows have their first best at b, which is v.
+abbrev pub QBest : (x wte : List Float) (first count b : ℕ) (v : Float) → Type 1
+QBest x wte first count b v =
+    (L : ℕ → ℝ) × ((u : ℕ) → u < count → QNear x wte (first + u) (L u)) × IsFirstBest count L b
+      × (L b ≡ real v) × IsFinite v
+
+-- The threshold that theta stands for: rows whose bound is at most θ are at most θ/32 + 2⁻⁹.
+abbrev pub below : Float → ℝ
+below theta = real theta *ℝ rat (1 // 32) +ℝ rat (1 // 512)
+
+-- As QBest, but only over the rows not below theta's threshold, the others below it.
+abbrev pub Selected : (x wte : List Float) (first count : ℕ) (theta : Float) (b : ℕ) (v : Float) → Type 1
+Selected x wte first count theta b v =
+    (L : ℕ → ℝ) × ((u : ℕ) → u < count → QNear x wte (first + u) (L u)) × (b < count)
+      × (L b ≡ real v) × IsFinite v
+      × ((u : ℕ) → u < count → (L u ≤ℝ below theta) ⊎ ((L u ≤ℝ real v) × (u < b → L u <ℝ real v)))
+
+-- Names the contracts use.
+abbrev pub Finite : Float → Type 0
+Finite x = IsFinite x
+
+abbrev pub Finites : List Float → Type 0
+Finites xs = AllFinite xs
+
+abbrev pub SmallInts : List ℤ → Type 0
+SmallInts xs = IntsBelow xs 16384
+
+-- quant_row's work on row u: q changed only within the row, and where a is not negative, the
+-- row's lanes, scale and size.
+abbrev pub RowDone : (wte : List Float) (qold qnew : List ℤ) (u : ℕ) (sc : Float) (a : ℤ) → Type 0
+RowDone wte qold qnew u sc a =
+    (length qnew ≡ length qold)
+      × ((i : ℕ) → (i < u * 768) ⊎ (u * 768 + 768 ≤ i) → iget qnew i ≡ iget qold i)
+      × (ipos 0 ≤ℤ a → QRow wte qnew sc a u)
+
+-- What qtheta needs to stay in range: s finite and not negative, nx and the integer dots small,
+-- and where a row's size is not negative, its scale finite and not negative and its size small.
+abbrev pub Bounds : (s : Float) (nx : ℤ) (sc : List Float) (aq : List ℤ) (first count : ℕ) (zs : List ℤ) → Type 0
+Bounds s nx sc aq first count zs =
+    IsFinite s × (𝟘 ≤ℝ real s) × (real s ≤ℝ 𝟙) × (magnitude nx ≤ 12582912) × (length zs ≡ count)
+      × ((u : ℕ) → u < count → magnitude (iget zs u) ≤ 1610612736)
+      × ((u : ℕ) → u < count → ipos 0 ≤ℤ iget aq (first + u)
+          → IsFinite (get_or sc (first + u) zero) × (𝟘 ≤ℝ real (get_or sc (first + u) zero))
+            × (real (get_or sc (first + u) zero) ≤ℝ 𝟙) × (magnitude (iget aq (first + u)) ≤ 98304))
+
+-- qselect after rows first to first + u − 1: reals near those rows, and, where found, b among
+-- them with its value v; every row is below theta's threshold or, where found, at most v, and
+-- below v before b.
+abbrev pub SelUpto : (x wte : List Float) (first u : ℕ) (theta : Float) (found : Bool) (b : ℕ) (v : Float) → Type 1
+SelUpto x wte first u theta found b v =
+    (L : ℕ → ℝ) × ((t : ℕ) → t < u → QNear x wte (first + t) (L t))
+      × (found ≡ true → (b < u) × (L b ≡ real v) × IsFinite v)
+      × ((t : ℕ) → t < u
+          → (L t ≤ℝ below theta) ⊎ ((found ≡ true) × (L t ≤ℝ real v) × (t < b → L t <ℝ real v)))
+
+-- quantize_x after i entries: xq holds them, each at most 2¹⁴, nx their sizes' sum, and while good,
+-- s in range and each entry near s · xq.
+abbrev pub XQUpto : (x : List Float) (xq : List ℤ) (s : Float) (nx : ℤ) (good : Bool) (i : ℕ) → Type 0
+XQUpto x xq s nx good i =
+    (i ≤ 768) × (length xq ≡ i) × ((k : ℕ) → k < i → magnitude (iget xq k) ≤ 16384)
+      × (magnitude nx ≤ 16384 * i) × (zr nx ≤ℝ sum (λ k. whole (magnitude (iget xq k))) i)
+      × (sum (λ k. whole (magnitude (iget xq k))) i ≤ℝ zr nx)
+      × (good ≡ true → IsFinite s × (rat (1 // 1099511627776) ≤ℝ real s) × (real s ≤ℝ 𝟙))
+      × (good ≡ true → (k : ℕ) → k < i → real (get_or x k zero) -ℝ real s *ℝ qv xq k ≤± rat (17 // 32) *ℝ real s)
+
+-- quant_row after j entries of the row at o: q as before outside o to o + j − 1, those entries at
+-- most 128 in size and their sizes' sum at most a, and while good, each near s · q.
+abbrev pub RowUpto : (wte : List Float) (qold q : List ℤ) (o : ℕ) (s : Float) (a : ℤ) (good : Bool) (j : ℕ) → Type 0
+RowUpto wte qold q o s a good j =
+    (j ≤ 768) × (length q ≡ length qold)
+      × ((i : ℕ) → (i < o) ⊎ (o + j ≤ i) → iget q i ≡ iget qold i)
+      × ((k : ℕ) → k < j → magnitude (iget q (o + k)) ≤ 128)
+      × (magnitude a ≤ 128 * j)
+      × (sum (λ k. whole (magnitude (iget q (o + k)))) j ≤ℝ zr a)
+      × (good ≡ true → (k : ℕ) → k < j
+          → real (get_or wte (o + k) zero) -ℝ real s *ℝ qv q (o + k) ≤± rat (33 // 64) *ℝ real s)
+
+-- quantize after u rows: Quantized for those rows.
+abbrev pub QUpto : (wte : List Float) (q : List ℤ) (sc : List Float) (aq : List ℤ) (u : ℕ) → Type 0
+QUpto wte q sc aq u =
+    (u ≤ 50257) × (length q ≡ 38597376) × (length sc ≡ u) × (length aq ≡ u)
+      × ((v : ℕ) → v < u → ipos 0 ≤ℤ iget aq v → QRow wte q (get_or sc v zero) (iget aq v) v)

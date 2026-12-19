@@ -1,0 +1,47 @@
+-- A row that qselect cuts: its dot is at most theta's threshold.
+
+use Prim.Native.Nat as Nat
+from Prim.Native.Nat use ℕ
+from Rattle.lemmas.specs.Prelude use ap, atom, follows, linear, of_≡, rat, sym, to_≡, ℝ, ℝ_field, 𝟘, ◌&◌, ◌*◌, ◌+◌, ◌//◌, ◌∙◌, ◌≡◌, ◌≤◌, Float, List
+from Rattle.kernels.specs use IDot, iget, mat, real, vec, zr
+from Rattle.model.crate.proofs.QFloat use zr_size
+from Rattle.lemmas.specs.Prelude use abs, abs-≤, whole, ≤_trans
+from RattleIntegers.Integer use magnitude
+from reals.Field.Sum use sum, sum_mono
+from Rattle.model.specs use QRow, UpperOf, XQuant, below, qv
+from Rattle.model.crate.proofs.QBound use prune_core
+from Rattle.model.crate.proofs.QInts use zr-add, zr-mul
+from RattleIntegers.Integer use pos, ℤ, ◌*ℤ◌, ◌+ℤ◌
+from vespr.Linear use dot
+
+mod _ where
+  unfolding follows
+
+  pub prune_row : (lx wte : List Float) (xq q : List ℤ) (sc s p theta : Float) (a nx S j : ℤ) (u : ℕ)
+      → QRow wte q sc a u → XQuant lx xq s nx → IDot xq q (u Nat.* 768) S
+      → j ≡ (pos 17 *ℤ nx) +ℤ pos 6732
+      → UpperOf (((pos 32 *ℤ S) +ℤ j) +ℤ (pos 17 *ℤ a)) sc s p
+      → real p ≤ real theta
+      → dot 768 (vec lx) (mat 768 wte u) ≤ below theta
+  unfolding dot
+  prune_row lx wte xq q sc s p theta a nx S j u (fsc, sclo, schi, ma, sa, rw) (lxq, small, fs, slo, shi, mnx, snx, rx) (eS, mS) ej (fp, up) pt =
+      let ps : 𝟘 ≤ real s = linear slo (reify atom) in
+      let pc : 𝟘 ≤ real sc = linear sclo (reify atom) in
+      let z1 = zr-add ((pos 32 *ℤ S) +ℤ j) (pos 17 *ℤ a) in
+      let z2 = zr-add (pos 32 *ℤ S) j in
+      let z3 = zr-mul (pos 32) S in
+      let z4 = zr-mul (pos 17) a in
+      let z5 = ap zr ej ∙ zr-add (pos 17 *ℤ nx) (pos 6732) in
+      let z6 = zr-mul (pos 17) nx in
+      let eZ : zr (((pos 32 *ℤ S) +ℤ j) +ℤ (pos 17 *ℤ a))
+          ≡ rat (32 // 1) * zr S + (rat (17 // 1) * zr nx + rat (6732 // 1)) + rat (17 // 1) * zr a =
+        to_≡ (linear (of_≡ z1 & of_≡ z2 & of_≡ z3 & of_≡ z4 & of_≡ z5 & of_≡ z6) (reify atom)) in
+      let sa' : sum (λ k. abs (qv q (u Nat.* 768 Nat.+ k))) 768 ≤ zr a =
+        ≤_trans _ _ _ (sum_mono (λ k. abs (qv q (u Nat.* 768 Nat.+ k))) (λ k. whole (magnitude (iget q (u Nat.* 768 Nat.+ k)))) 768
+          (λ k _. abs-≤ _ _ (zr_size (iget q (u Nat.* 768 Nat.+ k))))) sa in
+      let snx' : sum (λ k. abs (qv xq k)) 768 ≤ zr nx =
+        ≤_trans _ _ _ (sum_mono (λ k. abs (qv xq k)) (λ k. whole (magnitude (iget xq k))) 768
+          (λ k _. abs-≤ _ _ (zr_size (iget xq k)))) snx in
+      prune_core (vec lx) (qv xq) (mat 768 wte u) (λ k. qv q (u Nat.* 768 Nat.+ k))
+        (real s) (real sc) (zr a) (zr nx) (zr S) (zr (((pos 32 *ℤ S) +ℤ j) +ℤ (pos 17 *ℤ a))) (real p) (real theta)
+        ps pc rx rw sa' snx' (sym eS) eZ up pt

@@ -1,0 +1,96 @@
+-- quantize_x's loop: one more entry, and the whole stream.
+
+use Prim.Native.Nat as Nat
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌*◌, ◌<◌, ◌≤◌
+from native.List use get_or, length, length-append
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Bool use Bool, false, true, false≢true
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from Rattle.lemmas.specs.Prelude use
+    atom, follows, linear, of_≡, rat, to_≡, whole, ℝ, ℝ_field, 𝟘, 𝟙, ◌&◌, ◌//◌, ◌≤±◌, Float,
+    ◌*◌ as ◌*ʳ◌, ◌+◌ as ◌+ʳ◌, ◌-◌ as ◌-ʳ◌, ◌≤◌ as ◌≤ʳ◌
+from Rattle.kernels.specs use IntsBelow, IsFinite, iget, real, zero, zr
+from Rattle.model.specs use XQUpto, XQuant, qv
+from Rattle.model.crate.proofs.Nway use before_at, last_at
+from Rattle.model.crate.proofs.QInts use zr-add, mag-add
+from compose.Blocks use sum_ext
+from RattleIntegers.Integer use magnitude, neg_ℤ, pos, ℤ, ◌+ℤ◌, ◌<ℤ◌, ◌≤ℤ◌
+from RattleIntegers.Proofs.Integer use integers
+from reals.Field.Sum use sum
+
+pub mag_top : magnitude (pos 16384) ≤ 16384
+mag_top = omega
+
+pub mag_bottom : magnitude (neg_ℤ (pos 16384)) ≤ 16384
+mag_bottom = grind integers
+
+pub mag_between : (c : ℤ) → neg_ℤ (pos 16384) ≤ℤ c → c ≤ℤ pos 16384 → magnitude c ≤ 16384
+mag_between c lo hi = grind integers
+
+-- |c| as the code computes it.
+pub absval : (c v : ℤ) → ((c <ℤ pos 0) × (v ≡ neg_ℤ c)) ⊎ ((pos 0 ≤ℤ c) × (v ≡ c))
+    → (v ≡ pos (magnitude c))
+absval c v (inl (lt, e)) = grind integers
+absval c v (inr (le, e)) = grind integers
+
+mod _ where
+  unfolding follows
+
+  pub zr_pos : (m : ℕ) → zr (pos m) ≡ whole m
+  zr_pos m = to_≡ (linear tt (reify atom))
+
+  pub xq_start : (x : List Float) (s : Float) (good : Bool)
+      → (good ≡ true → IsFinite s × (rat (1 // 1099511627776) ≤ʳ real s) × (real s ≤ʳ 𝟙))
+      → XQUpto x [] s (pos 0) good 0
+  unfolding sum
+  xq_start x s good sf = (omega, refl, λ k h. absurd omega, omega, linear tt (reify atom), linear tt (reify atom), sf, λ g k h. absurd omega)
+
+  pub xq_step : (x : List Float) (xq xq' : List ℤ) (s : Float) (nx nx' c v : ℤ) (good good' : Bool) (i : ℕ)
+      → XQUpto x xq s nx good i → i < 768
+      → xq' ≡ xq ++ (c ∷ []) → magnitude c ≤ 16384
+      → nx' ≡ nx +ℤ v → v ≡ pos (magnitude c)
+      → (good' ≡ true → (good ≡ true) × (real (get_or x i zero) -ʳ real s *ʳ zr c ≤± rat (17 // 32) *ʳ real s))
+      → XQUpto x xq' s nx' good' (i + 1)
+  unfolding sum
+  xq_step x xq xq' s nx nx' c v good good' i (ile, len, mags, mnx, enx0, enx1, sf, res) lt exq mc enx' ev now =
+      let la = length-append xq (c ∷ []) in
+      let lx' : length xq' ≡ i + 1 = ap length exq ∙ la ∙ ap (λ n. n + 1) len in
+      let old : (k : ℕ) → k < i → iget xq' k ≡ iget xq k =
+        λ k h. ap (λ L. iget L k) exq ∙ before_at xq c (pos 0) k (subst (λ n. k < n) (sym len) h) in
+      let new : iget xq' i ≡ c = ap (λ L. iget L i) exq ∙ last_at xq c (pos 0) i len in
+      let mv : magnitude v ≡ magnitude c = ap magnitude ev in
+      let m1 = mag-add nx v in
+      let e1 = ap magnitude enx' in
+      let sum_same : sum (λ k. whole (magnitude (iget xq' k))) i ≡ sum (λ k. whole (magnitude (iget xq k))) i =
+        sum_ext (λ k. whole (magnitude (iget xq' k))) (λ k. whole (magnitude (iget xq k))) i
+          (λ k h. ap (λ z. whole (magnitude z)) (old k h)) in
+      let zv : zr v ≡ whole (magnitude c) = ap zr ev ∙ zr_pos (magnitude c) in
+      let zn : zr nx' ≡ zr nx +ʳ zr v = ap zr enx' ∙ zr-add nx v in
+      let top : whole (magnitude (iget xq' i)) ≡ whole (magnitude c) = ap (λ z. whole (magnitude z)) new in
+      let one : sum (λ k. whole (magnitude (iget xq' k))) (i + 1)
+          ≡ sum (λ k. whole (magnitude (iget xq' k))) i +ʳ whole (magnitude (iget xq' i)) =
+        ap (λ n. sum (λ k. whole (magnitude (iget xq' k))) n) (let e : i + 1 ≡ suc i = omega in e) in
+      let facts = of_≡ zn & of_≡ zv & enx0 & enx1 & of_≡ sum_same & of_≡ top & of_≡ one in
+      (omega, lx',
+        λ k h. let cases : (k < i) ⊎ (k ≡ i) = omega in
+          elim cases [
+            | inl lo ↦ subst (λ z. magnitude z ≤ 16384) (sym (old k lo)) (mags k lo)
+            | inr e ↦ subst (λ z. magnitude z ≤ 16384) (sym (subst (λ j. iget xq' j ≡ c) (sym e) new)) mc
+          ],
+        omega,
+        linear facts (reify atom), linear facts (reify atom),
+        λ g. sf (now g).0,
+        λ g k h.
+          let cases : (k < i) ⊎ (k ≡ i) = omega in
+          elim cases [
+            | inl lo ↦ subst (λ z. real (get_or x k zero) -ʳ real s *ʳ zr z ≤± rat (17 // 32) *ʳ real s) (sym (old k lo)) (res (now g).0 k lo)
+            | inr e ↦
+                subst (λ j. real (get_or x j zero) -ʳ real s *ʳ zr (iget xq' j) ≤± rat (17 // 32) *ʳ real s) (sym e)
+                  (subst (λ z. real (get_or x i zero) -ʳ real s *ʳ zr z ≤± rat (17 // 32) *ʳ real s) (sym new) (now g).1)
+          ])
+
+  pub xq_end : (x : List Float) (xq : List ℤ) (s : Float) (nx : ℤ) → XQUpto x xq s nx true 768 → XQuant x xq s nx
+  xq_end x xq s nx (ile, len, mags, mnx, enx0, enx1, sf, res) =
+      let (fs, lo, hi) = sf refl in
+      (len, λ k h. mags k (subst (λ n. k < n) len h), fs, lo, hi, omega, enx1, res refl)

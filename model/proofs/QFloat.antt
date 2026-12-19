@@ -1,0 +1,182 @@
+-- Rounding for the int8 rows: an integer bound times two scales in f64, and the checks that a
+-- value lies near a scale times an integer.
+
+use Prim.Native.Nat as Nat
+from Prim.Native.Nat use suc, ℕ
+from Rattle.lemmas.specs.Floats use le_true, IsFinite, Rounds, huge, int_rounds, mul_add_rounds, rat-neg, real, rounding_error
+from Rattle.lemmas.specs.Prelude use
+    abs, atom, follows, linear, negsuc, of_≡, pos, rat, refl, subst, sym, to_≡, whole, whole_mono, whole_nonneg,
+    ℝ, ℝ_field, ℤ, 𝟘, 𝟙, ◌&◌, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌∙◌, ◌≡◌, ◌≤±◌, ◌≤◌, ◌✕◌, Float, ap, false, le, true
+from Rattle.kernels.specs use zr
+from Rattle.lemmas.specs.Reals use bit
+from RattleFloats.Proofs.Whole use int
+from RattleIeee.Arithmetic use mul_add
+from RattleIeee.Bits use of_bits
+from RattleIeee.Convert use of_int
+from RattleIeee.Float use binary32, binary64, fin, inf, is_nan, nan
+from RattleIntegers.Integer use magnitude
+use reals.Rational.Rat as Q
+from Rattle.core.specs.Numbers.F64.Plain use is_finite as plain_is_finite
+
+pub not_nan : (a : Float) → IsFinite a → is_nan a ≡ false
+not_nan (fin _ _ _) h = refl
+not_nan (inf _) h = grind_qf
+not_nan (nan _ _ _) h = grind_qf
+
+pub finite_of : (a : Float) → plain_is_finite a ≡ true → IsFinite a
+finite_of (fin _ _ _) h = tt
+finite_of (inf _) h = grind_qf only (h)
+finite_of (nan _ _ _) h = grind_qf only (h)
+
+pub zero64_real : real (of_bits binary64 0) ≡ 𝟘
+unfolding RattleFloats.Value.val
+zero64_real = refl
+
+mod _ where
+  unfolding follows
+
+  pub rat-int : (n : ℤ) → rat (int n) ≡ zr n
+  rat-int (pos n) = to_≡ (linear tt (reify atom))
+  rat-int (negsuc n) = rw rat-neg (to_≡ (linear tt (reify atom)))
+
+  pub zr_size : (z : ℤ) → zr z ≤± whole (magnitude z)
+  zr_size (pos n) = let p = whole_nonneg ℝ n in (linear p (reify atom), linear p (reify atom))
+  zr_size (negsuc n) = let p = whole_nonneg ℝ (suc n) in (linear p (reify atom), linear p (reify atom))
+
+  -- The bound `upper` computes: z, nearly exact, times sc, times s, each rounded once in f64.
+  pub upper_ok : (z : ℤ) (sc s r1 r2 : Float)
+      → IsFinite sc → IsFinite s → 𝟘 ≤ real sc → real sc ≤ 𝟙 → 𝟘 ≤ real s → real s ≤ 𝟙
+      → magnitude z Nat.≤ 1099511627776
+      → (is_nan (mul_add binary64 (of_int binary64 z) sc (of_bits binary64 0)) ≡ false
+          → r1 ≡ mul_add binary64 (of_int binary64 z) sc (of_bits binary64 0))
+      → (is_nan (mul_add binary64 r1 s (of_bits binary64 0)) ≡ false
+          → r2 ≡ mul_add binary64 r1 s (of_bits binary64 0))
+      → IsFinite r2 × (real s * real sc * zr z ≤ real r2 + rat (1 // 16))
+  upper_ok z sc s r1 r2 fsc fs psc sc1 ps s1 mz n1 n2 =
+      let K : ℝ = rat (1099511627776 // 1) in
+      let zs = zr_size z in
+      let wm = whole_mono ℝ (magnitude z) 1099511627776 mz in
+      let zb : rat (int z) ≤± K =
+        subst (λ t. t ≤± K) (sym (rat-int z)) (linear (zs & wm) (reify atom), linear (zs & wm) (reify atom)) in
+      let (fcz, ecz) = rounding_error (int_rounds binary64 z) K (zb, linear tt (reify atom)) in
+      let cz : Float = of_int binary64 z in
+      let ez = of_≡ (rat-int z) in
+      let z0 = of_≡ zero64_real in
+      let e0 : real cz - zr z ≤± rat (1 // 4096) =
+        (linear (ecz & ez) (reify atom), linear (ecz & ez) (reify atom)) in
+      -- cz · sc
+      let K1 : ℝ = rat (1099511627777 // 1) in
+      let czb : real cz ≤± K1 = (linear (e0 & zs & wm) (reify atom), linear (e0 & zs & wm) (reify atom)) in
+      let p1 = czb.0 ✕ psc & czb.1 ✕ psc & sc1 & z0 in
+      let x1 : real cz * real sc + real (of_bits binary64 0) ≤± K1 =
+        (linear p1 (reify atom), linear p1 (reify atom)) in
+      let (fm1, em1) = rounding_error (mul_add_rounds binary64 cz sc fcz fsc (of_bits binary64 0) tt) K1 (x1, linear tt (reify atom)) in
+      let same1 = n1 (not_nan _ fm1) in
+      let q1 = of_≡ (ap real same1) in
+      let fr1 : IsFinite r1 = subst IsFinite (sym same1) fm1 in
+      let d1 : real r1 - real cz * real sc ≤± rat (1 // 4096) =
+        (linear (em1 & q1 & z0) (reify atom), linear (em1 & q1 & z0) (reify atom)) in
+      -- r1 · s
+      let K2 : ℝ = rat (1099511627778 // 1) in
+      let r1b : real r1 ≤± K2 = (linear (d1 & x1 & z0) (reify atom), linear (d1 & x1 & z0) (reify atom)) in
+      let p2 = r1b.0 ✕ ps & r1b.1 ✕ ps & s1 & z0 in
+      let x2 : real r1 * real s + real (of_bits binary64 0) ≤± K2 =
+        (linear p2 (reify atom), linear p2 (reify atom)) in
+      let (fm2, em2) = rounding_error (mul_add_rounds binary64 r1 s fr1 fs (of_bits binary64 0) tt) K2 (x2, linear tt (reify atom)) in
+      let same2 = n2 (not_nan _ fm2) in
+      let q2 = of_≡ (ap real same2) in
+      let fr2 : IsFinite r2 = subst IsFinite (sym same2) fm2 in
+      -- s · (r1 − cz · sc) and s · sc · (cz − z) are small
+      let pss : 𝟘 ≤ real s * real sc = linear (ps ✕ psc) (reify atom) in
+      let ss1 : real s * real sc ≤ 𝟙 = linear (s1 ✕ psc & sc1 & ps) (reify atom) in
+      let t1 = ps ✕ d1.0 & s1 ✕ d1.0 & ps & s1 in
+      let t2 = pss ✕ e0.0 & ss1 ✕ e0.0 & pss & ss1 in
+      (fr2, linear (em2 & q2 & z0 & t1 & t2) (reify atom))
+
+  -- The last check of a share: t2 rounds θ/32 + 1/128 in f64, and t2 ≤ v, so θ/32 + 2⁻⁹ is below v
+  -- by 2⁻⁹ at least.
+  pub final_ok : (theta k32 k128 t2 v : Float)
+      → IsFinite theta → real theta ≤± rat (131072 // 1) → IsFinite v
+      → IsFinite k32 → real k32 ≡ rat (1 // 32) → IsFinite k128 → real k128 ≡ rat (1 // 128)
+      → (is_nan (mul_add binary64 theta k32 k128) ≡ false → t2 ≡ mul_add binary64 theta k32 k128)
+      → le t2 v ≡ true
+      → real theta * rat (1 // 32) + rat (1 // 512) + bit 9 ≤ real v
+  final_ok theta k32 k128 t2 v fth thb fv fk32 v32 fk128 v128 n2 test =
+      let e32 = of_≡ (ap (λ t. real theta * t) v32) in
+      let p = thb & e32 & of_≡ v128 in
+      let fits : (real theta * real k32 + real k128 ≤± rat (4097 // 1)) × (rat (4097 // 1) ≤ whole 2 * huge) =
+        ((linear p (reify atom), linear p (reify atom)), linear tt (reify atom)) in
+      let (fm, em) = rounding_error (mul_add_rounds binary64 theta k32 fth fk32 k128 fk128) (rat (4097 // 1)) fits in
+      let same = n2 (not_nan _ fm) in
+      let q = of_≡ (ap real same) in
+      let ft2 : IsFinite t2 = subst IsFinite (sym same) fm in
+      let le2 = le_true t2 v ft2 fv test in
+      linear (em & q & p & le2) (reify atom)
+
+pub lit_m131072 : real (of_bits binary64 13907115649320091648) ≡ rat (Q.neg (131072 // 1))
+unfolding RattleFloats.Value.val
+lit_m131072 = refl
+
+pub lit_131072 : real (of_bits binary64 4683743612465315840) ≡ rat (131072 // 1)
+unfolding RattleFloats.Value.val
+lit_131072 = refl
+
+pub lit_32 : real (of_bits binary64 4584664420663164928) ≡ rat (1 // 32)
+unfolding RattleFloats.Value.val
+lit_32 = refl
+
+pub lit_128 : real (of_bits binary64 4575657221408423936) ≡ rat (1 // 128)
+unfolding RattleFloats.Value.val
+lit_128 = refl
+
+pub lit32_zero : real (of_bits binary32 0) ≡ rat (0 // 1)
+unfolding RattleFloats.Value.val
+lit32_zero = refl
+
+pub lit32_m1 : real (of_bits binary32 3212836864) ≡ rat (Q.neg (1 // 1))
+unfolding RattleFloats.Value.val
+lit32_m1 = refl
+
+pub lit32_half : real (of_bits binary32 1056964608) ≡ rat (1 // 2)
+unfolding RattleFloats.Value.val
+lit32_half = refl
+
+pub lit32_mhalf : real (of_bits binary32 3204448256) ≡ rat (Q.neg (1 // 2))
+unfolding RattleFloats.Value.val
+lit32_mhalf = refl
+
+pub lit32_16384 : real (of_bits binary32 1182793728) ≡ rat (16384 // 1)
+unfolding RattleFloats.Value.val
+lit32_16384 = refl
+
+pub lit32_m16384 : real (of_bits binary32 3330277376) ≡ rat (Q.neg (16384 // 1))
+unfolding RattleFloats.Value.val
+lit32_m16384 = refl
+
+pub lit32_2m40 : real (of_bits binary32 729808896) ≡ rat (1 // 1099511627776)
+unfolding RattleFloats.Value.val
+lit32_2m40 = refl
+
+pub lit32_one : real (of_bits binary32 1065353216) ≡ rat (1 // 1)
+unfolding RattleFloats.Value.val
+lit32_one = refl
+
+pub lit32_k65 : real (of_bits binary32 1057095680) ≡ rat (65 // 128)
+unfolding RattleFloats.Value.val
+lit32_k65 = refl
+
+pub lit32_mk65 : real (of_bits binary32 3204579328) ≡ rat (Q.neg (65 // 128))
+unfolding RattleFloats.Value.val
+lit32_mk65 = refl
+
+pub lit32_128 : real (of_bits binary32 1124073472) ≡ rat (128 // 1)
+unfolding RattleFloats.Value.val
+lit32_128 = refl
+
+pub lit32_m128 : real (of_bits binary32 3271557120) ≡ rat (Q.neg (128 // 1))
+unfolding RattleFloats.Value.val
+lit32_m128 = refl
+
+pub lit32_16th : real (of_bits binary32 1031798784) ≡ rat (1 // 16)
+unfolding RattleFloats.Value.val
+lit32_16th = refl

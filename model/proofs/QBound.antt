@@ -1,0 +1,87 @@
+-- A logit from int8 rows, bounded from above: with x within e·s of s·X and w within c·sc of sc·q in
+-- every entry, Σ x·w is at most s·sc·(Σ X·q + J + e·(A + 768·c)), J bounding c·Σ|X| and A Σ|q|.
+
+use Prim.Native.Nat as Nat
+from Prim.Native.Nat use ℕ
+from Rattle.lemmas.specs.Prelude use
+    abs, atom, follows, linear, of_≡, rat, sym, whole, ℝ, ℝ_field, 𝟘, ◌&◌, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌∙◌,
+    ◌≡◌, ◌≤±◌, ◌≤◌, ◌✕◌, ≤±-abs, abs-≤, ap
+from Rattle.lemmas.specs.Reals use ◌✕±◌
+from reals.Field.Sum use sum, sum-add, sum-scale, sum-const, sum_mono, sum_nonneg
+
+mod _ where
+  unfolding follows
+
+  -- One term.
+  pub term_le : (x X w q s c : ℝ) → 𝟘 ≤ s → 𝟘 ≤ c
+      → x - s * X ≤± rat (17 // 32) * s → w - c * q ≤± rat (33 // 64) * c
+      → x * w + (𝟘 - s * c) * (X * q) + (𝟘 - s * c * rat (17 // 32)) * abs q
+          + (𝟘 - s * c * rat (33 // 64)) * abs X
+        ≤ s * c * (rat (17 // 32) * rat (33 // 64))
+  term_le x X w q s c ps pc hx hw =
+      let aw = ≤±-abs w in
+      let aq = ≤±-abs q in
+      let aX = ≤±-abs X in
+      let cc : c ≤± c = (linear pc (reify atom), linear pc (reify atom)) in
+      let ss : s ≤± s = (linear ps (reify atom), linear ps (reify atom)) in
+      let cq = cc ✕± aq in
+      let wb : w ≤± rat (33 // 64) * c + c * abs q = (linear (hw & cq) (reify atom), linear (hw & cq) (reify atom)) in
+      let wa : abs w ≤ rat (33 // 64) * c + c * abs q = abs-≤ _ _ wb in
+      let e1 = hx ✕± aw in
+      let sx : 𝟘 ≤ rat (17 // 32) * s = linear ps (reify atom) in
+      let sX = ss ✕± aX in
+      let e2 = sX ✕± hw in
+      linear (e1 & e2 & sx ✕ wa & ps & pc) (reify atom)
+
+  -- Four sums of terms, each scaled.
+  pub sum4 : (f g h k : ℕ → ℝ) (b c d : ℝ) (n : ℕ)
+      → sum (λ i. f i + b * g i + c * h i + d * k i) n
+        ≡ sum f n + b * sum g n + c * sum h n + d * sum k n
+  sum4 f g h k b c d n =
+      sum-add (λ i. f i + b * g i + c * h i) (λ i. d * k i) n
+        ∙ ap (λ t. t + sum (λ i. d * k i) n) (sum-add (λ i. f i + b * g i) (λ i. c * h i) n
+            ∙ ap (λ t. t + sum (λ i. c * h i) n) (sum-add f (λ i. b * g i) n
+                ∙ ap (λ t. sum f n + t) (sum-scale b g n))
+            ∙ ap (λ t. sum f n + b * sum g n + t) (sum-scale c h n))
+        ∙ ap (λ t. sum f n + b * sum g n + c * sum h n + t) (sum-scale d k n)
+
+  -- The whole row.
+  pub row_le : (xs Xs ws qs : ℕ → ℝ) (s c A J : ℝ) → 𝟘 ≤ s → 𝟘 ≤ c
+      → ((k : ℕ) → k Nat.< 768 → xs k - s * Xs k ≤± rat (17 // 32) * s)
+      → ((k : ℕ) → k Nat.< 768 → ws k - c * qs k ≤± rat (33 // 64) * c)
+      → sum (λ k. abs (qs k)) 768 ≤ A
+      → rat (33 // 64) * sum (λ k. abs (Xs k)) 768 ≤ J
+      → sum (λ k. xs k * ws k) 768
+        ≤ s * c * (sum (λ k. Xs k * qs k) 768 + J + rat (17 // 32) * (A + whole 768 * rat (33 // 64)))
+  row_le xs Xs ws qs s c A J ps pc hx hw ha hj =
+      let b : ℝ = 𝟘 - s * c in
+      let bq : ℝ = 𝟘 - s * c * rat (17 // 32) in
+      let bX : ℝ = 𝟘 - s * c * rat (33 // 64) in
+      let K : ℝ = s * c * (rat (17 // 32) * rat (33 // 64)) in
+      let each = sum_mono (λ i. xs i * ws i + b * (Xs i * qs i) + bq * abs (qs i) + bX * abs (Xs i)) (λ i. K) 768
+        (λ k lt. term_le (xs k) (Xs k) (ws k) (qs k) s c ps pc (hx k lt) (hw k lt)) in
+      let split = sum4 (λ i. xs i * ws i) (λ i. Xs i * qs i) (λ i. abs (qs i)) (λ i. abs (Xs i)) b bq bX 768 in
+      let total = sum-const K 768 in
+      let psc : 𝟘 ≤ s * c = linear (ps ✕ pc) (reify atom) in
+      linear (each & of_≡ split & of_≡ total & psc ✕ ha & psc ✕ hj & psc) (reify atom)
+
+  -- A row cut by its bound: with P the bound s · c · Zr rounded up and P ≤ T, the row's dot is at
+  -- most T/32 + 2⁻⁹.
+  pub prune_core : (xs Xs ws qs : ℕ → ℝ) (s c A NX Sz Zr P T : ℝ) → 𝟘 ≤ s → 𝟘 ≤ c
+      → ((k : ℕ) → k Nat.< 768 → xs k - s * Xs k ≤± rat (17 // 32) * s)
+      → ((k : ℕ) → k Nat.< 768 → ws k - c * qs k ≤± rat (33 // 64) * c)
+      → sum (λ k. abs (qs k)) 768 ≤ A
+      → sum (λ k. abs (Xs k)) 768 ≤ NX
+      → sum (λ k. Xs k * qs k) 768 ≡ Sz
+      → Zr ≡ rat (32 // 1) * Sz + (rat (17 // 1) * NX + rat (6732 // 1)) + rat (17 // 1) * A
+      → s * c * Zr ≤ P + rat (1 // 16)
+      → P ≤ T
+      → sum (λ k. xs k * ws k) 768 ≤ T * rat (1 // 32) + rat (1 // 512)
+  prune_core xs Xs ws qs s c A NX Sz Zr P T ps pc hx hw hA hN eS eZ hU hP =
+      let nx0 : 𝟘 ≤ sum (λ k. abs (Xs k)) 768 =
+        sum_nonneg (λ k. abs (Xs k)) 768 (λ k _. let b = ≤±-abs (Xs k) in linear (b.0 & b.1) (reify atom)) in
+      let hj : rat (33 // 64) * sum (λ k. abs (Xs k)) 768 ≤ rat (17 // 32) * NX = linear (hN & nx0) (reify atom) in
+      let r = row_le xs Xs ws qs s c A (rat (17 // 32) * NX) ps pc hx hw hA hj in
+      let e1 = of_≡ (ap (λ t. s * c * t) eS) in
+      let e2 = of_≡ (ap (λ t. s * c * t) eZ) in
+      linear (r & e1 & e2 & hU & hP) (reify atom)

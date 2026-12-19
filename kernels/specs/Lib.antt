@@ -18,6 +18,7 @@ from vespr.Linear use Matrix, Vector
 from RattleIeee.Float use is_nan
 use RattleIeee.Arithmetic as Ieee
 from Rattle.lemmas.specs.Prelude use binary32
+from RattleIntegers.Integer use magnitude, negative_part, positive_part, ℤ
 
 abbrev pub zero : Float
 zero = fin false 0 (pos 0)
@@ -368,3 +369,28 @@ abbrev pub FinishesAny : (p bs y : List Float) → Type 0
 FinishesAny p bs y =
     (xs ws : List Float) (d : ℕ) → DenseFitsAll xs ws bs (length y) → d ≤ℕ 8
     → NearSeg xs ws (length y) 0 (length xs) d p → NearDenseAll xs ws bs (length y) y
+
+-- ---- Integer dots, for int8 rows
+
+-- An integer as a real.
+abbrev pub zr : ℤ → ℝ
+zr z = whole (positive_part z) -ℝ whole (negative_part z)
+
+abbrev pub iget : List ℤ → ℕ → ℤ
+iget xs i = get_or xs i (pos 0)
+
+-- Σᵢ x[i] · c[o + i] over i < n, in the reals.
+abbrev pub idot : (x c : List ℤ) (o n : ℕ) → ℝ
+idot x c o n = sum (λ i. zr (iget x i) *ℝ zr (iget c (o + i))) n
+
+-- Every entry at most m in size.
+abbrev pub IntsBelow : (xs : List ℤ) (m : ℕ) → Type 0
+IntsBelow xs m = (i : ℕ) → i < length xs → magnitude (iget xs i) ≤ℕ m
+
+-- S is the dot of x with the 768 entries of c from o, exactly, and at most 768 · 2²¹ in size.
+abbrev pub IDot : (x c : List ℤ) (o : ℕ) (S : ℤ) → Type 1
+IDot x c o S = (zr S ≡ idot x c o 768) × (magnitude S ≤ℕ 1610612736)
+
+-- The first i terms of that dot, exactly, and at most i · 2²¹ in size.
+abbrev pub IDotUpto : (x c : List ℤ) (o i : ℕ) (S : ℤ) → Type 1
+IDotUpto x c o i S = (zr S ≡ idot x c o i) × (magnitude S ≤ℕ i * 2097152)

@@ -14,7 +14,15 @@ pub mod Lanes
 pub mod Four
 pub mod Slice
 pub mod Pair
+pub mod Ints
 
+from Rattle.kernels.crate.needs use
+    qrow-loop-i-init-goal, qrow-overflow_mul-s-goal, qrow-overflow_add-s-goal, qrow-loop-i-preserved-goal,
+    qrow2-loop-i-init-goal, qrow2-overflow_mul-s-goal, qrow2-overflow_add-s-goal, qrow2-overflow_mul-t-goal,
+    qrow2-overflow_add-t-goal, qrow2-loop-i-preserved-goal
+from Rattle.kernels.crate.proofs.Ints use idot_start, idot_step, igot, mag-add, mag-small
+from Rattle.kernels.specs use IDotUpto, iget
+from RattleIntegers.Integer use magnitude, ◌*ℤ◌, ◌+ℤ◌
 from Rattle.kernels.crate.needs use
     dot_cols-loop-j-preserved-goal, dot_cols-loop-k-preserved-goal, dot_cols-returns-clause-near-goal
 from Rattle.kernels.crate.needs use
@@ -2930,3 +2938,165 @@ segs8x2-in_bounds-w-8 known =
       (length known.args.w.now) (length known.args.x.now) known.args.m known.requires.fits.3 refl refl
       known.requires.unnamed-1.0 omega known.loop-k-test.is known.r7.is
 
+
+-- ---- qrow: an exact integer dot of an int8 row
+
+
+pub qrow-loop-i-init {𝓁} : qrow-loop-i-init-goal {𝓁}
+qrow-loop-i-init known = (omega, idot_start known.args.x.now known.args.q.now known.args.o)
+
+pub qrow-overflow_mul-s {𝓁} : qrow-overflow_mul-s-goal {𝓁}
+qrow-overflow_mul-s known =
+    let x = known.args.x.now in
+    let i = known.loop-i.i in
+    let lt = known.loop-i-test.is in
+    let len = known.requires.unnamed-1.0 in
+    let ex = igot x i known.element-x.value omega known.element-x.is in
+    let mx = subst (λ v. magnitude v ≤ 16384) ex (known.requires.small i omega) in
+    let mq : magnitude known.element-q.value ≤ 128 = grind_qf only (known.ranges-q.value) in
+    let mp = mag-small known.element-x.value known.element-q.value mx mq in
+    grind_qf only (mp)
+
+pub qrow-overflow_add-s {𝓁} : qrow-overflow_add-s-goal {𝓁}
+qrow-overflow_add-s known =
+    let x = known.args.x.now in
+    let i = known.loop-i.i in
+    let inv = known.loop-i.invariant in
+    let lt = known.loop-i-test.is in
+    let len = known.requires.unnamed-1.0 in
+    let ex = igot x i known.element-x.value omega known.element-x.is in
+    let mx = subst (λ v. magnitude v ≤ 16384) ex (known.requires.small i omega) in
+    let mq : magnitude known.element-q.value ≤ 128 = grind_qf only (known.ranges-q.value) in
+    let mp = mag-small known.element-x.value known.element-q.value mx mq in
+    let ms = inv.1.1 in
+    let ma = mag-add known.loop-i.s (known.element-x.value *ℤ known.element-q.value) in
+    let bound : magnitude (known.loop-i.s +ℤ (known.element-x.value *ℤ known.element-q.value)) ≤ 1610612736 = omega in
+    grind_qf only (bound)
+
+pub qrow-loop-i-preserved {𝓁} : qrow-loop-i-preserved-goal {𝓁}
+qrow-loop-i-preserved known =
+    let x = known.args.x.now in
+    let q = known.args.q.now in
+    let o = known.args.o in
+    let i = known.loop-i.i in
+    let inv = known.loop-i.invariant in
+    let lt = known.loop-i-test.is in
+    let len = known.requires.unnamed-1.0 in
+    let room = known.requires.unnamed-1.1 in
+    let ex = igot x i known.element-x.value omega known.element-x.is in
+    let eq = igot q (o + i) known.element-q.value omega known.element-q.is in
+    let mx = subst (λ v. magnitude v ≤ 16384) ex (known.requires.small i omega) in
+    let mq : magnitude known.element-q.value ≤ 128 = grind_qf only (known.ranges-q.value) in
+    let step = idot_step x q o i known.loop-i.s known.element-x.value known.element-q.value known.s.result
+      inv.1 ex eq mx mq known.s.is in
+    (omega, subst (λ k. IDotUpto x q o k known.s.result) (sym known.i.is) step)
+
+
+-- ---- qrow2: qrow for two streams
+
+
+pub qrow2-loop-i-init {𝓁} : qrow2-loop-i-init-goal {𝓁}
+qrow2-loop-i-init known =
+    (omega, idot_start known.args.x.now known.args.q.now known.args.o, idot_start known.args.z.now known.args.q.now known.args.o)
+
+pub qrow2-overflow_mul-s {𝓁} : qrow2-overflow_mul-s-goal {𝓁}
+qrow2-overflow_mul-s known =
+    let i = known.loop-i.i in
+    let inv = known.loop-i.invariant in
+    let lt = known.loop-i-test.is in
+    let r = known.requires.unnamed-1 in
+    let lx = r.0 in
+    let lz = r.1 in
+    let room = r.2 in
+    let ec : known.c.result ≡ known.element-q.value = known.c.is in
+    let mq0 : magnitude known.element-q.value ≤ 128 = grind_qf only (known.ranges-q.value) in
+    let mq : magnitude known.c.result ≤ 128 = subst (λ v. magnitude v ≤ 128) (sym ec) mq0 in
+    let ex = igot known.args.x.now i known.element-x.value omega known.element-x.is in
+    let mx = subst (λ v. magnitude v ≤ 16384) ex (known.requires.small.0 i omega) in
+    let mpx = mag-small known.element-x.value known.c.result mx mq in
+    grind_qf only (mpx)
+
+pub qrow2-overflow_add-s {𝓁} : qrow2-overflow_add-s-goal {𝓁}
+qrow2-overflow_add-s known =
+    let i = known.loop-i.i in
+    let inv = known.loop-i.invariant in
+    let lt = known.loop-i-test.is in
+    let r = known.requires.unnamed-1 in
+    let lx = r.0 in
+    let lz = r.1 in
+    let room = r.2 in
+    let ec : known.c.result ≡ known.element-q.value = known.c.is in
+    let mq0 : magnitude known.element-q.value ≤ 128 = grind_qf only (known.ranges-q.value) in
+    let mq : magnitude known.c.result ≤ 128 = subst (λ v. magnitude v ≤ 128) (sym ec) mq0 in
+    let ex = igot known.args.x.now i known.element-x.value omega known.element-x.is in
+    let mx = subst (λ v. magnitude v ≤ 16384) ex (known.requires.small.0 i omega) in
+    let mpx = mag-small known.element-x.value known.c.result mx mq in
+    let ms = inv.1.1 in
+    let ma = mag-add known.loop-i.s (known.element-x.value *ℤ known.c.result) in
+    let bound : magnitude (known.loop-i.s +ℤ (known.element-x.value *ℤ known.c.result)) ≤ 1610612736 = omega in
+    grind_qf only (bound)
+
+pub qrow2-overflow_mul-t {𝓁} : qrow2-overflow_mul-t-goal {𝓁}
+qrow2-overflow_mul-t known =
+    let i = known.loop-i.i in
+    let inv = known.loop-i.invariant in
+    let lt = known.loop-i-test.is in
+    let r = known.requires.unnamed-1 in
+    let lx = r.0 in
+    let lz = r.1 in
+    let room = r.2 in
+    let ec : known.c.result ≡ known.element-q.value = known.c.is in
+    let mq0 : magnitude known.element-q.value ≤ 128 = grind_qf only (known.ranges-q.value) in
+    let mq : magnitude known.c.result ≤ 128 = subst (λ v. magnitude v ≤ 128) (sym ec) mq0 in
+    let ez = igot known.args.z.now i known.element-z.value omega known.element-z.is in
+    let mz = subst (λ v. magnitude v ≤ 16384) ez (known.requires.small.1 i omega) in
+    let mpz = mag-small known.element-z.value known.c.result mz mq in
+    grind_qf only (mpz)
+
+pub qrow2-overflow_add-t {𝓁} : qrow2-overflow_add-t-goal {𝓁}
+qrow2-overflow_add-t known =
+    let i = known.loop-i.i in
+    let inv = known.loop-i.invariant in
+    let lt = known.loop-i-test.is in
+    let r = known.requires.unnamed-1 in
+    let lx = r.0 in
+    let lz = r.1 in
+    let room = r.2 in
+    let ec : known.c.result ≡ known.element-q.value = known.c.is in
+    let mq0 : magnitude known.element-q.value ≤ 128 = grind_qf only (known.ranges-q.value) in
+    let mq : magnitude known.c.result ≤ 128 = subst (λ v. magnitude v ≤ 128) (sym ec) mq0 in
+    let ez = igot known.args.z.now i known.element-z.value omega known.element-z.is in
+    let mz = subst (λ v. magnitude v ≤ 16384) ez (known.requires.small.1 i omega) in
+    let mpz = mag-small known.element-z.value known.c.result mz mq in
+    let ms = inv.2.1 in
+    let ma = mag-add known.loop-i.t (known.element-z.value *ℤ known.c.result) in
+    let bound : magnitude (known.loop-i.t +ℤ (known.element-z.value *ℤ known.c.result)) ≤ 1610612736 = omega in
+    grind_qf only (bound)
+
+pub qrow2-loop-i-preserved {𝓁} : qrow2-loop-i-preserved-goal {𝓁}
+qrow2-loop-i-preserved known =
+    let i = known.loop-i.i in
+    let inv = known.loop-i.invariant in
+    let lt = known.loop-i-test.is in
+    let r = known.requires.unnamed-1 in
+    let lx = r.0 in
+    let lz = r.1 in
+    let room = r.2 in
+    let ec : known.c.result ≡ known.element-q.value = known.c.is in
+    let mq0 : magnitude known.element-q.value ≤ 128 = grind_qf only (known.ranges-q.value) in
+    let mq : magnitude known.c.result ≤ 128 = subst (λ v. magnitude v ≤ 128) (sym ec) mq0 in
+    let ex = igot known.args.x.now i known.element-x.value omega known.element-x.is in
+    let mx = subst (λ v. magnitude v ≤ 16384) ex (known.requires.small.0 i omega) in
+    let mpx = mag-small known.element-x.value known.c.result mx mq in
+    let ez = igot known.args.z.now i known.element-z.value omega known.element-z.is in
+    let mz = subst (λ v. magnitude v ≤ 16384) ez (known.requires.small.1 i omega) in
+    let mpz = mag-small known.element-z.value known.c.result mz mq in
+    let q = known.args.q.now in
+    let o = known.args.o in
+    let eq : iget q (o + i) ≡ known.c.result = igot q (o + i) known.element-q.value omega known.element-q.is ∙ sym ec in
+    let sx = idot_step known.args.x.now q o i known.loop-i.s known.element-x.value known.c.result known.s.result
+      inv.1 ex eq mx mq known.s.is in
+    let sz = idot_step known.args.z.now q o i known.loop-i.t known.element-z.value known.c.result known.t.result
+      inv.2 ez eq mz mq known.t.is in
+    subst (λ k. (k ≤ 768) × IDotUpto known.args.x.now q o k known.s.result × IDotUpto known.args.z.now q o k known.t.result)
+      (sym known.i.is) (omega, sx, sz)

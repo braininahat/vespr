@@ -1,0 +1,146 @@
+-- quant_row's loop: one more entry of the row, and the row done.
+
+use Prim.Native.Nat as Nat
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌*◌, ◌<◌, ◌≤◌
+from native.List use get_or, get_or-set-ne, get_or-set_same, length, length-set, set
+from std.List use List
+from std.Logic use inl, inr, ◌⊎◌
+from std.Bool use Bool, false, true, false≢true
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+from Rattle.lemmas.specs.Prelude use
+    atom, follows, linear, of_≡, rat, to_≡, whole, ℝ, ℝ_field, 𝟘, 𝟙, ◌&◌, ◌//◌, ◌≤±◌, Float,
+    ◌*◌ as ◌*ʳ◌, ◌+◌ as ◌+ʳ◌, ◌-◌ as ◌-ʳ◌, ◌≤◌ as ◌≤ʳ◌
+from Rattle.kernels.specs use IsFinite, iget, real, zero, zr
+from Rattle.model.specs use QRow, QUpto, Quantized, RowDone, RowUpto, qv
+from Rattle.model.crate.proofs.Nway use before_at, last_at
+from std.List use [], ◌++◌, ◌∷◌
+from native.List use length-append
+from Rattle.model.crate.proofs.QInts use zr-add, mag-add
+from Rattle.model.crate.proofs.QXq use zr_pos
+from compose.Blocks use sum_ext
+from RattleIntegers.Integer use magnitude, neg_ℤ, pos, ℤ, ◌+ℤ◌, ◌<ℤ◌, ◌≤ℤ◌
+from RattleIntegers.Proofs.Integer use integers
+from reals.Field.Sum use sum
+
+-- −1 is negative.
+pub not_neg1 : pos 0 ≤ℤ neg_ℤ (pos 1) → ⊥
+not_neg1 h = grind integers
+
+mod _ where
+  unfolding follows
+
+  pub row_start : (wte : List Float) (q : List ℤ) (o : ℕ) (s : Float) (good : Bool) → RowUpto wte q q o s (pos 0) good 0
+  unfolding sum
+  row_start wte q o s good = (omega, refl, λ i h. refl, λ k h. absurd omega, omega, linear tt (reify atom), λ g k h. absurd omega)
+
+  pub row_step : (wte : List Float) (qold q : List ℤ) (o : ℕ) (s : Float) (a a' c v : ℤ) (good good' : Bool) (j : ℕ)
+      → RowUpto wte qold q o s a good j → j < 768 → o + 768 ≤ length qold
+      → magnitude c ≤ 128
+      → a' ≡ a +ℤ v → v ≡ pos (magnitude c)
+      → (good' ≡ true → (good ≡ true) × (real (get_or wte (o + j) zero) -ʳ real s *ʳ zr c ≤± rat (33 // 64) *ʳ real s))
+      → RowUpto wte qold (set q (o + j) c) o s a' good' (j + 1)
+  unfolding sum
+  row_step wte qold q o s a a' c v good good' j (jle, len, outside, mags, ma, sa, res) lt fits mc ea ev now =
+      let q' = set q (o + j) c in
+      let lz : o + j < length q = omega in
+      let len' : length q' ≡ length qold = length-set q (o + j) c ∙ len in
+      let off : (i : ℕ) → (o + j ≡ i → ⊥) → iget q' i ≡ iget q i =
+        λ i ne. get_or-set-ne q (o + j) i c (pos 0) (λ e. ne e) in
+      let old : (k : ℕ) → k < j → iget q' (o + k) ≡ iget q (o + k) = λ k h. off (o + k) (λ e. absurd omega) in
+      let new : iget q' (o + j) ≡ c = get_or-set_same q (o + j) c (pos 0) lz in
+      let m1 = mag-add a v in
+      let e1 = ap magnitude ea in
+      let mv : magnitude v ≡ magnitude c = ap magnitude ev in
+      let sum_same : sum (λ k. whole (magnitude (iget q' (o + k)))) j ≡ sum (λ k. whole (magnitude (iget q (o + k)))) j =
+        sum_ext (λ k. whole (magnitude (iget q' (o + k)))) (λ k. whole (magnitude (iget q (o + k)))) j
+          (λ k h. ap (λ z. whole (magnitude z)) (old k h)) in
+      let zv : zr v ≡ whole (magnitude c) = ap zr ev ∙ zr_pos (magnitude c) in
+      let za : zr a' ≡ zr a +ʳ zr v = ap zr ea ∙ zr-add a v in
+      let top : whole (magnitude (iget q' (o + j))) ≡ whole (magnitude c) = ap (λ z. whole (magnitude z)) new in
+      let one : sum (λ k. whole (magnitude (iget q' (o + k)))) (j + 1)
+          ≡ sum (λ k. whole (magnitude (iget q' (o + k)))) j +ʳ whole (magnitude (iget q' (o + j))) =
+        ap (λ n. sum (λ k. whole (magnitude (iget q' (o + k)))) n) (let e : j + 1 ≡ suc j = omega in e) in
+      let facts = of_≡ za & of_≡ zv & sa & of_≡ sum_same & of_≡ top & of_≡ one in
+      (omega, len',
+        λ i h. off i (λ e. absurd (elim h [ | inl lo ↦ omega | inr hi ↦ omega ])) ∙ outside i (elim h [ | inl lo ↦ inl lo | inr hi ↦ inr omega ]),
+        λ k h. let cases : (k < j) ⊎ (k ≡ j) = omega in
+          elim cases [
+            | inl lo ↦ subst (λ z. magnitude z ≤ 128) (sym (old k lo)) (mags k lo)
+            | inr e ↦ subst (λ z. magnitude z ≤ 128) (sym (subst (λ p. iget q' (o + p) ≡ c) (sym e) new)) mc
+          ],
+        omega,
+        linear facts (reify atom),
+        λ g k h.
+          let cases : (k < j) ⊎ (k ≡ j) = omega in
+          elim cases [
+            | inl lo ↦ subst (λ z. real (get_or wte (o + k) zero) -ʳ real s *ʳ zr z ≤± rat (33 // 64) *ʳ real s) (sym (old k lo)) (res (now g).0 k lo)
+            | inr e ↦
+                subst (λ p. real (get_or wte (o + p) zero) -ʳ real s *ʳ zr (iget q' (o + p)) ≤± rat (33 // 64) *ʳ real s) (sym e)
+                  (subst (λ z. real (get_or wte (o + j) zero) -ʳ real s *ʳ zr z ≤± rat (33 // 64) *ʳ real s) (sym new) (now g).1)
+          ])
+
+  -- The row checked: its scale in range and every entry good.
+  pub row_good : (wte : List Float) (qold q : List ℤ) (o u : ℕ) (s : Float) (a : ℤ)
+      → o ≡ u * 768 → RowUpto wte qold q o s a true 768
+      → IsFinite s → rat (1 // 1099511627776) ≤ʳ real s → real s ≤ʳ rat (1 // 16)
+      → RowDone wte qold q u s a
+  row_good wte qold q o u s a eo inv fs lo hi =
+      let (jle, len, outside, mags, ma, sa, res) = subst (λ p. RowUpto wte qold q p s a true 768) eo inv in
+      (len, λ i h. outside i (elim h [ | inl l ↦ inl l | inr r ↦ inr omega ]),
+        λ _. (fs, lo, hi, omega, sa, res refl))
+
+  -- The row's check failed: −1.
+  pub row_bad : (wte : List Float) (qold q : List ℤ) (o u : ℕ) (s : Float) (a : ℤ) (good : Bool)
+      → o ≡ u * 768 → RowUpto wte qold q o s a good 768
+      → RowDone wte qold q u s (neg_ℤ (pos 1))
+  row_bad wte qold q o u s a good eo inv =
+      let (jle, len, outside, mags, ma, sa, res) = subst (λ p. RowUpto wte qold q p s a good 768) eo inv in
+      (len, λ i h. outside i (elim h [ | inl l ↦ inl l | inr r ↦ inr omega ]),
+        λ h. absurd (not_neg1 h))
+
+  -- The scale out of range: q untouched, −1.
+  pub row_none : (wte : List Float) (q : List ℤ) (u : ℕ) (s : Float) → RowDone wte q q u s (neg_ℤ (pos 1))
+  row_none wte q u s = (refl, λ i h. refl, λ h. absurd (not_neg1 h))
+
+  -- A row kept entry by entry stays checked.
+  pub qrow_keep : (wte : List Float) (q q' : List ℤ) (sc : Float) (a : ℤ) (v : ℕ)
+      → QRow wte q sc a v → ((k : ℕ) → k < 768 → iget q' (v * 768 + k) ≡ iget q (v * 768 + k))
+      → QRow wte q' sc a v
+  qrow_keep wte q q' sc a v (fs, lo, hi, ma, sa, res) same =
+      let ss : sum (λ k. whole (magnitude (iget q' (v * 768 + k)))) 768 ≡ sum (λ k. whole (magnitude (iget q (v * 768 + k)))) 768 =
+        sum_ext (λ k. whole (magnitude (iget q' (v * 768 + k)))) (λ k. whole (magnitude (iget q (v * 768 + k)))) 768
+          (λ k h. ap (λ z. whole (magnitude z)) (same k h)) in
+      (fs, lo, hi, ma, linear (of_≡ ss & sa) (reify atom),
+        λ k h. subst (λ z. real (get_or wte (v * 768 + k) zero) -ʳ real sc *ʳ zr z ≤± rat (33 // 64) *ʳ real sc)
+          (sym (same k h)) (res k h))
+
+  pub q_start : (wte : List Float) (q : List ℤ) → length q ≡ 38597376 → QUpto wte q [] [] 0
+  q_start wte q len = (omega, len, refl, refl, λ v h. absurd omega)
+
+  pub q_step : (wte : List Float) (q q' : List ℤ) (sc : List Float) (aq : List ℤ) (u : ℕ) (s : Float) (a : ℤ)
+      → QUpto wte q sc aq u → u < 50257 → RowDone wte q q' u s a
+      → QUpto wte q' (sc ++ (s ∷ [])) (aq ++ (a ∷ [])) (u + 1)
+  q_step wte q q' sc aq u s a (ule, lq, lsc, laq, rows) lt (len, outside, here) =
+      let sc' = sc ++ (s ∷ []) in
+      let aq' = aq ++ (a ∷ []) in
+      (omega, len ∙ lq, length-append sc (s ∷ []) ∙ ap (λ n. n + 1) lsc, length-append aq (a ∷ []) ∙ ap (λ n. n + 1) laq,
+        λ v h c.
+          let cases : (v < u) ⊎ (v ≡ u) = omega in
+          elim cases [
+            | inl lo ↦
+                let es : get_or sc' v zero ≡ get_or sc v zero = before_at sc s zero v omega in
+                let ea : iget aq' v ≡ iget aq v = before_at aq a (pos 0) v omega in
+                let c0 : pos 0 ≤ℤ iget aq v = subst (λ z. pos 0 ≤ℤ z) ea c in
+                subst₂ (λ x z. QRow wte q' x z v) (sym es) (sym ea)
+                  (qrow_keep wte q q' (get_or sc v zero) (iget aq v) v (rows v lo c0)
+                    (λ k hk. outside (v * 768 + k) (inl (let m : v * 768 + 768 ≤ u * 768 = omega in omega))))
+            | inr e ↦
+                let es : get_or sc' u zero ≡ s = last_at sc s zero u lsc in
+                let ea : iget aq' u ≡ a = last_at aq a (pos 0) u laq in
+                subst (λ p. QRow wte q' (get_or sc' p zero) (iget aq' p) p) (sym e)
+                  (subst₂ (λ x z. QRow wte q' x z u) (sym es) (sym ea)
+                    (here (subst (λ z. pos 0 ≤ℤ z) ea (subst (λ p. pos 0 ≤ℤ iget aq' p) e c))))
+          ])
+
+  pub q_end : (wte : List Float) (q : List ℤ) (sc : List Float) (aq : List ℤ) → QUpto wte q sc aq 50257 → Quantized wte q sc aq
+  q_end wte q sc aq (ule, lq, lsc, laq, rows) = (lq, lsc, laq, rows)

@@ -6,7 +6,85 @@ pub mod Two
 pub mod Nway
 pub mod Last
 pub mod Best
+pub mod QInts
+pub mod QBound
+pub mod QFloat
+pub mod QResid
+pub mod QPure
+pub mod QBestJ
+pub mod QPrune
+pub mod QXq
+pub mod QRowP
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+-- ==== Q imports
+from Rattle.model.crate.needs use upper-returns-goal
+from Rattle.model.crate.proofs.QFloat use upper_ok
+from Rattle.model.crate.needs use
+    approx_rows-loop-u-preserved-goal, qtheta-overflow_mul-lo-goal, qtheta-overflow_sub-lo-goal,
+    qtheta-overflow_sub-lo-then-a-ge0-goal, qtheta-upper-lo-requires-goal
+from Rattle.model.crate.proofs.QPure use push_one, jbound, zbound
+from Rattle.model.crate.proofs.QInts use igot
+from RattleIntegers.Integer use magnitude, pos as ipos, ◌*ℤ◌ as ◌*ᶻ◌, ◌≤ℤ◌
+from Rattle.kernels.specs use IDot, iget
+from Rattle.lemmas.specs.Prelude use 𝟘, 𝟙, ℝ_field, ◌≤◌ as ◌≤ʳ◌
+from Rattle.kernels.specs use IsFinite, real
+from RattleIntegers.Integer use ℤ, ◌+ℤ◌, ◌-ℤ◌
+from Rattle.model.crate.proofs.Nway use last_at
+from Rattle.model.crate.needs use qbest_span-returns-goal
+from Rattle.model.crate.proofs.QBestJ use qbest_join, qbest_of_rows, qnext, qnear_of_dot
+from Rattle.model.specs use QBest, QNear, Selected, Quantized, XQuant, RowDots, below
+from Rattle.model.crate.needs use
+    next_one_q-layer_norm-requires-clause-fits-goal, next_one_q-qbest_span-found-requires-clause-fits-goal,
+    next_one_q-best_span-found-requires-clause-fits-goal, next_one_q-returns-goal
+from Rattle.model.crate.needs use
+    qfinish-qtheta-theta-requires-clause-bounds-goal, qfinish-returns-then-t2-bv-goal, qfinish-returns-goal
+from Rattle.model.crate.proofs.QFloat use final_ok, finite_of, lit_m131072, lit_131072, lit_32, lit_128
+from Rattle.model.crate.proofs.QBestJ use sel_best
+from Rattle.lemmas.specs.Floats use le_true, rat-neg
+from Rattle.lemmas.specs.Prelude use atom, follows, linear, of_≡, rat, ◌//◌, ◌&◌, neg
+from RattleIeee.Bits use of_bits
+from RattleIeee.Float use binary64
+use reals.Rational.Rat as Q
+from Rattle.lemmas.specs.Prelude use ◌≤±◌
+from Rattle.model.crate.needs use
+    qselect-overflow_mul-jx-goal, qselect-overflow_add-jx-goal, qselect-loop-u-init-goal, qselect-overflow_add-first-goal,
+    qselect-in_bounds-aq-goal, qselect-in_bounds-zs-goal, qselect-overflow_mul-p-goal, qselect-overflow_add-p-goal,
+    qselect-cast-p-goal, qselect-overflow_mul-p-then-a-ge0-goal, qselect-overflow_add-p-then-a-ge0-goal,
+    qselect-overflow_add-first-then-a-ge0-goal, qselect-in_bounds-sc-goal, qselect-upper-p-requires-goal,
+    qselect-overflow_add-y-goal, qselect-overflow_mul-y-goal, qselect-dot-y-requires-clause-fits-goal,
+    qselect-overflow_add-u-goal, qselect-loop-u-preserved-goal, qselect-loop-u-smaller-goal, qselect-returns-goal
+from Rattle.model.crate.proofs.QBestJ use sel_start, sel_cast, sel_prune, sel_new, sel_keep, sel_end, qnear_exact
+from Rattle.model.crate.proofs.QPrune use prune_row
+from Rattle.model.specs use SelUpto, QRow
+from Rattle.lemmas.specs.Floats use lt_true, lt_false, strictly
+from std.Bool use false≢true
+from RattleIeee.Float use binary32
+from Rattle.lemmas.specs.Prelude use ◌<◌ as ◌<ʳ◌
+from Rattle.kernels.specs use zero
+from std.Logic use ◌⊎◌
+from Rattle.model.crate.needs use quantize_x-loop-i-2-init-goal, quantize_x-loop-i-2-preserved-goal, quantize_x-returns-goal
+from Rattle.model.crate.proofs.QXq use xq_start, xq_step, xq_end, mag_top, mag_bottom, mag_between, absval
+from Rattle.model.crate.proofs.QResid use resid_x
+from Rattle.model.crate.proofs.QFloat use lit32_zero, lit32_m1, lit32_half, lit32_mhalf, lit32_16384, lit32_m16384, lit32_2m40, lit32_one
+from Rattle.model.specs use XQUpto
+from Rattle.lemmas.specs.Prelude use ◌-◌ as ◌-ʳ◌, ◌*◌ as ◌*ʳ◌
+from Rattle.kernels.specs use zr
+from Rattle.model.crate.needs use quant_row-loop-j-init-goal, quant_row-loop-j-preserved-goal, quant_row-returns-goal
+from Rattle.model.crate.proofs.QRowP use row_start, row_step, row_good, row_bad, row_none
+from Rattle.model.crate.proofs.QResid use resid_w
+from Rattle.model.crate.proofs.QFloat use lit32_k65, lit32_mk65, lit32_128, lit32_m128, lit32_16th
+from Rattle.model.specs use RowUpto, RowDone
+from Rattle.model.crate.needs use quantize-loop-u-preserved-goal
+from Rattle.model.crate.proofs.QRowP use q_step
+from Rattle.model.specs use QUpto
+from Rattle.model.crate.needs use approx_rows2-loop-u-preserved-goal
+from Rattle.model.crate.needs use qbest_span2-returns-goal
+from Rattle.model.crate.needs use
+    next_two_q-layer_norm-requires-clause-fits-goal, next_two_q-layer_norm-2-requires-clause-fits-goal,
+    next_two_q-qbest_span2-found-requires-clause-fits-goal, next_two_q-best_span-found-requires-clause-fits-goal,
+    next_two_q-returns-goal
+from Rattle.model.crate.proofs.Nway use before_at
+-- ==== Q imports end
 
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from native.List use get_elem?, get_or, length, length-append, set
@@ -851,10 +929,30 @@ pass-returns known =
           let tok = way.element-tokens.value in
           let et : entry tokens 0 ≡ tok = elem_is tokens 0 tok 0 omega way.element-tokens.is in
           let P = way.position-x in
-          let N = way.next_tokens_n-best in
-          let d = pass_one_n w C0 C1 P.result tokens pos tok known.new-xs.result way.borrow-push.new way.as_slice.result.now
-            N.result lt et way.push.ensures.value l0x way.as_slice.ensures.value
-            P.ensures.cache P.ensures.kept P.ensures.output P.ensures.facts N.ensures.value N.ensures.facts in
+          let Q = way.next_one_q-b in
+          let x = P.result in
+          let b = Q.result in
+          let XS = way.borrow-push.new in
+          let B = way.borrow-push-then-len-eq1.new in
+          let ea : way.as_slice.result.now ≡ x = way.as_slice.ensures.value in
+          let ex : XS ≡ known.new-xs.result ++ (x ∷ []) = way.push.ensures.value in
+          let eb : B ≡ known.new-best.result ++ (b ∷ []) = way.push-then-len-eq1.ensures.value in
+          let la1 = length-append known.new-xs.result (x ∷ []) in
+          let la2 = length-append known.new-best.result (b ∷ []) in
+          let lxs = ap length ex in
+          let lbs = ap length eb in
+          let lb : length B ≡ length XS = omega in
+          let nb : entry B 0 ≡ b = ap (λ L. entry L 0) eb ∙ last_at known.new-best.result b 0 0 l0b in
+          let nx : nth XS 0 ≡ x = ap (λ L. nth L 0) ex ∙ last_at known.new-xs.result x [] 0 l0x in
+          let q = Q.ensures.value in
+          let nd : NextDone w x b = subst (λ X. NextDone w X b) ea q.1 in
+          let nt : (s : ℕ) → s < length XS → (entry B s < 50257) × NextDone w (nth XS s) (entry B s) =
+            λ s hs.
+              let e0 : 0 ≡ s = omega in
+              subst (λ k. (entry B k < 50257) × NextDone w (nth XS k) (entry B k)) e0
+                (subst₂ (λ c X. (c < 50257) × NextDone w X c) (sym nb) (sym nx) (q.0, nd)) in
+          let d = pass_one_n w C0 C1 x tokens pos tok known.new-xs.result XS XS B lt et ex l0x refl
+            P.ensures.cache P.ensures.kept P.ensures.output P.ensures.facts lb nt in
           subst₂ (λ X B. PassDone w C0 C1 tokens pos X B) (sym way.xs-is) (sym way.best-is) d
       | inr way ↦
           let l2e = way.len-else-len-eq1.ensures.value in
@@ -867,17 +965,53 @@ pass-returns known =
                 let et0 : entry tokens 0 ≡ tok = elem_is tokens 0 tok 0 omega way2.element-tokens.is in
                 let et1 : entry tokens 1 ≡ nxt = elem_is tokens 1 nxt 0 omega way2.element-tokens-2.is in
                 let P = way2.position2-x in
-                let N = way2.next_tokens_n-best-then-len-eq2 in
-                let exs : way2.borrow-push-then-len-eq2-2.new ≡ (known.new-xs.result ++ (P.result.0 ∷ [])) ++ (P.result.1 ∷ []) =
-                  way2.push-then-len-eq2-2.ensures.value ∙ ap (λ L. L ++ (P.result.1 ∷ [])) way2.push-then-len-eq2.ensures.value in
-                let d = pass_two_n w C0 C1 P.result.0 P.result.1 tokens pos tok nxt known.new-xs.result
-                  way2.borrow-push-then-len-eq2-2.new way2.as_slice-then-len-eq2.result.now N.result
-                  lt et0 et1 exs l0x way2.as_slice-then-len-eq2.ensures.value P.ensures.cache P.ensures.kept P.ensures.output
-                  P.ensures.facts P.ensures.facts_z N.ensures.value N.ensures.facts in
+                let Q = way2.next_two_q-b0 in
+                let x = P.result.0 in
+                let z = P.result.1 in
+                let b0 = Q.result.0 in
+                let b1 = Q.result.1 in
+                let XS = way2.borrow-push-then-len-eq2-2.new in
+                let B = way2.borrow-push-then-len-eq2-4.new in
+                let exs : XS ≡ (known.new-xs.result ++ (x ∷ [])) ++ (z ∷ []) =
+                  way2.push-then-len-eq2-2.ensures.value ∙ ap (λ L. L ++ (z ∷ [])) way2.push-then-len-eq2.ensures.value in
+                let eb : B ≡ (known.new-best.result ++ (b0 ∷ [])) ++ (b1 ∷ []) =
+                  way2.push-then-len-eq2-4.ensures.value ∙ ap (λ L. L ++ (b1 ∷ [])) way2.push-then-len-eq2-3.ensures.value in
+                let B1 : List ℕ = known.new-best.result ++ (b0 ∷ []) in
+                let X1 : List (List Float) = known.new-xs.result ++ (x ∷ []) in
+                let m1 = length-append known.new-best.result (b0 ∷ []) in
+                let m2 = length-append B1 (b1 ∷ []) in
+                let m3 = length-append known.new-xs.result (x ∷ []) in
+                let m4 = length-append X1 (z ∷ []) in
+                let lB1 : length B1 ≡ 1 = omega in
+                let lX1 : length X1 ≡ 1 = omega in
+                let lBB = ap length eb in
+                let lXX = ap length exs in
+                let lb : length B ≡ length XS = omega in
+                let nb0 : entry B 0 ≡ b0 = ap (λ L. entry L 0) eb ∙ before_at B1 b1 0 0 omega ∙ last_at known.new-best.result b0 0 0 l0b in
+                let nb1 : entry B 1 ≡ b1 = ap (λ L. entry L 1) eb ∙ last_at B1 b1 0 1 lB1 in
+                let nx0 : nth XS 0 ≡ x = ap (λ L. nth L 0) exs ∙ before_at X1 z [] 0 omega ∙ last_at known.new-xs.result x [] 0 l0x in
+                let nx1 : nth XS 1 ≡ z = ap (λ L. nth L 1) exs ∙ last_at X1 z [] 1 lX1 in
+                let q = Q.ensures.value in
+                let ndx : NextDone w x b0 = subst (λ X. NextDone w X b0) way2.as_slice-then-len-eq2.ensures.value q.1 in
+                let ndz : NextDone w z b1 = subst (λ X. NextDone w X b1) way2.as_slice-then-len-eq2-2.ensures.value q.3 in
+                let nt : (s : ℕ) → s < length XS → (entry B s < 50257) × NextDone w (nth XS s) (entry B s) =
+                  λ s hs.
+                    let cases : (s ≡ 0) ⊎ (s ≡ 1) = omega in
+                    elim cases [
+                      | inl e ↦
+                          subst (λ k. (entry B k < 50257) × NextDone w (nth XS k) (entry B k)) (sym e)
+                            (subst₂ (λ c X. (c < 50257) × NextDone w X c) (sym nb0) (sym nx0) (q.0, ndx))
+                      | inr e ↦
+                          subst (λ k. (entry B k < 50257) × NextDone w (nth XS k) (entry B k)) (sym e)
+                            (subst₂ (λ c X. (c < 50257) × NextDone w X c) (sym nb1) (sym nx1) (q.2, ndz))
+                    ] in
+                let d = pass_two_n w C0 C1 x z tokens pos tok nxt known.new-xs.result XS XS B
+                  lt et0 et1 exs l0x refl P.ensures.cache P.ensures.kept P.ensures.output
+                  P.ensures.facts P.ensures.facts_z lb nt in
                 subst₂ (λ X B. PassDone w C0 C1 tokens pos X B) (sym (way.xs-is ∙ way2.xs-is)) (sym (way.best-is ∙ way2.best-is)) d
             | inr way2 ↦
                 let P = way2.position_n-xs in
-                let N = way2.next_tokens_n-best-else-len-eq2 in
+                let N = way2.next_tokens_n-best in
                 let d = pass_many w C0 C1 tokens pos P.result way2.as_slice-else-len-eq2.result.now N.result
                   way2.as_slice-else-len-eq2.ensures.value P.ensures.cache P.ensures.unnamed-2 P.ensures.facts
                   N.ensures.value N.ensures.facts in
@@ -895,12 +1029,12 @@ generate-cast-deref known =
     let lj = g.0 in
     let PD = known.pass-xs.ensures.value in
     let D = known.drafts-d.result in
-    let ed : known.as_slice-4.result.now ≡ D = known.as_slice-4.ensures.value in
+    let ed : known.as_slice-7.result.now ≡ D = known.as_slice-7.ensures.value in
     let best = known.pass-xs.result.1 in
-    let lb : length best ≡ length known.as_slice-4.result.now = PD.3 in
+    let lb : length best ≡ length known.as_slice-7.result.now = PD.3 in
     let ld = ap length ed in
     let J = known.loop-go.j in
-    let hj : J < length known.as_slice-4.result.now = omega in
+    let hj : J < length known.as_slice-7.result.now = omega in
     let hb : J < length best = omega in
     let v = known.element-value.value in
     let ev : entry best J ≡ v =
@@ -924,23 +1058,23 @@ generate-loop-go-preserved known =
     let ip = inv.2 in
     let PD = known.pass-xs.ensures.value in
     let D = known.drafts-d.result in
-    let ed : known.as_slice-4.result.now ≡ D = known.as_slice-4.ensures.value in
+    let ed : known.as_slice-7.result.now ≡ D = known.as_slice-7.ensures.value in
     let best = known.pass-xs.result.1 in
     let xs = known.pass-xs.result.0 in
-    let lb : length best ≡ length known.as_slice-4.result.now = PD.3 in
+    let lb : length best ≡ length known.as_slice-7.result.now = PD.3 in
     let ld = ap length ed in
     let J = known.loop-go.j in
     let I = known.loop-go.i in
     let Pos = known.loop-go.pos in
     let out = known.loop-go.out in
     let C1 = known.borrow-pass.new in
-    let hj : J < length known.as_slice-4.result.now = omega in
+    let hj : J < length known.as_slice-7.result.now = omega in
     let hb : J < length best = omega in
     let v = known.element-value.value in
     let ev : entry best J ≡ v =
       elem_is best J v 0 hb (subst (λ z. get_elem? z J ≡ some v) known.deref.ensures.value known.element-value.is) in
     let q = PD.4 J hj in
-    let tokJ : entry known.as_slice-4.result.now J ≡ entry D J = ap (λ L. entry L J) ed in
+    let tokJ : entry known.as_slice-7.result.now J ≡ entry D J = ap (λ L. entry L J) ed in
     let pd : PositionDone w C1 C1 (entry D J) Pos (nth xs J) =
       subst₂ (λ t p. PositionDone w C1 C1 t p (nth xs J)) tokJ (sym ip) q.1 in
     let nd : NextDone w (nth xs J) v = subst (λ b. NextDone w (nth xs J) b) ev q.3 in
@@ -1106,3 +1240,1063 @@ last_logits-returns-clause-facts known =
     let s = ld tokens pos r.0 r.1 r.3 in
     let at : pos ≡ length prompt - 1 = omega in
     (s.0, subst (λ m. Faithful gpt2_small (meaning w) tokens m s.0) at s.1, s.2)
+
+-- ==== Q answers
+
+pub upper-returns {𝓁} : upper-returns-goal {𝓁}
+upper-returns known =
+    let (fsc, fs, psc, sc1, ps, s1, mz) = known.requires in
+    upper_ok known.args.z known.args.sc known.args.s known.mul_add.result known.mul_add-2.result
+      fsc fs psc sc1 ps s1 mz known.mul_add.ensures.number known.mul_add-2.ensures.number
+
+pub approx_rows-loop-u-preserved {𝓁} : approx_rows-loop-u-preserved-goal {𝓁}
+approx_rows-loop-u-preserved known =
+    let inv = known.loop-u.invariant in
+    let U = known.loop-u.u in
+    let Z = known.loop-u.zs in
+    let r = known.qrow.result in
+    let P : ℕ → ℤ → Type 1 = λ v z. IDot known.args.xq.now known.args.q.now ((known.args.first + v) * 768) z in
+    let res = push_one P Z r (ipos 0) U inv.1 inv.2 known.qrow.ensures.value in
+    subst (λ X. (known.u.result ≤ known.args.count) × (length X ≡ known.u.result) × ((v : ℕ) → v < known.u.result → P v (iget X v)))
+      (sym known.push.ensures.value)
+      (omega, res.0 ∙ sym known.u.is, subst (λ k. (v : ℕ) → v < k → P v (get_or (Z ++ (r ∷ [])) v (ipos 0))) (sym known.u.is) res.1)
+
+pub qtheta-overflow_mul-lo {𝓁} : qtheta-overflow_mul-lo-goal {𝓁}
+qtheta-overflow_mul-lo known =
+    let (fs, ps, s1, mnx, lzs, mzs, aqs) = known.requires.bounds in
+    let U = known.loop-u.u in
+    let lt = known.loop-u-test.is in
+    let ez = igot known.args.zs.now U known.element-zs.value omega known.element-zs.is in
+    let mz : magnitude known.element-zs.value ≤ 1610612736 = subst (λ v. magnitude v ≤ 1610612736) ez (mzs U lt) in
+    let jb = jbound known.args.nx mnx in
+    let zb = zbound known.element-zs.value (((ipos 17) *ᶻ known.args.nx) +ℤ (ipos 6732)) (ipos 0) mz jb.1 omega in
+    let b = zb.0 in
+    grind_qf only (b)
+
+pub qtheta-overflow_sub-lo {𝓁} : qtheta-overflow_sub-lo-goal {𝓁}
+qtheta-overflow_sub-lo known =
+    let (fs, ps, s1, mnx, lzs, mzs, aqs) = known.requires.bounds in
+    let U = known.loop-u.u in
+    let lt = known.loop-u-test.is in
+    let ez = igot known.args.zs.now U known.element-zs.value omega known.element-zs.is in
+    let mz : magnitude known.element-zs.value ≤ 1610612736 = subst (λ v. magnitude v ≤ 1610612736) ez (mzs U lt) in
+    let jb = jbound known.args.nx mnx in
+    let mj : magnitude known.jx.result ≤ 268435456 = subst (λ v. magnitude v ≤ 268435456) (sym known.jx.is) jb.1 in
+    let zb = zbound known.element-zs.value known.jx.result (ipos 0) mz mj omega in
+    let b = zb.2 in
+    grind_qf only (b)
+
+pub qtheta-overflow_sub-lo-then-a-ge0 {𝓁} : qtheta-overflow_sub-lo-then-a-ge0-goal {𝓁}
+qtheta-overflow_sub-lo-then-a-ge0 known =
+    let (fs, ps, s1, mnx, lzs, mzs, aqs) = known.requires.bounds in
+    let (lfc, lsc, laq) = known.requires.unnamed-1 in
+    let U = known.loop-u.u in
+    let lt = known.loop-u-test.is in
+    let ez = igot known.args.zs.now U known.element-zs.value omega known.element-zs.is in
+    let mz : magnitude known.element-zs.value ≤ 1610612736 = subst (λ v. magnitude v ≤ 1610612736) ez (mzs U lt) in
+    let jb = jbound known.args.nx mnx in
+    let mj : magnitude known.jx.result ≤ 268435456 = subst (λ v. magnitude v ≤ 268435456) (sym known.jx.is) jb.1 in
+    let ea = igot known.args.aq.now (known.args.first + U) known.element-aq.value omega known.element-aq.is in
+    let cond : ipos 0 ≤ℤ iget known.args.aq.now (known.args.first + U) = subst (λ v. ipos 0 ≤ℤ v) (sym ea) known.if-a-ge0.is in
+    let (fsc0, psc0, sc10, ma0) = aqs U lt cond in
+    let ma : magnitude known.element-aq.value ≤ 98304 = subst (λ v. magnitude v ≤ 98304) ea ma0 in
+    let zb = zbound known.element-zs.value known.jx.result known.element-aq.value mz mj ma in
+    let b = zb.3 in
+    grind_qf only (b)
+
+pub qtheta-upper-lo-requires {𝓁} : qtheta-upper-lo-requires-goal {𝓁}
+qtheta-upper-lo-requires known =
+    let (fs, ps, s1, mnx, lzs, mzs, aqs) = known.requires.bounds in
+    let (lfc, lsc, laq) = known.requires.unnamed-1 in
+    let U = known.loop-u.u in
+    let lt = known.loop-u-test.is in
+    let ez = igot known.args.zs.now U known.element-zs.value omega known.element-zs.is in
+    let mz : magnitude known.element-zs.value ≤ 1610612736 = subst (λ v. magnitude v ≤ 1610612736) ez (mzs U lt) in
+    let jb = jbound known.args.nx mnx in
+    let mj : magnitude known.jx.result ≤ 268435456 = subst (λ v. magnitude v ≤ 268435456) (sym known.jx.is) jb.1 in
+    let ea = igot known.args.aq.now (known.args.first + U) known.element-aq.value omega known.element-aq.is in
+    let cond : ipos 0 ≤ℤ iget known.args.aq.now (known.args.first + U) = subst (λ v. ipos 0 ≤ℤ v) (sym ea) known.if-a-ge0.is in
+    let (fsc0, psc0, sc10, ma0) = aqs U lt cond in
+    let ma : magnitude known.element-aq.value ≤ 98304 = subst (λ v. magnitude v ≤ 98304) ea ma0 in
+    let zb = zbound known.element-zs.value known.jx.result known.element-aq.value mz mj ma in
+    let es = elem_is known.args.sc.now (known.args.first + U) known.element-sc.value zero omega known.element-sc.is in
+    let fsc = subst IsFinite es fsc0 in
+    let psc = subst (λ v. 𝟘 ≤ʳ real v) es psc0 in
+    let sc1 = subst (λ v. real v ≤ʳ 𝟙) es sc10 in
+    let b = zb.3 in
+    (fsc, fs, psc, sc1, ps, s1, omega)
+
+pub qbest_span-returns {𝓁} : qbest_span-returns-goal {𝓁}
+qbest_span-returns known =
+    let lx = known.args.lx.now in
+    let wte = known.args.wte.now in
+    let first = known.args.first in
+    let count = known.args.count in
+    let r = known.requires.unnamed-1 in
+    let r0 = r.0 in
+    let r1 = r.1 in
+    let ne = known.if-ways-eq1.is in
+    let A = known.join-a.result.0 in
+    let B = known.join-a.result.1 in
+    let posts = known.join-a.ensures.value in
+    let qa : QBest lx wte first 7180 A.0 A.1 = posts.0.lower in
+    let qb : QBest lx wte (first + 7180) (count - 7180) B.0 B.1 = posts.1.lower in
+    let j = qbest_join lx wte first 7180 (count - 7180) A.0 B.0 A.1 B.1 qa qb in
+    let ec : 7180 + (count - 7180) ≡ count = omega in
+    elim known.if-b-a.branch [
+      | inl way ↦
+          subst (λ v. QBest lx wte first count v.0 v.1) (sym way.value-is)
+            (subst (λ c. QBest lx wte first c (7180 + B.0) B.1) ec (j.0 way.if-b-a.is))
+      | inr way ↦
+          subst (λ v. QBest lx wte first count v.0 v.1) (sym way.value-is)
+            (subst (λ c. QBest lx wte first c A.0 A.1) ec (j.1 way.if-b-a.is))
+    ]
+
+pub next_one_q-layer_norm-requires-clause-fits {𝓁} : next_one_q-layer_norm-requires-clause-fits-goal {𝓁}
+next_one_q-layer_norm-requires-clause-fits known =
+    let w = known.args.w.now in
+    let X = known.args.x.now in
+    subst (λ q. NormFits X known.as_slice.result.now q) (sym known.as_slice-2.ensures.value)
+      (subst (λ q. NormFits X q w.ln_f_b) (sym known.as_slice.ensures.value) (norm_fits w X known.requires.shaped known.requires.input))
+
+pub next_one_q-qbest_span-found-requires-clause-fits {𝓁} : next_one_q-qbest_span-found-requires-clause-fits-goal {𝓁}
+next_one_q-qbest_span-found-requires-clause-fits known =
+    let w = known.args.w.now in
+    let X = known.args.x.now in
+    let shaped = known.requires.shaped in
+    let G = known.as_slice.result.now in
+    let Bb = known.as_slice-2.result.now in
+    let a1 = known.as_slice.ensures.value in
+    let a2 = known.as_slice-2.ensures.value in
+    let L = known.borrow-as_mut_slice.new in
+    let same : known.borrow.new ≡ L = sym (known.as_mut_slice.ensures.after ∙ known.end-value) in
+    let len : length L ≡ 768 =
+      ap length (sym same) ∙ known.borrow.length ∙ ap length known.as_mut_slice.ensures.before
+        ∙ known.vec!from_zero-lx.ensures.len in
+    let near0 = subst (λ q. NearNormAll X G Bb q) same known.layer_norm.ensures.near in
+    let finite : AllFinite L = near0.0 in
+    let bounded0 = subst (λ q. NormBounded G Bb q) same known.layer_norm.ensures.bounded in
+    let bounded : NormBounded w.ln_f_g w.ln_f_b L =
+      subst (λ q. NormBounded w.ln_f_g q L) a2 (subst (λ q. NormBounded q Bb L) a1 bounded0) in
+    let nearL : NearNormAll X w.ln_f_g w.ln_f_b L =
+      subst (λ q. NearNormAll X w.ln_f_g q L) a2 (subst (λ q. NearNormAll X q Bb L) a1 near0) in
+    let e0 : 50257 ≡ 0 + 50257 = omega in
+    let fitsL : RowsFit L w.wte 768 (0 + 50257) =
+      subst (λ q. RowsFit L w.wte 768 q) e0 (λ u hu. dot_fits w L u shaped hu len finite bounded) in
+    subst₂ (λ A B. RowsFit A B 768 (0 + 50257)) (sym known.as_slice-then-good.ensures.value)
+      (sym known.as_slice-then-good-3.ensures.value) fitsL
+
+pub next_one_q-best_span-found-requires-clause-fits {𝓁} : next_one_q-best_span-found-requires-clause-fits-goal {𝓁}
+next_one_q-best_span-found-requires-clause-fits known =
+    let w = known.args.w.now in
+    let X = known.args.x.now in
+    let shaped = known.requires.shaped in
+    let G = known.as_slice.result.now in
+    let Bb = known.as_slice-2.result.now in
+    let a1 = known.as_slice.ensures.value in
+    let a2 = known.as_slice-2.ensures.value in
+    let L = known.borrow-as_mut_slice.new in
+    let same : known.borrow.new ≡ L = sym (known.as_mut_slice.ensures.after ∙ known.end-value) in
+    let len : length L ≡ 768 =
+      ap length (sym same) ∙ known.borrow.length ∙ ap length known.as_mut_slice.ensures.before
+        ∙ known.vec!from_zero-lx.ensures.len in
+    let near0 = subst (λ q. NearNormAll X G Bb q) same known.layer_norm.ensures.near in
+    let finite : AllFinite L = near0.0 in
+    let bounded0 = subst (λ q. NormBounded G Bb q) same known.layer_norm.ensures.bounded in
+    let bounded : NormBounded w.ln_f_g w.ln_f_b L =
+      subst (λ q. NormBounded w.ln_f_g q L) a2 (subst (λ q. NormBounded q Bb L) a1 bounded0) in
+    let nearL : NearNormAll X w.ln_f_g w.ln_f_b L =
+      subst (λ q. NearNormAll X w.ln_f_g q L) a2 (subst (λ q. NearNormAll X q Bb L) a1 near0) in
+    let e0 : 50257 ≡ 0 + 50257 = omega in
+    let fitsL : RowsFit L w.wte 768 (0 + 50257) =
+      subst (λ q. RowsFit L w.wte 768 q) e0 (λ u hu. dot_fits w L u shaped hu len finite bounded) in
+    let exs : known.as_slice-else-good.result.now ≡ (L ∷ []) =
+      known.as_slice-else-good.ensures.value ∙ known.push.ensures.value ∙ ap (λ z. z ++ (L ∷ [])) known.new-ls.ensures.value in
+    let ew = known.as_slice-else-good-2.ensures.value in
+    subst₂ (λ A B. (s : ℕ) → s < length A → RowsFit (nth A s) B 768 (0 + 50257)) (sym exs) (sym ew)
+      (λ s hs. subst (λ k. RowsFit (nth (L ∷ []) k) w.wte 768 (0 + 50257)) (let h : 0 ≡ s = omega in h) fitsL)
+
+pub next_one_q-returns {𝓁} : next_one_q-returns-goal {𝓁}
+next_one_q-returns known =
+    let w = known.args.w.now in
+    let X = known.args.x.now in
+    let shaped = known.requires.shaped in
+    let G = known.as_slice.result.now in
+    let Bb = known.as_slice-2.result.now in
+    let a1 = known.as_slice.ensures.value in
+    let a2 = known.as_slice-2.ensures.value in
+    let L = known.borrow-as_mut_slice.new in
+    let same : known.borrow.new ≡ L = sym (known.as_mut_slice.ensures.after ∙ known.end-value) in
+    let len : length L ≡ 768 =
+      ap length (sym same) ∙ known.borrow.length ∙ ap length known.as_mut_slice.ensures.before
+        ∙ known.vec!from_zero-lx.ensures.len in
+    let near0 = subst (λ q. NearNormAll X G Bb q) same known.layer_norm.ensures.near in
+    let finite : AllFinite L = near0.0 in
+    let bounded0 = subst (λ q. NormBounded G Bb q) same known.layer_norm.ensures.bounded in
+    let bounded : NormBounded w.ln_f_g w.ln_f_b L =
+      subst (λ q. NormBounded w.ln_f_g q L) a2 (subst (λ q. NormBounded q Bb L) a1 bounded0) in
+    let nearL : NearNormAll X w.ln_f_g w.ln_f_b L =
+      subst (λ q. NearNormAll X w.ln_f_g q L) a2 (subst (λ q. NearNormAll X q Bb L) a1 near0) in
+    let e0 : 50257 ≡ 0 + 50257 = omega in
+    let fitsL : RowsFit L w.wte 768 (0 + 50257) =
+      subst (λ q. RowsFit L w.wte 768 q) e0 (λ u hu. dot_fits w L u shaped hu len finite bounded) in
+    let lenX = known.requires.input.0 in
+    elim known.if-good.branch [
+      | inl way ↦
+          let F = way.qbest_span-found in
+          let el : way.as_slice-then-good.result.now ≡ L = way.as_slice-then-good.ensures.value in
+          let ew : way.as_slice-then-good-3.result.now ≡ w.wte = way.as_slice-then-good-3.ensures.value in
+          let qb : QBest L w.wte 0 50257 F.result.0 F.result.1 =
+            subst₂ (λ A B. QBest A B 0 50257 F.result.0 F.result.1) el ew F.ensures.value in
+          subst (λ v. (v < 50257) × NextDone w X v) (sym way.value-is) (qnext w X L F.result.0 F.result.1 shaped lenX nearL qb)
+      | inr way ↦
+          let F = way.best_span-found in
+          let exs : way.as_slice-else-good.result.now ≡ (L ∷ []) =
+            way.as_slice-else-good.ensures.value ∙ way.push.ensures.value ∙ ap (λ z. z ++ (L ∷ [])) way.new-ls.ensures.value in
+          let ew = way.as_slice-else-good-2.ensures.value in
+          let l1 : length way.as_slice-else-good.result.now ≡ 1 = ap length exs in
+          let br0 = F.ensures.best 0 omega in
+          let br : BestRows L w.wte 0 50257 (entry F.result.0 0) (value F.result.1 0) =
+            subst₂ (λ A B. BestRows (nth A 0) B 0 50257 (entry F.result.0 0) (value F.result.1 0)) exs ew br0 in
+          let lb0 = F.ensures.value.0 in
+          let ev : entry F.result.0 0 ≡ way.element-value.value =
+            elem_is F.result.0 0 way.element-value.value 0 omega
+              (subst (λ z. get_elem? z 0 ≡ some way.element-value.value) way.deref.ensures.value way.element-value.is) in
+          let nb = next_best w X L (entry F.result.0 0) (value F.result.1 0) shaped lenX nearL br in
+          subst (λ v. (v < 50257) × NextDone w X v) (sym (way.value-is ∙ sym ev)) nb
+    ]
+
+pub qfinish-qtheta-theta-requires-clause-bounds {𝓁} : qfinish-qtheta-theta-requires-clause-bounds-goal {𝓁}
+unfolding follows
+qfinish-qtheta-theta-requires-clause-bounds known =
+    let first = known.args.first in
+    let count = known.args.count in
+    let r = known.requires.unnamed-1 in
+    let (lq, lsc, laq, rowsq) = known.requires.quant in
+    let (lxq, small, fs, s0, s1, mnx, snx, res) = known.requires.xq in
+    let rd = known.requires.dots in
+    (fs, linear s0 (reify atom), s1, mnx, rd.0, λ u hu. (rd.1 u hu).1,
+      λ u hu c.
+        let (f, lo, hi, ma, sa, rs) = rowsq (first + u) omega c in
+        (f, linear lo (reify atom), linear hi (reify atom), ma))
+
+pub qfinish-returns-then-t2-bv {𝓁} : qfinish-returns-then-t2-bv-goal {𝓁}
+unfolding follows
+qfinish-returns-then-t2-bv known =
+    let theta = known.qtheta-theta.result in
+    let F = known.qselect-found in
+    let sel = F.ensures.value known.if-found.is in
+    let (L, rows, lb, eb, fv, each) = sel in
+    let fth = finite_of theta (sym known.is_finite.ensures.value ∙ known.if-is_finite.is) in
+    let lit0 = of_bits binary64 13907115649320091648 in
+    let lit1 = of_bits binary64 4683743612465315840 in
+    let v0 : real lit0 ≡ rat (Q.neg (131072 // 1)) = lit_m131072 in
+    let v1 : real lit1 ≡ rat (131072 // 1) = lit_131072 in
+    let lo = le_true lit0 theta tt fth known.if-theta.is in
+    let hi = le_true theta lit1 fth tt known.if-theta-le.is in
+    let n0 = of_≡ (v0 ∙ rat-neg (131072 // 1)) in
+    let thb : real theta ≤± rat (131072 // 1) = (linear (lo & n0) (reify atom), linear (hi & of_≡ v1) (reify atom)) in
+    let gap = final_ok theta (of_bits binary64 4584664420663164928) (of_bits binary64 4575657221408423936)
+      known.mul_add-t2.result F.result.2 fth thb fv tt lit_32 tt lit_128 known.mul_add-t2.ensures.number known.if-t2-bv.is in
+    sel_best known.args.lx.now known.args.wte.now known.args.first known.args.count theta F.result.1 F.result.2 sel gap
+
+pub qfinish-returns {𝓁} : qfinish-returns-goal {𝓁}
+qfinish-returns known =
+    let lx = known.args.lx.now in
+    let wte = known.args.wte.now in
+    let first = known.args.first in
+    let count = known.args.count in
+    let r = known.requires.unnamed-1 in
+    let Y = known.borrow-as_mut_slice.new in
+    let c = known.first_best-c.result in
+    let v = known.element-value.value in
+    let same : known.borrow.new ≡ Y = sym (known.as_mut_slice.ensures.after ∙ known.end-value) in
+    let lold : length known.as_mut_slice.result.old ≡ count =
+      ap length known.as_mut_slice.ensures.before ∙ known.vec!from_zero-ys.ensures.len in
+    let ly : length Y ≡ count = ap length (sym same) ∙ known.dots.ensures.value ∙ lold in
+    let near : NearRowsAt lx wte 768 first count Y =
+      subst (λ q. NearRowsAt lx wte 768 first count q) same
+        (subst₂ (λ n m. NearRowsAt lx wte n first m known.borrow.new) r.3 lold known.dots.ensures.near) in
+    let fb : FirstBest Y c = subst (λ q. FirstBest q c) known.as_slice.ensures.value known.first_best-c.ensures.value in
+    let found : get_elem? Y c ≡ some v = subst (λ z. get_elem? z c ≡ some v) known.deref.ensures.value known.element-value.is in
+    qbest_of_rows lx wte first count c v (best_one lx wte Y first count c v ly near fb found)
+
+pub qselect-overflow_mul-jx {𝓁} : qselect-overflow_mul-jx-goal {𝓁}
+qselect-overflow_mul-jx known =
+    let (lxq, small, fs, slo, shi, mnx, snx, rx) = known.requires.xq in
+    let jb = jbound known.args.nx mnx in
+    let b = jb.0 in
+    grind_qf only (b)
+
+pub qselect-overflow_add-jx {𝓁} : qselect-overflow_add-jx-goal {𝓁}
+qselect-overflow_add-jx known =
+    let (lxq, small, fs, slo, shi, mnx, snx, rx) = known.requires.xq in
+    let jb = jbound known.args.nx mnx in
+    let b = jb.1 in
+    grind_qf only (b)
+
+pub qselect-loop-u-init {𝓁} : qselect-loop-u-init-goal {𝓁}
+qselect-loop-u-init known =
+    (omega, sel_start known.args.lx.now known.args.wte.now known.args.first known.args.theta (of_bits binary32 0))
+
+pub qselect-overflow_add-first {𝓁} : qselect-overflow_add-first-goal {𝓁}
+qselect-overflow_add-first known =
+    let (lq, lsc, laq, rowsq) = known.requires.quant in
+    let (lxq, small, fs, slo, shi, mnx, snx, rx) = known.requires.xq in
+    let (lzs, dz) = known.requires.dots in
+    let r = known.requires.unnamed-1 in
+    let first = known.args.first in
+    let U = known.loop-u.u in
+    let lt = known.loop-u-test.is in
+    let jb = jbound known.args.nx mnx in
+    let mj : magnitude known.jx.result ≤ 268435456 = subst (λ v. magnitude v ≤ 268435456) (sym known.jx.is) jb.1 in
+    let wa = known.wide_words.address_space in
+    omega
+
+pub qselect-in_bounds-aq {𝓁} : qselect-in_bounds-aq-goal {𝓁}
+qselect-in_bounds-aq known =
+    let (lq, lsc, laq, rowsq) = known.requires.quant in
+    let (lxq, small, fs, slo, shi, mnx, snx, rx) = known.requires.xq in
+    let (lzs, dz) = known.requires.dots in
+    let r = known.requires.unnamed-1 in
+    let first = known.args.first in
+    let U = known.loop-u.u in
+    let lt = known.loop-u-test.is in
+    let jb = jbound known.args.nx mnx in
+    let mj : magnitude known.jx.result ≤ 268435456 = subst (λ v. magnitude v ≤ 268435456) (sym known.jx.is) jb.1 in
+    omega
+
+pub qselect-in_bounds-zs {𝓁} : qselect-in_bounds-zs-goal {𝓁}
+qselect-in_bounds-zs known =
+    let (lq, lsc, laq, rowsq) = known.requires.quant in
+    let (lxq, small, fs, slo, shi, mnx, snx, rx) = known.requires.xq in
+    let (lzs, dz) = known.requires.dots in
+    let r = known.requires.unnamed-1 in
+    let first = known.args.first in
+    let U = known.loop-u.u in
+    let lt = known.loop-u-test.is in
+    let jb = jbound known.args.nx mnx in
+    let mj : magnitude known.jx.result ≤ 268435456 = subst (λ v. magnitude v ≤ 268435456) (sym known.jx.is) jb.1 in
+    omega
+
+pub qselect-overflow_mul-p {𝓁} : qselect-overflow_mul-p-goal {𝓁}
+qselect-overflow_mul-p known =
+    let (lq, lsc, laq, rowsq) = known.requires.quant in
+    let (lxq, small, fs, slo, shi, mnx, snx, rx) = known.requires.xq in
+    let (lzs, dz) = known.requires.dots in
+    let r = known.requires.unnamed-1 in
+    let first = known.args.first in
+    let U = known.loop-u.u in
+    let lt = known.loop-u-test.is in
+    let jb = jbound known.args.nx mnx in
+    let mj : magnitude known.jx.result ≤ 268435456 = subst (λ v. magnitude v ≤ 268435456) (sym known.jx.is) jb.1 in
+    let ez = igot known.args.zs.now U known.element-zs.value omega known.element-zs.is in
+    let mz : magnitude known.element-zs.value ≤ 1610612736 = subst (λ v. magnitude v ≤ 1610612736) ez (dz U lt).1 in
+    let zb = zbound known.element-zs.value known.jx.result (ipos 0) mz mj omega in
+    let b = zb.0 in
+    grind_qf only (b)
+
+pub qselect-overflow_add-p {𝓁} : qselect-overflow_add-p-goal {𝓁}
+qselect-overflow_add-p known =
+    let (lq, lsc, laq, rowsq) = known.requires.quant in
+    let (lxq, small, fs, slo, shi, mnx, snx, rx) = known.requires.xq in
+    let (lzs, dz) = known.requires.dots in
+    let r = known.requires.unnamed-1 in
+    let first = known.args.first in
+    let U = known.loop-u.u in
+    let lt = known.loop-u-test.is in
+    let jb = jbound known.args.nx mnx in
+    let mj : magnitude known.jx.result ≤ 268435456 = subst (λ v. magnitude v ≤ 268435456) (sym known.jx.is) jb.1 in
+    let ez = igot known.args.zs.now U known.element-zs.value omega known.element-zs.is in
+    let mz : magnitude known.element-zs.value ≤ 1610612736 = subst (λ v. magnitude v ≤ 1610612736) ez (dz U lt).1 in
+    let zb = zbound known.element-zs.value known.jx.result (ipos 0) mz mj omega in
+    let b = zb.4 in
+    grind_qf only (b)
+
+pub qselect-cast-p {𝓁} : qselect-cast-p-goal {𝓁}
+qselect-cast-p known =
+    let b = known.ranges-a.a in
+    grind_qf only (b)
+
+pub qselect-overflow_mul-p-then-a-ge0 {𝓁} : qselect-overflow_mul-p-then-a-ge0-goal {𝓁}
+qselect-overflow_mul-p-then-a-ge0 known =
+    let (lq, lsc, laq, rowsq) = known.requires.quant in
+    let (lxq, small, fs, slo, shi, mnx, snx, rx) = known.requires.xq in
+    let (lzs, dz) = known.requires.dots in
+    let r = known.requires.unnamed-1 in
+    let first = known.args.first in
+    let U = known.loop-u.u in
+    let lt = known.loop-u-test.is in
+    let jb = jbound known.args.nx mnx in
+    let mj : magnitude known.jx.result ≤ 268435456 = subst (λ v. magnitude v ≤ 268435456) (sym known.jx.is) jb.1 in
+    let ea = igot known.args.aq.now (first + U) known.element-aq.value omega known.element-aq.is in
+    let cond : ipos 0 ≤ℤ iget known.args.aq.now (first + U) = subst (λ v. ipos 0 ≤ℤ v) (sym ea) known.if-a-ge0.is in
+    let (fsc0, sclo0, schi0, ma0, sa0, rw0) = rowsq (first + U) omega cond in
+    let ma : magnitude known.element-aq.value ≤ 98304 = subst (λ v. magnitude v ≤ 98304) ea ma0 in
+    let zb = zbound (ipos 0) known.jx.result known.element-aq.value omega mj ma in
+    let b = zb.1 in
+    grind_qf only (b)
+
+pub qselect-overflow_add-p-then-a-ge0 {𝓁} : qselect-overflow_add-p-then-a-ge0-goal {𝓁}
+qselect-overflow_add-p-then-a-ge0 known =
+    let (lq, lsc, laq, rowsq) = known.requires.quant in
+    let (lxq, small, fs, slo, shi, mnx, snx, rx) = known.requires.xq in
+    let (lzs, dz) = known.requires.dots in
+    let r = known.requires.unnamed-1 in
+    let first = known.args.first in
+    let U = known.loop-u.u in
+    let lt = known.loop-u-test.is in
+    let jb = jbound known.args.nx mnx in
+    let mj : magnitude known.jx.result ≤ 268435456 = subst (λ v. magnitude v ≤ 268435456) (sym known.jx.is) jb.1 in
+    let ez = igot known.args.zs.now U known.element-zs.value omega known.element-zs.is in
+    let mz : magnitude known.element-zs.value ≤ 1610612736 = subst (λ v. magnitude v ≤ 1610612736) ez (dz U lt).1 in
+    let ea = igot known.args.aq.now (first + U) known.element-aq.value omega known.element-aq.is in
+    let cond : ipos 0 ≤ℤ iget known.args.aq.now (first + U) = subst (λ v. ipos 0 ≤ℤ v) (sym ea) known.if-a-ge0.is in
+    let (fsc0, sclo0, schi0, ma0, sa0, rw0) = rowsq (first + U) omega cond in
+    let ma : magnitude known.element-aq.value ≤ 98304 = subst (λ v. magnitude v ≤ 98304) ea ma0 in
+    let zb = zbound known.element-zs.value known.jx.result known.element-aq.value mz mj ma in
+    let b = zb.5 in
+    grind_qf only (b)
+
+pub qselect-overflow_add-first-then-a-ge0 {𝓁} : qselect-overflow_add-first-then-a-ge0-goal {𝓁}
+qselect-overflow_add-first-then-a-ge0 known =
+    let (lq, lsc, laq, rowsq) = known.requires.quant in
+    let (lxq, small, fs, slo, shi, mnx, snx, rx) = known.requires.xq in
+    let (lzs, dz) = known.requires.dots in
+    let r = known.requires.unnamed-1 in
+    let first = known.args.first in
+    let U = known.loop-u.u in
+    let lt = known.loop-u-test.is in
+    let jb = jbound known.args.nx mnx in
+    let mj : magnitude known.jx.result ≤ 268435456 = subst (λ v. magnitude v ≤ 268435456) (sym known.jx.is) jb.1 in
+    let wa = known.wide_words.address_space in
+    omega
+
+pub qselect-in_bounds-sc {𝓁} : qselect-in_bounds-sc-goal {𝓁}
+qselect-in_bounds-sc known =
+    let (lq, lsc, laq, rowsq) = known.requires.quant in
+    let (lxq, small, fs, slo, shi, mnx, snx, rx) = known.requires.xq in
+    let (lzs, dz) = known.requires.dots in
+    let r = known.requires.unnamed-1 in
+    let first = known.args.first in
+    let U = known.loop-u.u in
+    let lt = known.loop-u-test.is in
+    let jb = jbound known.args.nx mnx in
+    let mj : magnitude known.jx.result ≤ 268435456 = subst (λ v. magnitude v ≤ 268435456) (sym known.jx.is) jb.1 in
+    omega
+
+pub qselect-upper-p-requires {𝓁} : qselect-upper-p-requires-goal {𝓁}
+unfolding follows
+qselect-upper-p-requires known =
+    let (lq, lsc, laq, rowsq) = known.requires.quant in
+    let (lxq, small, fs, slo, shi, mnx, snx, rx) = known.requires.xq in
+    let (lzs, dz) = known.requires.dots in
+    let r = known.requires.unnamed-1 in
+    let first = known.args.first in
+    let U = known.loop-u.u in
+    let lt = known.loop-u-test.is in
+    let jb = jbound known.args.nx mnx in
+    let mj : magnitude known.jx.result ≤ 268435456 = subst (λ v. magnitude v ≤ 268435456) (sym known.jx.is) jb.1 in
+    let ez = igot known.args.zs.now U known.element-zs.value omega known.element-zs.is in
+    let mz : magnitude known.element-zs.value ≤ 1610612736 = subst (λ v. magnitude v ≤ 1610612736) ez (dz U lt).1 in
+    let ea = igot known.args.aq.now (first + U) known.element-aq.value omega known.element-aq.is in
+    let cond : ipos 0 ≤ℤ iget known.args.aq.now (first + U) = subst (λ v. ipos 0 ≤ℤ v) (sym ea) known.if-a-ge0.is in
+    let (fsc0, sclo0, schi0, ma0, sa0, rw0) = rowsq (first + U) omega cond in
+    let ma : magnitude known.element-aq.value ≤ 98304 = subst (λ v. magnitude v ≤ 98304) ea ma0 in
+    let zb = zbound known.element-zs.value known.jx.result known.element-aq.value mz mj ma in
+    let es = elem_is known.args.sc.now (first + U) known.element-sc.value zero omega known.element-sc.is in
+    let fsc = subst IsFinite es fsc0 in
+    let psc = subst (λ v. 𝟘 ≤ʳ real v) es (linear sclo0 (reify atom)) in
+    let sc1 = subst (λ v. real v ≤ʳ 𝟙) es (linear schi0 (reify atom)) in
+    let b = zb.5 in
+    (fsc, fs, psc, sc1, linear slo (reify atom), shi, omega)
+
+pub qselect-overflow_add-y {𝓁} : qselect-overflow_add-y-goal {𝓁}
+qselect-overflow_add-y known =
+    let (lq, lsc, laq, rowsq) = known.requires.quant in
+    let (lxq, small, fs, slo, shi, mnx, snx, rx) = known.requires.xq in
+    let (lzs, dz) = known.requires.dots in
+    let r = known.requires.unnamed-1 in
+    let first = known.args.first in
+    let U = known.loop-u.u in
+    let lt = known.loop-u-test.is in
+    let jb = jbound known.args.nx mnx in
+    let mj : magnitude known.jx.result ≤ 268435456 = subst (λ v. magnitude v ≤ 268435456) (sym known.jx.is) jb.1 in
+    let wa = known.wide_words.address_space in
+    omega
+
+pub qselect-overflow_mul-y {𝓁} : qselect-overflow_mul-y-goal {𝓁}
+qselect-overflow_mul-y known =
+    let (lq, lsc, laq, rowsq) = known.requires.quant in
+    let (lxq, small, fs, slo, shi, mnx, snx, rx) = known.requires.xq in
+    let (lzs, dz) = known.requires.dots in
+    let r = known.requires.unnamed-1 in
+    let first = known.args.first in
+    let U = known.loop-u.u in
+    let lt = known.loop-u-test.is in
+    let jb = jbound known.args.nx mnx in
+    let mj : magnitude known.jx.result ≤ 268435456 = subst (λ v. magnitude v ≤ 268435456) (sym known.jx.is) jb.1 in
+    let wa = known.wide_words.address_space in
+    omega
+
+pub qselect-dot-y-requires-clause-fits {𝓁} : qselect-dot-y-requires-clause-fits-goal {𝓁}
+qselect-dot-y-requires-clause-fits known =
+    let (lq, lsc, laq, rowsq) = known.requires.quant in
+    let (lxq, small, fs, slo, shi, mnx, snx, rx) = known.requires.xq in
+    let (lzs, dz) = known.requires.dots in
+    let r = known.requires.unnamed-1 in
+    let first = known.args.first in
+    let U = known.loop-u.u in
+    let lt = known.loop-u-test.is in
+    let jb = jbound known.args.nx mnx in
+    let mj : magnitude known.jx.result ≤ 268435456 = subst (λ v. magnitude v ≤ 268435456) (sym known.jx.is) jb.1 in
+    known.requires.fits (first + U) omega
+
+pub qselect-overflow_add-u {𝓁} : qselect-overflow_add-u-goal {𝓁}
+qselect-overflow_add-u known =
+    let (lq, lsc, laq, rowsq) = known.requires.quant in
+    let (lxq, small, fs, slo, shi, mnx, snx, rx) = known.requires.xq in
+    let (lzs, dz) = known.requires.dots in
+    let r = known.requires.unnamed-1 in
+    let first = known.args.first in
+    let U = known.loop-u.u in
+    let lt = known.loop-u-test.is in
+    let jb = jbound known.args.nx mnx in
+    let mj : magnitude known.jx.result ≤ 268435456 = subst (λ v. magnitude v ≤ 268435456) (sym known.jx.is) jb.1 in
+    let wa = known.wide_words.address_space in
+    omega
+
+pub qselect-loop-u-smaller {𝓁} : qselect-loop-u-smaller-goal {𝓁}
+qselect-loop-u-smaller known =
+    let lt = known.loop-u-test.is in
+    let e = known.u.is in
+    omega
+
+pub qselect-returns {𝓁} : qselect-returns-goal {𝓁}
+qselect-returns known =
+    let inv = known.loop-u.invariant in
+    let lt = known.loop-u-test.is in
+    let e : known.loop-u.u ≡ known.args.count = omega in
+    λ t. sel_end known.args.lx.now known.args.wte.now known.args.first known.args.count known.args.theta known.loop-u.b known.loop-u.bv
+      (subst (λ k. SelUpto known.args.lx.now known.args.wte.now known.args.first k known.args.theta true known.loop-u.b known.loop-u.bv) e
+        (subst (λ f. SelUpto known.args.lx.now known.args.wte.now known.args.first known.loop-u.u known.args.theta f known.loop-u.b known.loop-u.bv) t inv.1))
+
+pub qselect-loop-u-preserved {𝓁} : qselect-loop-u-preserved-goal {𝓁}
+qselect-loop-u-preserved known =
+    let (lq, lsc, laq, rowsq) = known.requires.quant in
+    let (lxq, small, fs, slo, shi, mnx, snx, rx) = known.requires.xq in
+    let (lzs, dz) = known.requires.dots in
+    let r = known.requires.unnamed-1 in
+    let first = known.args.first in
+    let U = known.loop-u.u in
+    let lt = known.loop-u-test.is in
+    let jb = jbound known.args.nx mnx in
+    let mj : magnitude known.jx.result ≤ 268435456 = subst (λ v. magnitude v ≤ 268435456) (sym known.jx.is) jb.1 in
+    let inv = known.loop-u.invariant in
+    let X = known.args.lx.now in
+    let W = known.args.wte.now in
+    let theta = known.args.theta in
+    let F = known.loop-u.found in
+    let Bi = known.loop-u.b in
+    let Bv = known.loop-u.bv in
+    let sel = inv.1 in
+    let eu : known.u.result ≡ U + 1 = known.u.is in
+    let next : SelUpto X W first (U + 1) theta known.if-keep.found known.if-keep.b known.if-keep.bv =
+      elim known.if-keep.branch [
+        | inl way ↦
+            let y = way.dot-y.result in
+            let nd = way.dot-y.ensures.value in
+            let qn = qnear_of_dot X W (first + U) y nd in
+            let fy : IsFinite y = nd.0 in
+            elim way.after-if-not-found.branch [
+              | inl w2 ↦
+                  let up : (F ≡ false) ⊎ ((F ≡ true) × (real Bv <ʳ real y)) =
+                    elim w2.after-if-not-found-then-keep.branch [
+                      | inl w3 ↦ inl w3.if-not-found.is
+                      | inr w3 ↦
+                          let fbv : IsFinite Bv = (sel.2 w3.if-not-found.is).2 in
+                          inr (w3.if-not-found.is, strictly (lt_true Bv y fbv fy w3.if-y-bv.is))
+                    ] in
+                  sel_cast X W first (U + 1) theta true known.if-keep.found U known.if-keep.b y known.if-keep.bv
+                    (sel_new X W first U theta F Bi Bv y sel qn fy up)
+                    (way.found-is ∙ w2.found-is) (way.b-is ∙ w2.b-is) (way.bv-is ∙ w2.bv-is)
+              | inr w2 ↦
+                  let tf = w2.if-not-found.is in
+                  let fbv : IsFinite Bv = (sel.2 tf).2 in
+                  let le = lt_false Bv y fbv fy w2.if-y-bv.is in
+                  let sel' = subst (λ f. SelUpto X W first U theta f Bi Bv) tf sel in
+                  sel_cast X W first (U + 1) theta true known.if-keep.found Bi known.if-keep.b Bv known.if-keep.bv
+                    (sel_keep X W first U theta Bi Bv y sel' qn le)
+                    (way.found-is ∙ w2.found-is ∙ tf) (way.b-is ∙ w2.b-is) (way.bv-is ∙ w2.bv-is)
+            ]
+        | inr way ↦
+            let kf = way.if-keep.is in
+            let cut : SelUpto X W first (U + 1) theta F Bi Bv =
+              elim known.if-a-ge0.branch [
+                | inl wa ↦
+                    elim wa.if-p-theta.branch [
+                      | inl wp ↦
+                          let ea = igot known.args.aq.now (first + U) known.element-aq.value omega known.element-aq.is in
+                          let cond : ipos 0 ≤ℤ iget known.args.aq.now (first + U) = subst (λ v. ipos 0 ≤ℤ v) (sym ea) wa.if-a-ge0.is in
+                          let es = elem_is known.args.sc.now (first + U) wa.element-sc.value zero omega wa.element-sc.is in
+                          let qr : QRow W known.args.q.now wa.element-sc.value known.element-aq.value (first + U) =
+                            subst₂ (λ c d. QRow W known.args.q.now c d (first + U)) es ea (rowsq (first + U) omega cond) in
+                          let ez = igot known.args.zs.now U wa.element-zs.value omega wa.element-zs.is in
+                          let idot = subst (λ v. IDot known.args.xq.now known.args.q.now ((first + U) * 768) v) ez (dz U lt) in
+                          let P = wa.upper-p in
+                          let pt = le_true P.result theta (P.ensures.value.0) known.requires.theta wp.if-p-theta.is in
+                          let low = prune_row X W known.args.xq.now known.args.q.now wa.element-sc.value known.args.s P.result theta
+                            known.element-aq.value known.args.nx wa.element-zs.value known.jx.result (first + U)
+                            qr known.requires.xq idot known.jx.is P.ensures.value pt in
+                          sel_prune X W first U theta F Bi Bv sel _ (qnear_exact X W (first + U)) low
+                      | inr wp ↦ absurd (false≢true (sym kf ∙ wa.keep-is ∙ wp.keep-is))
+                    ]
+                | inr wa ↦ absurd (false≢true (sym kf ∙ wa.keep-is))
+              ] in
+            sel_cast X W first (U + 1) theta F known.if-keep.found Bi known.if-keep.b Bv known.if-keep.bv cut
+              way.found-is way.b-is way.bv-is
+      ] in
+    subst (λ k. (k ≤ known.args.count) × SelUpto X W first k theta known.if-keep.found known.if-keep.b known.if-keep.bv) (sym eu)
+      (omega, next)
+
+pub quantize_x-loop-i-2-init {𝓁} : quantize_x-loop-i-2-init-goal {𝓁}
+unfolding follows
+quantize_x-loop-i-2-init known =
+    let s = known.mul_add-s.result in
+    let G = known.after-if-is_finite.good in
+    let sf : G ≡ true → IsFinite s × (rat (1 // 1099511627776) ≤ʳ real s) × (real s ≤ʳ 𝟙) =
+      elim known.after-if-is_finite.branch [
+        | inl way ↦ λ _.
+            let fs = finite_of s (sym known.is_finite.ensures.value ∙ way.if-is_finite.is) in
+            let lo = le_true (of_bits binary32 729808896) s tt fs way.if-s.is in
+            let hi = le_true s (of_bits binary32 1065353216) fs tt way.if-s-le.is in
+            (fs, linear (lo & of_≡ lit32_2m40) (reify atom), linear (hi & of_≡ lit32_one) (reify atom))
+        | inr way ↦ λ g. absurd (false≢true (sym way.good-is ∙ g))
+      ] in
+    subst (λ L. XQUpto known.args.x.now L s (ipos 0) G 0) (sym known.new-xq.ensures.value)
+      (xq_start known.args.x.now s G sf)
+
+pub quantize_x-loop-i-2-preserved {𝓁} : quantize_x-loop-i-2-preserved-goal {𝓁}
+unfolding follows
+quantize_x-loop-i-2-preserved known =
+    let inv = known.loop-i-2.invariant in
+    let X = known.args.x.now in
+    let len = known.requires.unnamed-1 in
+    let s = known.mul_add-s.result in
+    let I = known.loop-i-2.i in
+    let c = known.if-c0-gt.c in
+    let lt = known.loop-i-2-test.is in
+    let mc : magnitude c ≤ 16384 =
+      elim known.if-c0-gt.branch [
+        | inl way ↦ subst (λ z. magnitude z ≤ 16384) (sym way.c-is) mag_top
+        | inr way ↦
+            elim way.if-c0-lt.branch [
+              | inl w2 ↦ subst (λ z. magnitude z ≤ 16384) (sym (way.c-is ∙ w2.c-is)) mag_bottom
+              | inr w2 ↦ subst (λ z. magnitude z ≤ 16384) (sym (way.c-is ∙ w2.c-is))
+                  (mag_between known.cast-c0.result w2.if-c0-lt.is way.if-c0-gt.is)
+            ]
+      ] in
+    let ev : known.if-c-lt0.value ≡ ipos (magnitude c) =
+      elim known.if-c-lt0.branch [
+        | inl way ↦ absval c known.if-c-lt0.value (inl (way.if-c-lt0.is, way.value-is))
+        | inr way ↦ absval c known.if-c-lt0.value (inr (way.if-c-lt0.is, way.value-is))
+      ] in
+    let ex : get_or X I zero ≡ known.element-x.value = elem_is X I known.element-x.value zero omega known.element-x.is in
+    let now : known.after-if-nbig-v.good ≡ true
+        → (known.loop-i-2.good ≡ true) × (real (get_or X I zero) -ʳ real s *ʳ zr c ≤± rat (17 // 32) *ʳ real s) =
+      elim known.after-if-nbig-v.branch [
+        | inl way ↦ λ g. absurd (false≢true (sym way.good-is ∙ g))
+        | inr way ↦ λ g.
+            let g0 : known.loop-i-2.good ≡ true = sym way.good-is ∙ g in
+            let (fs, s0, s1) = inv.6 g0 in
+            let fw : IsFinite known.element-x.value = subst IsFinite ex (known.requires.finite I omega) in
+            let res = resid_x c s known.mul_add-ns.result known.mul_add-lim.result known.mul_add-low.result
+              known.mul_add-big.result known.mul_add-nbig.result known.element-x.value _ known.mul_add-r.result
+              (of_bits binary32 3212836864) (of_bits binary32 1056964608) (of_bits binary32 3204448256)
+              (of_bits binary32 1182793728) (of_bits binary32 3330277376) (of_bits binary32 0)
+              fs s0 s1 mc tt lit32_m1 tt lit32_half tt lit32_mhalf tt lit32_16384 tt lit32_m16384 tt lit32_zero
+              known.mul_add-ns.ensures.number known.mul_add-lim.ensures.number known.mul_add-low.ensures.number
+              known.mul_add-big.ensures.number known.mul_add-nbig.ensures.number
+              refl known.mul_add-r.ensures.number fw way.if-nbig-v.is way.if-v-big.is way.if-r-lim.is way.if-low-r.is in
+            (g0, subst (λ w. real w -ʳ real s *ʳ zr c ≤± rat (17 // 32) *ʳ real s) (sym ex) res)
+      ] in
+    let step = xq_step X known.loop-i-2.xq known.borrow-push.new s known.loop-i-2.nx known.nx.result c known.if-c-lt0.value
+      known.loop-i-2.good known.after-if-nbig-v.good I inv lt known.push.ensures.value mc known.nx.is ev now in
+    subst (λ k. XQUpto X known.borrow-push.new s known.nx.result known.after-if-nbig-v.good k) (sym known.i.is) step
+
+pub quantize_x-returns {𝓁} : quantize_x-returns-goal {𝓁}
+quantize_x-returns known =
+    let inv = known.loop-i-2.invariant in
+    let X = known.args.x.now in
+    let a = inv.0 in
+    let b = known.loop-i-2-test.is in
+    let e : known.loop-i-2.i ≡ 768 = omega in
+    λ g. xq_end X known.loop-i-2.xq known.mul_add-s.result known.loop-i-2.nx
+      (subst (λ k. XQUpto X known.loop-i-2.xq known.mul_add-s.result known.loop-i-2.nx true k) e
+        (subst (λ f. XQUpto X known.loop-i-2.xq known.mul_add-s.result known.loop-i-2.nx f known.loop-i-2.i) g inv))
+
+pub quant_row-loop-j-init {𝓁} : quant_row-loop-j-init-goal {𝓁}
+quant_row-loop-j-init known =
+    row_start known.args.wte.now known.args.q.old known.o.result known.mul_add-s.result true
+
+pub quant_row-loop-j-preserved {𝓁} : quant_row-loop-j-preserved-goal {𝓁}
+unfolding follows
+quant_row-loop-j-preserved known =
+    let inv = known.loop-j.invariant in
+    let W = known.args.wte.now in
+    let Q0 = known.args.q.old in
+    let o = known.o.result in
+    let s = known.mul_add-s.result in
+    let J = known.loop-j.j in
+    let c = known.cast-c.result in
+    let lt = known.loop-j-test.is in
+    let r = known.requires.unnamed-1 in
+    let ru = r.0 in
+    let rw = r.1 in
+    let rq = r.2 in
+    let eo = known.o.is in
+    let fits : o + 768 ≤ length Q0 = omega in
+    let mc : magnitude c ≤ 128 = grind_qf only (known.cast-c.range) in
+    let ev : known.if-c-lt0.value ≡ ipos (magnitude c) =
+      elim known.if-c-lt0.branch [
+        | inl way ↦ absval c known.if-c-lt0.value (inl (way.if-c-lt0.is, way.value-is))
+        | inr way ↦ absval c known.if-c-lt0.value (inr (way.if-c-lt0.is, way.value-is))
+      ] in
+    let ex : get_or W (o + J) zero ≡ known.element-wte.value = elem_is W (o + J) known.element-wte.value zero omega known.element-wte.is in
+    let now : known.after-if-nbig-w.good ≡ true
+        → (known.loop-j.good ≡ true) × (real (get_or W (o + J) zero) -ʳ real s *ʳ zr c ≤± rat (33 // 64) *ʳ real s) =
+      elim known.after-if-nbig-w.branch [
+        | inl way ↦ λ g. absurd (false≢true (sym way.good-is ∙ g))
+        | inr way ↦ λ g.
+            let g0 : known.loop-j.good ≡ true = sym way.good-is ∙ g in
+            let fs = finite_of s (sym known.is_finite.ensures.value ∙ known.if-is_finite.is) in
+            let lo = le_true (of_bits binary32 729808896) s tt fs known.if-s.is in
+            let hi = le_true s (of_bits binary32 1031798784) fs tt known.if-s-le.is in
+            let s0 : rat (1 // 1099511627776) ≤ʳ real s = linear (lo & of_≡ lit32_2m40) (reify atom) in
+            let s1 : real s ≤ʳ 𝟙 = linear (hi & of_≡ lit32_16th) (reify atom) in
+            let fw : IsFinite known.element-wte.value = subst IsFinite ex (known.requires.finite (o + J) omega) in
+            let res = resid_w c s known.mul_add-ns.result known.mul_add-lim.result known.mul_add-low.result
+              known.mul_add-big.result known.mul_add-nbig.result known.element-wte.value _ known.mul_add-r.result
+              (of_bits binary32 3212836864) (of_bits binary32 1057095680) (of_bits binary32 3204579328)
+              (of_bits binary32 1124073472) (of_bits binary32 3271557120) (of_bits binary32 0)
+              fs s0 s1 mc tt lit32_m1 tt lit32_k65 tt lit32_mk65 tt lit32_128 tt lit32_m128 tt lit32_zero
+              known.mul_add-ns.ensures.number known.mul_add-lim.ensures.number known.mul_add-low.ensures.number
+              known.mul_add-big.ensures.number known.mul_add-nbig.ensures.number
+              refl known.mul_add-r.ensures.number fw way.if-nbig-w.is way.if-w-big.is way.if-r-lim.is way.if-low-r.is in
+            (g0, subst (λ w. real w -ʳ real s *ʳ zr c ≤± rat (33 // 64) *ʳ real s) (sym ex) res)
+      ] in
+    let step = row_step W Q0 known.loop-j.q o s known.loop-j.sum known.sum.result c known.if-c-lt0.value
+      known.loop-j.good known.after-if-nbig-w.good J inv lt fits mc known.sum.is ev now in
+    subst (λ k. RowUpto W Q0 (set known.loop-j.q (o + J) c) o s known.sum.result known.after-if-nbig-w.good k) (sym known.j.is) step
+
+pub quant_row-returns {𝓁} : quant_row-returns-goal {𝓁}
+unfolding follows
+quant_row-returns known =
+    let W = known.args.wte.now in
+    let Q0 = known.args.q.old in
+    let o = known.o.result in
+    let s = known.mul_add-s.result in
+    let u = known.args.u in
+    let eo = known.o.is in
+    let A = known.after-if-is_finite.aq in
+    subst (λ L. RowDone W Q0 L u s A) (sym known.end-q)
+      (elim known.after-if-is_finite.branch [
+        | inl way ↦
+            let inv = way.loop-j.invariant in
+            let jle = inv.0 in
+            let b = way.loop-j-test.is in
+            let ej : way.loop-j.j ≡ 768 = omega in
+            let inv' = subst (λ k. RowUpto W Q0 way.loop-j.q o s way.loop-j.sum way.loop-j.good k) ej inv in
+            subst (λ L. RowDone W Q0 L u s A) (sym way.q-is)
+              (elim way.if-good.branch [
+                | inl w2 ↦
+                    let fs = finite_of s (sym known.is_finite.ensures.value ∙ way.if-is_finite.is) in
+                    let lo = le_true (of_bits binary32 729808896) s tt fs way.if-s.is in
+                    let hi = le_true s (of_bits binary32 1031798784) fs tt way.if-s-le.is in
+                    let s0 : rat (1 // 1099511627776) ≤ʳ real s = linear (lo & of_≡ lit32_2m40) (reify atom) in
+                    let s1 : real s ≤ʳ rat (1 // 16) = linear (hi & of_≡ lit32_16th) (reify atom) in
+                    subst (λ a. RowDone W Q0 way.loop-j.q u s a) (sym (way.aq-is ∙ w2.aq-is))
+                      (row_good W Q0 way.loop-j.q o u s way.loop-j.sum eo
+                        (subst (λ g. RowUpto W Q0 way.loop-j.q o s way.loop-j.sum g 768) w2.if-good.is inv') fs s0 s1)
+                | inr w2 ↦
+                    subst (λ a. RowDone W Q0 way.loop-j.q u s a) (sym (way.aq-is ∙ w2.aq-is))
+                      (row_bad W Q0 way.loop-j.q o u s way.loop-j.sum way.loop-j.good eo inv')
+              ])
+        | inr way ↦
+            subst (λ L. RowDone W Q0 L u s A) (sym way.q-is)
+              (subst (λ a. RowDone W Q0 Q0 u s a) (sym way.aq-is) (row_none W Q0 u s))
+      ])
+
+pub quantize-loop-u-preserved {𝓁} : quantize-loop-u-preserved-goal {𝓁}
+quantize-loop-u-preserved known =
+    let inv = known.loop-u.invariant in
+    let W = known.args.w.now.wte in
+    let U = known.loop-u.u in
+    let Q = known.loop-u.q in
+    let Q' = known.borrow-as_mut_slice.new in
+    let s = known.quant_row-s.result.0 in
+    let a = known.quant_row-s.result.1 in
+    let ew : known.as_slice.result.now ≡ W = known.as_slice.ensures.value in
+    let eq0 : known.as_mut_slice.result.old ≡ Q = known.as_mut_slice.ensures.before in
+    let eq1 : known.borrow.new ≡ Q' = sym (known.as_mut_slice.ensures.after ∙ known.end-value) in
+    let R = known.quant_row-s.ensures.value in
+    let R' : RowDone W Q Q' U s a =
+      subst (λ L. RowDone W Q L U s a) eq1
+        (subst (λ L. RowDone W L known.borrow.new U s a) eq0
+          (subst (λ L. RowDone L known.as_mut_slice.result.old known.borrow.new U s a) ew R)) in
+    let step = q_step W Q Q' known.loop-u.sc known.loop-u.aq U s a inv known.loop-u-test.is R' in
+    subst (λ k. QUpto W Q' known.borrow-push.new known.borrow-push-2.new k) (sym known.u.is)
+      (subst₂ (λ x z. QUpto W Q' x z (U + 1)) (sym known.push.ensures.value) (sym known.push-2.ensures.value) step)
+
+pub approx_rows2-loop-u-preserved {𝓁} : approx_rows2-loop-u-preserved-goal {𝓁}
+approx_rows2-loop-u-preserved known =
+    let inv = known.loop-u.invariant in
+    let U = known.loop-u.u in
+    let X = known.loop-u.zx in
+    let Z = known.loop-u.zz in
+    let r = known.qrow2-a.result in
+    let e = known.qrow2-a.ensures.value in
+    let N = known.u.result in
+    let P : ℕ → ℤ → Type 1 = λ v z. IDot known.args.xq.now known.args.q.now ((known.args.first + v) * 768) z in
+    let Q : ℕ → ℤ → Type 1 = λ v z. IDot known.args.zq.now known.args.q.now ((known.args.first + v) * 768) z in
+    let rx = push_one P X r.0 (ipos 0) U inv.1 inv.2 e.0 in
+    let rz = push_one Q Z r.1 (ipos 0) U inv.3 inv.4 e.1 in
+    subst₂ (λ A B. (N ≤ known.args.count) × (length A ≡ N) × ((v : ℕ) → v < N → P v (iget A v))
+        × (length B ≡ N) × ((v : ℕ) → v < N → Q v (iget B v)))
+      (sym known.push.ensures.value) (sym known.push-2.ensures.value)
+      (omega, rx.0 ∙ sym known.u.is, subst (λ k. (v : ℕ) → v < k → P v (get_or (X ++ (r.0 ∷ [])) v (ipos 0))) (sym known.u.is) rx.1,
+        rz.0 ∙ sym known.u.is, subst (λ k. (v : ℕ) → v < k → Q v (get_or (Z ++ (r.1 ∷ [])) v (ipos 0))) (sym known.u.is) rz.1)
+
+pub qbest_span2-returns {𝓁} : qbest_span2-returns-goal {𝓁}
+qbest_span2-returns known =
+    let lx = known.args.lx.now in
+    let lz = known.args.lz.now in
+    let wte = known.args.wte.now in
+    let first = known.args.first in
+    let count = known.args.count in
+    let r = known.requires.unnamed-1 in
+    let r0 = r.0 in
+    let r1 = r.1 in
+    let ne = known.if-ways-eq1.is in
+    let A = known.join-a.result.0 in
+    let B = known.join-a.result.1 in
+    let posts = known.join-a.ensures.value in
+    let pa = posts.0.lower in
+    let pb = posts.1.lower in
+    let jx = qbest_join lx wte first 7180 (count - 7180) A.0.0 B.0.0 A.0.1 B.0.1 pa.0 pb.0 in
+    let jz = qbest_join lz wte first 7180 (count - 7180) A.1.0 B.1.0 A.1.1 B.1.1 pa.1 pb.1 in
+    let ec : 7180 + (count - 7180) ≡ count = omega in
+    let qx : QBest lx wte first count known.if-b-a.x.0 known.if-b-a.x.1 =
+      elim known.if-b-a.branch [
+        | inl way ↦
+            subst (λ v. QBest lx wte first count v.0 v.1) (sym way.x-is)
+              (subst (λ c. QBest lx wte first c (7180 + B.0.0) B.0.1) ec (jx.0 way.if-b-a.is))
+        | inr way ↦
+            subst (λ v. QBest lx wte first count v.0 v.1) (sym way.x-is)
+              (subst (λ c. QBest lx wte first c A.0.0 A.0.1) ec (jx.1 way.if-b-a.is))
+      ] in
+    let qz : QBest lz wte first count known.if-b-a-2.z.0 known.if-b-a-2.z.1 =
+      elim known.if-b-a-2.branch [
+        | inl way ↦
+            subst (λ v. QBest lz wte first count v.0 v.1) (sym way.z-is)
+              (subst (λ c. QBest lz wte first c (7180 + B.1.0) B.1.1) ec (jz.0 way.if-b-a-2.is))
+        | inr way ↦
+            subst (λ v. QBest lz wte first count v.0 v.1) (sym way.z-is)
+              (subst (λ c. QBest lz wte first c A.1.0 A.1.1) ec (jz.1 way.if-b-a-2.is))
+      ] in
+    (qx, qz)
+
+pub next_two_q-layer_norm-requires-clause-fits {𝓁} : next_two_q-layer_norm-requires-clause-fits-goal {𝓁}
+next_two_q-layer_norm-requires-clause-fits known =
+    let w = known.args.w.now in
+    let X = known.args.x.now in
+    subst (λ q. NormFits X known.as_slice.result.now q) (sym known.as_slice-2.ensures.value)
+      (subst (λ q. NormFits X q w.ln_f_b) (sym known.as_slice.ensures.value) (norm_fits w X known.requires.shaped known.requires.input.0))
+
+pub next_two_q-layer_norm-2-requires-clause-fits {𝓁} : next_two_q-layer_norm-2-requires-clause-fits-goal {𝓁}
+next_two_q-layer_norm-2-requires-clause-fits known =
+    let w = known.args.w.now in
+    let Z = known.args.z.now in
+    subst (λ q. NormFits Z known.as_slice-3.result.now q) (sym known.as_slice-4.ensures.value)
+      (subst (λ q. NormFits Z q w.ln_f_b) (sym known.as_slice-3.ensures.value) (norm_fits w Z known.requires.shaped known.requires.input.1))
+
+pub next_two_q-qbest_span2-found-requires-clause-fits {𝓁} : next_two_q-qbest_span2-found-requires-clause-fits-goal {𝓁}
+next_two_q-qbest_span2-found-requires-clause-fits known =
+    let w = known.args.w.now in
+    let X = known.args.x.now in
+    let Z = known.args.z.now in
+    let shaped = known.requires.shaped in
+    let e0 : 50257 ≡ 0 + 50257 = omega in
+    let G1 = known.as_slice.result.now in
+    let Bb1 = known.as_slice-2.result.now in
+    let a11 = known.as_slice.ensures.value in
+    let a21 = known.as_slice-2.ensures.value in
+    let L1 = known.borrow-as_mut_slice.new in
+    let same1 : known.borrow.new ≡ L1 = sym (known.as_mut_slice.ensures.after ∙ known.end-value) in
+    let len1 : length L1 ≡ 768 =
+      ap length (sym same1) ∙ known.borrow.length ∙ ap length known.as_mut_slice.ensures.before ∙ known.vec!from_zero-lx.ensures.len in
+    let near01 = subst (λ q. NearNormAll X G1 Bb1 q) same1 known.layer_norm.ensures.near in
+    let finite1 : AllFinite L1 = near01.0 in
+    let bounded01 = subst (λ q. NormBounded G1 Bb1 q) same1 known.layer_norm.ensures.bounded in
+    let bounded1 : NormBounded w.ln_f_g w.ln_f_b L1 =
+      subst (λ q. NormBounded w.ln_f_g q L1) a21 (subst (λ q. NormBounded q Bb1 L1) a11 bounded01) in
+    let nearL1 : NearNormAll X w.ln_f_g w.ln_f_b L1 =
+      subst (λ q. NearNormAll X w.ln_f_g q L1) a21 (subst (λ q. NearNormAll X q Bb1 L1) a11 near01) in
+    let fitsL1 : RowsFit L1 w.wte 768 (0 + 50257) =
+      subst (λ q. RowsFit L1 w.wte 768 q) e0 (λ u hu. dot_fits w L1 u shaped hu len1 finite1 bounded1) in
+    let G2 = known.as_slice-3.result.now in
+    let Bb2 = known.as_slice-4.result.now in
+    let a12 = known.as_slice-3.ensures.value in
+    let a22 = known.as_slice-4.ensures.value in
+    let L2 = known.borrow-as_mut_slice-2.new in
+    let same2 : known.borrow-2.new ≡ L2 = sym (known.as_mut_slice-2.ensures.after ∙ known.end-value-2) in
+    let len2 : length L2 ≡ 768 =
+      ap length (sym same2) ∙ known.borrow-2.length ∙ ap length known.as_mut_slice-2.ensures.before ∙ known.vec!from_zero-lz.ensures.len in
+    let near02 = subst (λ q. NearNormAll Z G2 Bb2 q) same2 known.layer_norm-2.ensures.near in
+    let finite2 : AllFinite L2 = near02.0 in
+    let bounded02 = subst (λ q. NormBounded G2 Bb2 q) same2 known.layer_norm-2.ensures.bounded in
+    let bounded2 : NormBounded w.ln_f_g w.ln_f_b L2 =
+      subst (λ q. NormBounded w.ln_f_g q L2) a22 (subst (λ q. NormBounded q Bb2 L2) a12 bounded02) in
+    let nearL2 : NearNormAll Z w.ln_f_g w.ln_f_b L2 =
+      subst (λ q. NearNormAll Z w.ln_f_g q L2) a22 (subst (λ q. NearNormAll Z q Bb2 L2) a12 near02) in
+    let fitsL2 : RowsFit L2 w.wte 768 (0 + 50257) =
+      subst (λ q. RowsFit L2 w.wte 768 q) e0 (λ u hu. dot_fits w L2 u shaped hu len2 finite2 bounded2) in
+    (subst₂ (λ A B. RowsFit A B 768 (0 + 50257)) (sym known.as_slice-then-gz.ensures.value)
+        (sym known.as_slice-then-gz-5.ensures.value) fitsL1,
+      subst₂ (λ A B. RowsFit A B 768 (0 + 50257)) (sym known.as_slice-then-gz-3.ensures.value)
+        (sym known.as_slice-then-gz-5.ensures.value) fitsL2)
+
+pub next_two_q-best_span-found-requires-clause-fits {𝓁} : next_two_q-best_span-found-requires-clause-fits-goal {𝓁}
+next_two_q-best_span-found-requires-clause-fits known =
+    let w = known.args.w.now in
+    let X = known.args.x.now in
+    let Z = known.args.z.now in
+    let shaped = known.requires.shaped in
+    let e0 : 50257 ≡ 0 + 50257 = omega in
+    let G1 = known.as_slice.result.now in
+    let Bb1 = known.as_slice-2.result.now in
+    let a11 = known.as_slice.ensures.value in
+    let a21 = known.as_slice-2.ensures.value in
+    let L1 = known.borrow-as_mut_slice.new in
+    let same1 : known.borrow.new ≡ L1 = sym (known.as_mut_slice.ensures.after ∙ known.end-value) in
+    let len1 : length L1 ≡ 768 =
+      ap length (sym same1) ∙ known.borrow.length ∙ ap length known.as_mut_slice.ensures.before ∙ known.vec!from_zero-lx.ensures.len in
+    let near01 = subst (λ q. NearNormAll X G1 Bb1 q) same1 known.layer_norm.ensures.near in
+    let finite1 : AllFinite L1 = near01.0 in
+    let bounded01 = subst (λ q. NormBounded G1 Bb1 q) same1 known.layer_norm.ensures.bounded in
+    let bounded1 : NormBounded w.ln_f_g w.ln_f_b L1 =
+      subst (λ q. NormBounded w.ln_f_g q L1) a21 (subst (λ q. NormBounded q Bb1 L1) a11 bounded01) in
+    let nearL1 : NearNormAll X w.ln_f_g w.ln_f_b L1 =
+      subst (λ q. NearNormAll X w.ln_f_g q L1) a21 (subst (λ q. NearNormAll X q Bb1 L1) a11 near01) in
+    let fitsL1 : RowsFit L1 w.wte 768 (0 + 50257) =
+      subst (λ q. RowsFit L1 w.wte 768 q) e0 (λ u hu. dot_fits w L1 u shaped hu len1 finite1 bounded1) in
+    let G2 = known.as_slice-3.result.now in
+    let Bb2 = known.as_slice-4.result.now in
+    let a12 = known.as_slice-3.ensures.value in
+    let a22 = known.as_slice-4.ensures.value in
+    let L2 = known.borrow-as_mut_slice-2.new in
+    let same2 : known.borrow-2.new ≡ L2 = sym (known.as_mut_slice-2.ensures.after ∙ known.end-value-2) in
+    let len2 : length L2 ≡ 768 =
+      ap length (sym same2) ∙ known.borrow-2.length ∙ ap length known.as_mut_slice-2.ensures.before ∙ known.vec!from_zero-lz.ensures.len in
+    let near02 = subst (λ q. NearNormAll Z G2 Bb2 q) same2 known.layer_norm-2.ensures.near in
+    let finite2 : AllFinite L2 = near02.0 in
+    let bounded02 = subst (λ q. NormBounded G2 Bb2 q) same2 known.layer_norm-2.ensures.bounded in
+    let bounded2 : NormBounded w.ln_f_g w.ln_f_b L2 =
+      subst (λ q. NormBounded w.ln_f_g q L2) a22 (subst (λ q. NormBounded q Bb2 L2) a12 bounded02) in
+    let nearL2 : NearNormAll Z w.ln_f_g w.ln_f_b L2 =
+      subst (λ q. NearNormAll Z w.ln_f_g q L2) a22 (subst (λ q. NearNormAll Z q Bb2 L2) a12 near02) in
+    let fitsL2 : RowsFit L2 w.wte 768 (0 + 50257) =
+      subst (λ q. RowsFit L2 w.wte 768 q) e0 (λ u hu. dot_fits w L2 u shaped hu len2 finite2 bounded2) in
+    let exs : known.as_slice-else-gx.result.now ≡ (L1 ∷ (L2 ∷ [])) =
+      known.as_slice-else-gx.ensures.value ∙ known.push-else-gx.ensures.value
+        ∙ ap (λ y. y ++ (L2 ∷ [])) (known.push.ensures.value ∙ ap (λ y. y ++ (L1 ∷ [])) known.new-ls.ensures.value) in
+    let ew = known.as_slice-else-gx-2.ensures.value in
+    subst₂ (λ A B. (s : ℕ) → s < length A → RowsFit (nth A s) B 768 (0 + 50257)) (sym exs) (sym ew)
+      (λ s hs.
+        let cases : (s ≡ 0) ⊎ (s ≡ 1) = omega in
+        elim cases [
+          | inl e ↦ subst (λ k. RowsFit (nth (L1 ∷ (L2 ∷ [])) k) w.wte 768 (0 + 50257)) (sym e) fitsL1
+          | inr e ↦ subst (λ k. RowsFit (nth (L1 ∷ (L2 ∷ [])) k) w.wte 768 (0 + 50257)) (sym e) fitsL2
+        ])
+
+pub next_two_q-returns {𝓁} : next_two_q-returns-goal {𝓁}
+next_two_q-returns known =
+    let w = known.args.w.now in
+    let X = known.args.x.now in
+    let Z = known.args.z.now in
+    let shaped = known.requires.shaped in
+    let e0 : 50257 ≡ 0 + 50257 = omega in
+    let G1 = known.as_slice.result.now in
+    let Bb1 = known.as_slice-2.result.now in
+    let a11 = known.as_slice.ensures.value in
+    let a21 = known.as_slice-2.ensures.value in
+    let L1 = known.borrow-as_mut_slice.new in
+    let same1 : known.borrow.new ≡ L1 = sym (known.as_mut_slice.ensures.after ∙ known.end-value) in
+    let len1 : length L1 ≡ 768 =
+      ap length (sym same1) ∙ known.borrow.length ∙ ap length known.as_mut_slice.ensures.before ∙ known.vec!from_zero-lx.ensures.len in
+    let near01 = subst (λ q. NearNormAll X G1 Bb1 q) same1 known.layer_norm.ensures.near in
+    let finite1 : AllFinite L1 = near01.0 in
+    let bounded01 = subst (λ q. NormBounded G1 Bb1 q) same1 known.layer_norm.ensures.bounded in
+    let bounded1 : NormBounded w.ln_f_g w.ln_f_b L1 =
+      subst (λ q. NormBounded w.ln_f_g q L1) a21 (subst (λ q. NormBounded q Bb1 L1) a11 bounded01) in
+    let nearL1 : NearNormAll X w.ln_f_g w.ln_f_b L1 =
+      subst (λ q. NearNormAll X w.ln_f_g q L1) a21 (subst (λ q. NearNormAll X q Bb1 L1) a11 near01) in
+    let fitsL1 : RowsFit L1 w.wte 768 (0 + 50257) =
+      subst (λ q. RowsFit L1 w.wte 768 q) e0 (λ u hu. dot_fits w L1 u shaped hu len1 finite1 bounded1) in
+    let G2 = known.as_slice-3.result.now in
+    let Bb2 = known.as_slice-4.result.now in
+    let a12 = known.as_slice-3.ensures.value in
+    let a22 = known.as_slice-4.ensures.value in
+    let L2 = known.borrow-as_mut_slice-2.new in
+    let same2 : known.borrow-2.new ≡ L2 = sym (known.as_mut_slice-2.ensures.after ∙ known.end-value-2) in
+    let len2 : length L2 ≡ 768 =
+      ap length (sym same2) ∙ known.borrow-2.length ∙ ap length known.as_mut_slice-2.ensures.before ∙ known.vec!from_zero-lz.ensures.len in
+    let near02 = subst (λ q. NearNormAll Z G2 Bb2 q) same2 known.layer_norm-2.ensures.near in
+    let finite2 : AllFinite L2 = near02.0 in
+    let bounded02 = subst (λ q. NormBounded G2 Bb2 q) same2 known.layer_norm-2.ensures.bounded in
+    let bounded2 : NormBounded w.ln_f_g w.ln_f_b L2 =
+      subst (λ q. NormBounded w.ln_f_g q L2) a22 (subst (λ q. NormBounded q Bb2 L2) a12 bounded02) in
+    let nearL2 : NearNormAll Z w.ln_f_g w.ln_f_b L2 =
+      subst (λ q. NearNormAll Z w.ln_f_g q L2) a22 (subst (λ q. NearNormAll Z q Bb2 L2) a12 near02) in
+    let fitsL2 : RowsFit L2 w.wte 768 (0 + 50257) =
+      subst (λ q. RowsFit L2 w.wte 768 q) e0 (λ u hu. dot_fits w L2 u shaped hu len2 finite2 bounded2) in
+    let lenX = known.requires.input.0.0 in
+    let lenZ = known.requires.input.1.0 in
+    let Goal : (ℕ × ℕ) → Type 1 = λ v. (v.0 < 50257) × NextDone w X v.0 × (v.1 < 50257) × NextDone w Z v.1 in
+    elim known.after-if-gx.branch [
+      | inl way ↦
+          let F = way.qbest_span2-found in
+          let el1 : way.as_slice-then-gz.result.now ≡ L1 = way.as_slice-then-gz.ensures.value in
+          let el2 : way.as_slice-then-gz-3.result.now ≡ L2 = way.as_slice-then-gz-3.ensures.value in
+          let ew : way.as_slice-then-gz-5.result.now ≡ w.wte = way.as_slice-then-gz-5.ensures.value in
+          let qb1 : QBest L1 w.wte 0 50257 F.result.0.0 F.result.0.1 =
+            subst₂ (λ A B. QBest A B 0 50257 F.result.0.0 F.result.0.1) el1 ew F.ensures.value.0 in
+          let qb2 : QBest L2 w.wte 0 50257 F.result.1.0 F.result.1.1 =
+            subst₂ (λ A B. QBest A B 0 50257 F.result.1.0 F.result.1.1) el2 ew F.ensures.value.1 in
+          let n1 = qnext w X L1 F.result.0.0 F.result.0.1 shaped lenX nearL1 qb1 in
+          let n2 = qnext w Z L2 F.result.1.0 F.result.1.1 shaped lenZ nearL2 qb2 in
+          subst Goal (sym way.value-is) (n1.0, n1.1, n2.0, n2.1)
+      | inr way ↦
+          let F = way.best_span-found in
+          let exs : way.as_slice-else-gx.result.now ≡ (L1 ∷ (L2 ∷ [])) =
+            way.as_slice-else-gx.ensures.value ∙ way.push-else-gx.ensures.value
+              ∙ ap (λ y. y ++ (L2 ∷ [])) (way.push.ensures.value ∙ ap (λ y. y ++ (L1 ∷ [])) way.new-ls.ensures.value) in
+          let ew = way.as_slice-else-gx-2.ensures.value in
+          let l2 : length way.as_slice-else-gx.result.now ≡ 2 = ap length exs in
+          let lb0 = F.ensures.value.0 in
+          let br1 : BestRows L1 w.wte 0 50257 (entry F.result.0 0) (value F.result.1 0) =
+            subst₂ (λ A B. BestRows (nth A 0) B 0 50257 (entry F.result.0 0) (value F.result.1 0)) exs ew (F.ensures.best 0 omega) in
+          let br2 : BestRows L2 w.wte 0 50257 (entry F.result.0 1) (value F.result.1 1) =
+            subst₂ (λ A B. BestRows (nth A 1) B 0 50257 (entry F.result.0 1) (value F.result.1 1)) exs ew (F.ensures.best 1 omega) in
+          let ev1 : entry F.result.0 0 ≡ way.element-value.value =
+            elem_is F.result.0 0 way.element-value.value 0 omega
+              (subst (λ y. get_elem? y 0 ≡ some way.element-value.value) way.deref.ensures.value way.element-value.is) in
+          let ev2 : entry F.result.0 1 ≡ way.element-value-2.value =
+            elem_is F.result.0 1 way.element-value-2.value 0 omega
+              (subst (λ y. get_elem? y 1 ≡ some way.element-value-2.value) way.deref-else-gx.ensures.value way.element-value-2.is) in
+          let nb1 = subst (λ v. (v < 50257) × NextDone w X v) ev1
+            (next_best w X L1 (entry F.result.0 0) (value F.result.1 0) shaped lenX nearL1 br1) in
+          let nb2 = subst (λ v. (v < 50257) × NextDone w Z v) ev2
+            (next_best w Z L2 (entry F.result.0 1) (value F.result.1 1) shaped lenZ nearL2 br2) in
+          subst Goal (sym way.value-is) (nb1.0, nb1.1, nb2.0, nb2.1)
+    ]
