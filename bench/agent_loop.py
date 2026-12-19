@@ -62,22 +62,23 @@ A gate will check your commit and reject it unless ALL of these hold:
 You may change any other code, contract or proof, including the contracts of internal functions,
 as long as the build proves.
 
-Where things stand (this machine, 7 performance cores, 128 tokens): Vespr runs about 180 tokens/s
-on prompt 1. Each pass computes two positions, the last token and a guess (the token that followed
-the last earlier occurrence of the current one), and keeps the guess when greedy agrees; plain
-one-token passes ran 109 tokens/s. llama.cpp f32 on the same cores: 129 tokens/s plain greedy,
-229 with prompt-lookup drafting 1 token, 371 drafting 3. Directions with the most payoff:
-(1) draft several tokens per pass (follow the earlier match for k tokens, check them all in one
-pass, keep the longest prefix greedy agrees with); (2) make each pass cheaper: the weights are
+Where things stand (this machine, 7 performance cores, 128 tokens): Vespr runs about 265 tokens/s
+on prompt 1. Each pass computes up to four positions: the last token and up to three drafted ones
+(the tokens that followed the last earlier occurrence of the current one), and keeps the longest
+prefix greedy agrees with. One-token passes ran 109 tokens/s, two-position passes 172.
+llama.cpp f32 on the same cores: 129 tokens/s plain greedy, 229 with prompt-lookup drafting 1
+token, 371 drafting 3. Directions with the most payoff:
+(1) make each pass cheaper: the weights are
 500 MB of f32, so a pass is bound by memory bandwidth: read each weight once per pass for every
 position, keep all seven threads busy, avoid allocating per token. The Spec's tolerances hold in
 any order of summation, so blocking and AVX2 are open: Rattle has `Simd<f32, 8>` (see "SIMD" in
 /run/media/varun/hdd-data/repos/rattle/rattle/docs/GUIDE.md and "Vectors" in docs/REFERENCE.md
-there; the lane contracts are in library/core/specs/Numbers/Simd.antt). Today the main dot
-products compile to scalar FMAs (`objdump -d bazel-bin/app/vespr` shows 8-lane FMAs only in the
-two-position kernels), so explicit 8-lane sums are likely a large win. Read docs/PROVING.md before
+there; the lane contracts are in library/core/specs/Numbers/Simd.antt). Today most dot products
+still compile to scalar FMAs (`objdump -d bazel-bin/app/vespr` counts about 600 scalar `vfmadd…ss`
+against about 100 8-lane `vfmadd…ps %ymm`), so explicit 8-lane sums are likely a large win;
+(2) better drafts where the earlier text has no match (prompts 5 and 10), without slowing them. Read docs/PROVING.md before
 writing proofs, and look at how the existing crates are proved (model/proofs/Two.antt proves the
-two-position pass).
+two-position pass, model/proofs/Nway.antt the four-position one).
 
 Build with `bazel build //app:vespr`. Proofs take minutes: iterate on pure lemmas with
 `antt check src` in a scratch AnTT project when you can. When the build passes, run the oracle
