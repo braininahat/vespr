@@ -1,0 +1,177 @@
+-- The first best logit of every stream without the logits: each share's first best, and two
+-- shares' first bests joined into the first best of both.
+from Prim.Native.Nat use ℕ, ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌-◌ as ◌-ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
+from native.List use get_elem?, get_or, length, length-append, get_or-append, get_or-append_right
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Bool use false, true
+from Rattle.kernels.specs use FirstBest, IsFinite, NearDot, NearRowsAt, real, vec, zero
+from Rattle.model.specs use BestRows, entry, value
+from Rattle.lemmas.specs.Prelude use Float, lt, ℝ, ℝ_field, ◌<◌, ◌≤◌, ≤_refl, ≤_trans, ≤_of_<
+from reals.Field.FieldLaws use <_of_≤_of_<
+from Rattle.lemmas.specs.Floats use lt_false, lt_true, strictly
+from Rattle.model.crate.proofs.Glue use elem_is, next_done
+from Rattle.model.crate.proofs.Nway use before_at, last_at
+from Rattle.model.specs use NextDone
+from Rattle.norm.specs use NearNormAll
+from Rattle.layout.specs use Shaped
+from Rattle.layout.types use Weights
+
+-- A share's floats, near its rows, and their first best: its first best, without the floats.
+pub best_one : (x w ys : List Float) (first count b : ℕ) (v : Float)
+    → length ys ≡ count → NearRowsAt x w 768 first count ys → FirstBest ys b
+    → get_elem? ys b ≡ some v → BestRows x w first count b v
+best_one x w ys first count b v len near fb found =
+    let lb : b <ℕ length ys = fb.0.0 in
+    (ys, len, near, fb, elem_is ys b v zero lb found)
+
+-- The first best lies within the share.
+pub best_small : (x w : List Float) (first count b : ℕ) (v : Float) → BestRows x w first count b v → b <ℕ count
+best_small x w first count b v (ys, len, near, fb, ev) = let lb : b <ℕ length ys = fb.0.0 in omega
+
+-- One more stream's first best, pushed on both lists.
+pub push_best : (P : ℕ → ℕ → Float → Type 0) (bi : List ℕ) (bv : List Float) (b : ℕ) (v : Float) (s : ℕ)
+    → length bi ≡ s → length bv ≡ s → ((t : ℕ) → t <ℕ s → P t (entry bi t) (value bv t)) → P s b v
+    → (length (bi ++ (b ∷ [])) ≡ s +ℕ 1) × (length (bv ++ (v ∷ [])) ≡ s +ℕ 1)
+      × ((t : ℕ) → t <ℕ s +ℕ 1 → P t (entry (bi ++ (b ∷ [])) t) (value (bv ++ (v ∷ [])) t))
+push_best P bi bv b v s li lv done now =
+    let la = length-append bi (b ∷ []) in
+    let lb = length-append bv (v ∷ []) in
+    (omega, omega,
+      λ t ht.
+        let cases : (t <ℕ s) ⊎ (t ≡ s) = omega in
+        elim cases [
+          | inl lo ↦
+              subst₂ (λ p q. P t p q) (sym (before_at bi b 0 t omega)) (sym (before_at bv v zero t omega)) (done t lo)
+          | inr e ↦
+              let ei : length bi ≡ t = li ∙ sym e in
+              let ev : length bv ≡ t = lv ∙ sym e in
+              subst₂ (λ p q. P t p q) (sym (last_at bi b 0 t ei)) (sym (last_at bv v zero t ev))
+                (subst (λ k. P k b v) (sym e) now)
+        ])
+
+-- Two neighbouring shares' floats, near their rows, as one list near all those rows.
+pub near_append : (x w A B : List Float) (first size rest : ℕ)
+    → length A ≡ size → NearRowsAt x w 768 first size A → NearRowsAt x w 768 (first +ℕ size) rest B
+    → NearRowsAt x w 768 first (size +ℕ rest) (A ++ B)
+near_append x w A B first size rest la na nb u hu =
+    let cases : (u <ℕ size) ⊎ (size ≤ℕ u) = omega in
+    elim cases [
+      | inl lo ↦
+          let e : get_or (A ++ B) u zero ≡ get_or A u zero = get_or-append A B zero u omega in
+          subst (λ r. NearDot x 0 1 w ((first +ℕ u) *ℕ 768) 1 768 r) (sym e) (na u lo)
+      | inr hi ↦
+          let e0 : u -ℕ length A ≡ u -ℕ size = omega in
+          let e1 : get_or (A ++ B) u zero ≡ get_or B (u -ℕ size) zero =
+            get_or-append_right A B zero u omega ∙ ap (λ q. get_or B q zero) e0 in
+          let e2 : (first +ℕ size) +ℕ (u -ℕ size) ≡ first +ℕ u = omega in
+          subst₂ (λ k r. NearDot x 0 1 w (k *ℕ 768) 1 768 r) e2 (sym e1) (nb (u -ℕ size) omega)
+    ]
+
+-- The first bests of two lists as the first best of both side by side: the second's where its
+-- value is larger, else the first's, which comes first.
+pub best_append : (A B : List Float) (ba bb b : ℕ) (va vb v : Float)
+    → IsFinite va → IsFinite vb
+    → FirstBest A ba → get_or A ba zero ≡ va
+    → FirstBest B bb → get_or B bb zero ≡ vb
+    → ((lt va vb ≡ true) × (b ≡ length A +ℕ bb) × (v ≡ vb)) ⊎ ((lt va vb ≡ false) × (b ≡ ba) × (v ≡ va))
+    → FirstBest (A ++ B) b × (get_or (A ++ B) b zero ≡ v)
+best_append A B ba bb b va vb v fa fb ((lba, a_le), a_lt) ea ((lbb, b_le), b_lt) eb branch =
+    let len : length (A ++ B) ≡ length A +ℕ length B = length-append A B in
+    let left : (u : ℕ) → u <ℕ length A → vec (A ++ B) u ≡ vec A u =
+      λ u h. ap real (get_or-append A B zero u h) in
+    let right : (u : ℕ) → length A ≤ℕ u → vec (A ++ B) u ≡ vec B (u -ℕ length A) =
+      λ u h. ap real (get_or-append_right A B zero u h) in
+    let ra : vec A ba ≡ real va = ap real ea in
+    let rb : vec B bb ≡ real vb = ap real eb in
+    elim branch [
+      | inl up_case ↦
+          let up : real va < real vb = strictly (lt_true va vb fa fb up_case.0) in
+          let b0 : ℕ = length A +ℕ bb in
+          let back : b0 -ℕ length A ≡ bb = omega in
+          let at0 : vec (A ++ B) b0 ≡ real vb = right b0 omega ∙ ap (λ q. vec B q) back ∙ rb in
+          let all_le : (u : ℕ) → u <ℕ length (A ++ B) → vec (A ++ B) u ≤ vec (A ++ B) b0 =
+            λ u hu.
+              let cases : (u <ℕ length A) ⊎ (length A ≤ℕ u) = omega in
+              subst (λ r. vec (A ++ B) u ≤ r) (sym at0)
+                (elim cases [
+                  | inl lo ↦
+                      subst (λ r. r ≤ real vb) (sym (left u lo))
+                        (≤_trans _ _ _ (subst (λ r. vec A u ≤ r) ra (a_le u lo)) (≤_of_< _ _ up))
+                  | inr hi ↦
+                      subst (λ r. r ≤ real vb) (sym (right u hi))
+                        (subst (λ r. vec B (u -ℕ length A) ≤ r) rb (b_le (u -ℕ length A) omega))
+                ]) in
+          let all_lt : (u : ℕ) → u <ℕ b0 → vec (A ++ B) u < vec (A ++ B) b0 =
+            λ u hu.
+              let cases : (u <ℕ length A) ⊎ (length A ≤ℕ u) = omega in
+              subst (λ r. vec (A ++ B) u < r) (sym at0)
+                (elim cases [
+                  | inl lo ↦
+                      subst (λ r. r < real vb) (sym (left u lo))
+                        (<_of_≤_of_< _ _ _ (subst (λ r. vec A u ≤ r) ra (a_le u lo)) up)
+                  | inr hi ↦
+                      subst (λ r. r < real vb) (sym (right u hi))
+                        (subst (λ r. vec B (u -ℕ length A) < r) rb (b_lt (u -ℕ length A) omega))
+                ]) in
+          let ev0 : get_or (A ++ B) b0 zero ≡ vb =
+            get_or-append_right A B zero b0 omega ∙ ap (λ q. get_or B q zero) back ∙ eb in
+          let fb0 : FirstBest (A ++ B) b0 = ((omega, all_le), all_lt) in
+          subst (λ c. FirstBest (A ++ B) c × (get_or (A ++ B) c zero ≡ v)) (sym up_case.1)
+            (fb0, ev0 ∙ sym up_case.2)
+      | inr down_case ↦
+          let down : real vb ≤ real va = lt_false va vb fa fb down_case.0 in
+          let at0 : vec (A ++ B) ba ≡ real va = left ba lba ∙ ra in
+          let all_le : (u : ℕ) → u <ℕ length (A ++ B) → vec (A ++ B) u ≤ vec (A ++ B) ba =
+            λ u hu.
+              let cases : (u <ℕ length A) ⊎ (length A ≤ℕ u) = omega in
+              subst (λ r. vec (A ++ B) u ≤ r) (sym at0)
+                (elim cases [
+                  | inl lo ↦
+                      subst (λ r. r ≤ real va) (sym (left u lo)) (subst (λ r. vec A u ≤ r) ra (a_le u lo))
+                  | inr hi ↦
+                      subst (λ r. r ≤ real va) (sym (right u hi))
+                        (≤_trans _ _ _ (subst (λ r. vec B (u -ℕ length A) ≤ r) rb (b_le (u -ℕ length A) omega)) down)
+                ]) in
+          let all_lt : (u : ℕ) → u <ℕ ba → vec (A ++ B) u < vec (A ++ B) ba =
+            λ u hu.
+              let lo : u <ℕ length A = omega in
+              subst₂ (λ p r. p < r) (sym (left u lo)) (sym (left ba lba)) (a_lt u hu) in
+          let ev0 : get_or (A ++ B) ba zero ≡ va = get_or-append A B zero ba lba ∙ ea in
+          let fb0 : FirstBest (A ++ B) ba = ((omega, all_le), all_lt) in
+          subst (λ c. FirstBest (A ++ B) c × (get_or (A ++ B) c zero ≡ v)) (sym down_case.1)
+            (fb0, ev0 ∙ sym down_case.2)
+    ]
+
+-- Two neighbouring shares' first bests joined: the first best of both.
+pub best_join_one : (x w : List Float) (first size rest ba bb b : ℕ) (va vb v : Float)
+    → BestRows x w first size ba va → BestRows x w (first +ℕ size) rest bb vb
+    → ((lt va vb ≡ true) × (b ≡ size +ℕ bb) × (v ≡ vb)) ⊎ ((lt va vb ≡ false) × (b ≡ ba) × (v ≡ va))
+    → BestRows x w first (size +ℕ rest) b v
+best_join_one x w first size rest ba bb b va vb v (A, la, na, fa, ea) (B, lb, nb, fb, eb) branch =
+    let lba : ba <ℕ length A = fa.0.0 in
+    let lbb : bb <ℕ length B = fb.0.0 in
+    let fva : IsFinite va = subst IsFinite ea ((na ba omega).0) in
+    let fvb : IsFinite vb = subst IsFinite eb ((nb bb omega).0) in
+    let branch' : ((lt va vb ≡ true) × (b ≡ length A +ℕ bb) × (v ≡ vb)) ⊎ ((lt va vb ≡ false) × (b ≡ ba) × (v ≡ va)) =
+      elim branch [
+        | inl h ↦ let e : b ≡ length A +ℕ bb = h.1 ∙ ap (λ q. q +ℕ bb) (sym la) in inl (h.0, e, h.2)
+        | inr h ↦ inr h
+      ] in
+    let r = best_append A B ba bb b va vb v fva fvb fa ea fb eb branch' in
+    let lab : length (A ++ B) ≡ size +ℕ rest = length-append A B ∙ ap₂ (λ p q. p +ℕ q) la lb in
+    (A ++ B, lab, near_append x w A B first size rest la na nb, r.0, r.1)
+
+-- A stream's first best over every token's row, after the final layer norm: the next token.
+pub next_best : (w : Weights) (x last : List Float) (b : ℕ) (v : Float) → Shaped w → length x ≡ 768
+    → NearNormAll x w.ln_f_g w.ln_f_b last → BestRows last w.wte 0 50257 b v
+    → (b <ℕ 50257) × NextDone w x b
+next_best w x last b v shaped len norm (ys, ly, near, fb, ev) =
+    let lb : b <ℕ length ys = fb.0.0 in
+    let rows : (u : ℕ) → u <ℕ 50257 → NearDot last 0 1 w.wte (u *ℕ 768) 1 768 (get_or ys u zero) =
+      λ u hu.
+        let e : 0 +ℕ u ≡ u = omega in
+        subst (λ q. NearDot last 0 1 w.wte (q *ℕ 768) 1 768 (get_or ys u zero)) e (near u hu) in
+    (omega, next_done w x last ys b shaped len norm ly rows fb)

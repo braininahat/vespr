@@ -7,8 +7,8 @@
 
 use gelu::gelu;
 use kernels::{
-    add, cols1, cols8, dense_cols, dense_cols2, dense_rows, dense_rows2, dot, dot_cols, dots_from, put_all, put_bias, rows4,
-    put_zero, seg_finish, seg_join, segs1, segs8,
+    add, cols1, cols8, dense_cols, dense_cols2, dense_rows, dense_rows2, dot, dot_cols, dots_from, put_all, put_bias, rows4, rows4x2,
+    put_zero, seg_finish, seg_join, segs1, segs8, add_parts,
 };
 use layout::Block;
 use norm::layer_norm;
@@ -1566,108 +1566,86 @@ where
     (wid, act, part)
 }
 
-/// `mlp_glue` for one stream, from slices.
+// ---- The MLP for several streams, keeping only the second layer's sums: each share's first
+// layer and GELU stay on its thread, so only 768 sums per stream cross back and get added.
+
+/// The MLP's rows first to first + count − 1 for every stream of xs, on this thread: the second
+/// layer's sums over those rows, without its bias.
 #[total]
-fn mlp_glue_s<level k>(
-    x: &[f32],
-    b: &Block,
-    first: usize,
-    da: usize,
-    db: usize,
-    lw: &[f32],
-    la: &[f32],
-    lp: &[f32],
-    hw: &[f32],
-    ha: &[f32],
-    hp: &[f32],
-) -> (Vec<f32>, Vec<f32>, Vec<f32>)
+fn mlp_some_n<level k>(xs: &[Vec<f32>], b: &Block, first: usize, count: usize) -> Vec<Vec<f32>>
 where
     k >= 1,
     logic k
-    requires { da ≤ 8 × db ≤ 8 × 0 < length lw.now × 0 < length hw.now × first + length lw.now + length hw.now ≤ 3072 }
+    requires { 0 < count × first + count ≤ 3072 }
+    requires few { 0 < length xs.now × length xs.now ≤ 32 }
     requires shaped { specs.BlockShaped b.now }
-    requires near_lo { specs.MlpPart x.now b.now first (length lw.now) da lw.now la.now lp.now }
-    requires near_hi { specs.MlpPart x.now b.now (first + length lw.now) (length hw.now) db hw.now ha.now hp.now }
-    ensures { specs.MlpPart x.now b.now first (length lw.now + length hw.now) (da + db + 1) result.0 result.1 result.2 }
+    requires input { (s : ℕ) → s < length xs.now → specs.NormedFits (specs.nth xs.now s) }
+    ensures { length result ≡ length xs.now }
+    ensures facts { (s : ℕ) → s < length xs.now → specs.MlpSome (specs.nth xs.now s) b.now first count 0 (specs.nth result s) }
 {
-    let n = lw.len() + hw.len();
-    let mut wid = vec![0.0f32; n];
-    put_all(wid.as_mut_slice(), 0, lw);
-    put_all(wid.as_mut_slice(), lw.len(), hw);
-    let mut act = vec![0.0f32; n];
-    put_all(act.as_mut_slice(), 0, la);
-    put_all(act.as_mut_slice(), la.len(), ha);
-    let mut part = vec![0.0f32; 768];
-    seg_join(la, ha, act.as_slice(), b.out_w.as_slice(), first, da, db, lp, hp, part.as_mut_slice());
-    (wid, act, part)
+    let (_wid, _act, part) = mlp_part_n(xs, b, first, count);
+    part
 }
 
-/// `mlp_glue_s` for each stream.
+/// Two shares' sums for the stream x, lo's from row first and hi's after it, added: the sums over
+/// both shares' rows.
 #[total]
-fn mlp_glue_n<level k>(
-    xs: &[Vec<f32>],
+fn mlp_join_s<level k>(
+    x: &[f32],
     b: &Block,
     first: usize,
-    count: usize,
+    ca: usize,
+    cb: usize,
+    da: usize,
     db: usize,
-    lo: (Vec<Vec<f32>>, Vec<Vec<f32>>, Vec<Vec<f32>>),
-    hi: (Vec<Vec<f32>>, Vec<Vec<f32>>, Vec<Vec<f32>>),
-) -> (Vec<Vec<f32>>, Vec<Vec<f32>>, Vec<Vec<f32>>)
+    lp: &[f32],
+    hp: &[f32],
+) -> Vec<f32>
+where
+    k >= 1,
+    logic k
+    requires { da ≤ 8 × db ≤ 8 × 0 < ca × 0 < cb × first + ca + cb ≤ 3072 }
+    requires shaped { specs.BlockShaped b.now }
+    requires near_lo { specs.MlpSome x.now b.now first ca da lp.now }
+    requires near_hi { specs.MlpSome x.now b.now (first + ca) cb db hp.now }
+    ensures { specs.MlpSome x.now b.now first (ca + cb) (da + db + 1) result }
+{
+    let mut part = vec![0.0f32; 768];
+    add_parts(lp, hp, part.as_mut_slice());
+    part
+}
+
+/// `mlp_join_s` for each stream: a share of SHARE rows from first in lo, the rest in hi.
+#[total]
+fn mlp_join_n<level k>(xs: &[Vec<f32>], b: &Block, first: usize, count: usize, db: usize, lo: Vec<Vec<f32>>, hi: Vec<Vec<f32>>) -> Vec<Vec<f32>>
 where
     k >= 1,
     logic k
     requires { db ≤ 8 × 512 < count × first + count ≤ 3072 }
-    requires sizes {
-        (length lo.0 ≡ length xs.now) × (length lo.1 ≡ length xs.now) × (length lo.2 ≡ length xs.now)
-          × (length hi.0 ≡ length xs.now) × (length hi.1 ≡ length xs.now) × (length hi.2 ≡ length xs.now)
-    }
+    requires sizes { (length lo ≡ length xs.now) × (length hi ≡ length xs.now) }
     requires shaped { specs.BlockShaped b.now }
-    requires near_lo {
-        (s : ℕ) → s < length xs.now
-        → specs.MlpPart (specs.nth xs.now s) b.now first 512 0 (specs.nth lo.0 s) (specs.nth lo.1 s) (specs.nth lo.2 s)
-    }
+    requires near_lo { (s : ℕ) → s < length xs.now → specs.MlpSome (specs.nth xs.now s) b.now first 512 0 (specs.nth lo s) }
     requires near_hi {
-        (s : ℕ) → s < length xs.now
-        → specs.MlpPart (specs.nth xs.now s) b.now (first + 512) (count - 512) db (specs.nth hi.0 s) (specs.nth hi.1 s)
-            (specs.nth hi.2 s)
+        (s : ℕ) → s < length xs.now → specs.MlpSome (specs.nth xs.now s) b.now (first + 512) (count - 512) db (specs.nth hi s)
     }
-    ensures { (length result.0 ≡ length xs.now) × (length result.1 ≡ length xs.now) × (length result.2 ≡ length xs.now) }
-    ensures facts {
-        (s : ℕ) → s < length xs.now
-        → specs.MlpPart (specs.nth xs.now s) b.now first count (db + 1) (specs.nth result.0 s) (specs.nth result.1 s)
-            (specs.nth result.2 s)
-    }
+    ensures { length result ≡ length xs.now }
+    ensures facts { (s : ℕ) → s < length xs.now → specs.MlpSome (specs.nth xs.now s) b.now first count (db + 1) (specs.nth result s) }
 {
     let ns = xs.len();
-    let mut wid: Vec<Vec<f32>> = Vec::new();
-    let mut act: Vec<Vec<f32>> = Vec::new();
     let mut part: Vec<Vec<f32>> = Vec::new();
     let mut s = 0;
     while s < ns {
-        let (w, a, p) = mlp_glue_s(
-            xs[s].as_slice(),
-            b,
-            first,
-            0,
-            db,
-            lo.0[s].as_slice(),
-            lo.1[s].as_slice(),
-            lo.2[s].as_slice(),
-            hi.0[s].as_slice(),
-            hi.1[s].as_slice(),
-            hi.2[s].as_slice(),
-        );
-        wid.push(w);
-        act.push(a);
-        part.push(p);
+        part.push(mlp_join_s(xs[s].as_slice(), b, first, SHARE, count - SHARE, 0, db, lo[s].as_slice(), hi[s].as_slice()));
         s += 1;
     }
-    (wid, act, part)
+    part
 }
 
 /// The MLP's rows first to first + count − 1 for every stream of xs, on `ways` threads: this one
-/// computes the last share, and each of the others SHARE rows.
-fn mlp_span_n<level k>(xs: &[Vec<f32>], b: &Block, first: usize, count: usize, ways: usize) -> (Vec<Vec<f32>>, Vec<Vec<f32>>, Vec<Vec<f32>>)
+/// computes the last share, and each of the others one share of SHARE rows. Each thread computes
+/// its share of the first layer, its GELU and the second layer's sums over those rows, and only
+/// those sums come back.
+fn mlp_span_some<level k>(xs: &[Vec<f32>], b: &Block, first: usize, count: usize, ways: usize) -> Vec<Vec<f32>>
 where
     k >= 1,
     logic k
@@ -1675,17 +1653,15 @@ where
     requires few { 0 < length xs.now × length xs.now ≤ 32 }
     requires shaped { specs.BlockShaped b.now }
     requires input { (s : ℕ) → s < length xs.now → specs.NormedFits (specs.nth xs.now s) }
-    ensures { (length result.0 ≡ length xs.now) × (length result.1 ≡ length xs.now) × (length result.2 ≡ length xs.now) }
+    ensures { length result ≡ length xs.now }
     ensures facts {
-        (s : ℕ) → s < length xs.now
-        → specs.MlpPart (specs.nth xs.now s) b.now first count (ways - 1) (specs.nth result.0 s) (specs.nth result.1 s)
-            (specs.nth result.2 s)
+        (s : ℕ) → s < length xs.now → specs.MlpSome (specs.nth xs.now s) b.now first count (ways - 1) (specs.nth result s)
     }
     total_if { 2 < this-call.lock_limit }
     panics_only_if { ⊥ }
 {
     if ways == 1 {
-        return mlp_part_n(xs, b, first, count);
+        return mlp_some_n(xs, b, first, count);
     }
     let (lo, hi) = thread::join(
         ||
@@ -1694,14 +1670,12 @@ where
                   × ((s : ℕ) → s < length xs.now → specs.NormedFits (specs.nth xs.now s))
             }
             ensures {
-                (length result.0 ≡ length xs.now) × (length result.1 ≡ length xs.now) × (length result.2 ≡ length xs.now)
-                  × ((s : ℕ) → s < length xs.now
-                      → specs.MlpPart (specs.nth xs.now s) b.now first.now 512 0 (specs.nth result.0 s)
-                          (specs.nth result.1 s) (specs.nth result.2 s))
+                (length result ≡ length xs.now)
+                  × ((s : ℕ) → s < length xs.now → specs.MlpSome (specs.nth xs.now s) b.now first.now 512 0 (specs.nth result s))
             }
             total_if { ⊤ }
             panics_only_if { ⊥ }
-        { mlp_part_n(xs, b, first, SHARE) },
+        { mlp_some_n(xs, b, first, SHARE) },
         ||
             requires {
                 1 < ways.now × ways.now ≤ 8 × 512 * (ways.now - 1) < count.now × first.now + count.now ≤ 3072
@@ -1709,41 +1683,33 @@ where
                   × ((s : ℕ) → s < length xs.now → specs.NormedFits (specs.nth xs.now s))
             }
             ensures {
-                (length result.0 ≡ length xs.now) × (length result.1 ≡ length xs.now) × (length result.2 ≡ length xs.now)
+                (length result ≡ length xs.now)
                   × ((s : ℕ) → s < length xs.now
-                      → specs.MlpPart (specs.nth xs.now s) b.now (first.now + 512) (count.now - 512) (ways.now - 2)
-                          (specs.nth result.0 s) (specs.nth result.1 s) (specs.nth result.2 s))
+                      → specs.MlpSome (specs.nth xs.now s) b.now (first.now + 512) (count.now - 512) (ways.now - 2)
+                          (specs.nth result s))
             }
             total_if { 2 < this-call.lock_limit }
             panics_only_if { ⊥ }
-        { mlp_span_n(xs, b, first + SHARE, count - SHARE, ways - 1) },
+        { mlp_span_some(xs, b, first + SHARE, count - SHARE, ways - 1) },
     );
-    mlp_glue_n(xs, b, first, count, ways - 2, lo, hi)
+    mlp_join_n(xs, b, first, count, ways - 2, lo, hi)
 }
 
-/// The rest of block l's MLP for the stream middle, from its second layer norm, the first layer,
-/// its GELU and the second layer's sums: the second layer and the block's output.
+/// The rest of block l's MLP for the stream middle, from its second layer norm and the second
+/// layer's sums: the second layer's outputs, the sums plus its bias, and the block's output.
 #[total]
-fn mlp_tail<level k>(
-    b: &Block,
-    l: usize,
-    middle: &[f32],
-    normed_2: &[f32],
-    wid: &[f32],
-    act: &[f32],
-    part: &[f32],
-) -> (Vec<f32>, Vec<f32>)
+fn mlp_tail_some<level k>(b: &Block, l: usize, middle: &[f32], normed_2: &[f32], part: &[f32]) -> (Vec<f32>, Vec<f32>)
 where
     k >= 1,
     logic k
     requires { l < 12 }
     requires shaped { specs.BlockShaped b.now }
     requires input { specs.MiddleFits l middle.now }
-    requires mlp { specs.MlpPart normed_2.now b.now 0 3072 5 wid.now act.now part.now }
-    ensures { specs.MlpTail b.now l middle.now act.now result.0 result.1 }
+    requires mlp { specs.MlpSome normed_2.now b.now 0 3072 5 part.now }
+    ensures { specs.TailOf b.now l normed_2.now part.now middle.now result.0 result.1 }
 {
     let mut narrowed = vec![0.0f32; 768];
-    seg_finish(act, b.out_w.as_slice(), b.out_b.as_slice(), THREADS - 1, part, narrowed.as_mut_slice());
+    add_parts(part, b.out_b.as_slice(), narrowed.as_mut_slice());
     let mut y = vec![0.0f32; 768];
     add(middle, 0, narrowed.as_slice(), 0, y.as_mut_slice());
     (narrowed, y)
@@ -1797,20 +1763,12 @@ where
         normed_2.push(n2);
         s += 1;
     }
-    let (wid, act, mpart) = mlp_span_n(normed_2.as_slice(), b, 0, 3072, THREADS);
+    let mpart = mlp_span_some(normed_2.as_slice(), b, 0, 3072, THREADS);
     let mut narrowed: Vec<Vec<f32>> = Vec::new();
     let mut out: Vec<Vec<f32>> = Vec::new();
     let mut s = 0;
     while s < ns {
-        let (nar, y) = mlp_tail(
-            b,
-            l,
-            middle[s].as_slice(),
-            normed_2[s].as_slice(),
-            wid[s].as_slice(),
-            act[s].as_slice(),
-            mpart[s].as_slice(),
-        );
+        let (nar, y) = mlp_tail_some(b, l, middle[s].as_slice(), normed_2[s].as_slice(), mpart[s].as_slice());
         narrowed.push(nar);
         out.push(y);
         s += 1;
@@ -1822,7 +1780,7 @@ where
 
 /// Rows first to first + c − 1 of w against every input of xs: entry s·c + u of ys becomes the dot
 /// product of xs[s] with row first + u. Four rows at a time go through every input while they are
-/// in the core's cache.
+/// in the core's cache, two inputs at a time by `rows4x2`, which loads the rows once for both.
 #[total]
 fn dots_flat<level k>(xs: &[Vec<f32>], w: &[f32], first: usize, c: usize, ys: &mut [f32])
 where
@@ -1845,8 +1803,13 @@ where
     while u + 4 <= c {
         let mut s = 0;
         while s < ns {
-            rows4(xs[s].as_slice(), w, (first + u) * n, ys, s * c + u);
-            s += 1;
+            if s + 1 < ns {
+                rows4x2(xs[s].as_slice(), xs[s + 1].as_slice(), w, (first + u) * n, ys, s * c + u, (s + 1) * c + u);
+                s += 2;
+            } else {
+                rows4(xs[s].as_slice(), w, (first + u) * n, ys, s * c + u);
+                s += 1;
+            }
         }
         u += 4;
     }

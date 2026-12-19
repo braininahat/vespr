@@ -277,6 +277,86 @@ pass_two w C0 C1 x z tokens pos tok nxt a c X0 xs B0 best lt et0 et1 ex l0 eb b0
           | inr e ↦ subst (λ k. Q k) (sym e) q1
         ])
 
+-- One position, by position, with its first best by next_tokens_n.
+pub pass_one_n : (w : Weights) (C0 C1 x : List Float) (tokens : List ℕ) (pos tok : ℕ) (X0 xs xs' : List (List Float))
+    (best : List ℕ)
+    → length tokens ≡ 1 → entry tokens 0 ≡ tok
+    → xs ≡ X0 ++ (x ∷ []) → length X0 ≡ 0 → xs' ≡ xs
+    → AllRowsFit C1 (pos + 1) → KeptBelow C0 C1 pos → StreamFits 12 x
+    → PositionDone w C0 C1 tok pos x
+    → length best ≡ length xs'
+    → ((s : ℕ) → s < length xs' → (entry best s < 50257) × NextDone w (nth xs' s) (entry best s))
+    → PassDone w C0 C1 tokens pos xs best
+pass_one_n w C0 C1 x tokens pos tok X0 xs xs' best lt et ex l0 e' fit kept sx pd lb nt =
+    let nx : nth xs 0 ≡ x = ap (λ L. nth L 0) ex ∙ last_at X0 x [] 0 l0 in
+    let a1 = ap length ex in
+    let a2 = length-append X0 (x ∷ []) in
+    let lx : length xs ≡ length tokens = omega in
+    let lxs : length xs' ≡ length xs = ap length e' in
+    let q = nt 0 omega in
+    let nx' : nth xs' 0 ≡ x = ap (λ L. nth L 0) e' ∙ nx in
+    let nd : NextDone w x (entry best 0) = subst (λ X. NextDone w X (entry best 0)) nx' q.1 in
+    let p0 : pos ≡ pos + 0 = omega in
+    let pd' : PositionDone w C1 C1 (entry tokens 0) (pos + 0) x =
+      subst₂ (λ t p. PositionDone w C1 C1 t p x) (sym et) p0 (done_kept w C0 C1 x tok pos kept pd) in
+    let Q : ℕ → Type 1 = λ k. StreamFits 12 (nth xs k) × PositionDone w C1 C1 (entry tokens k) (pos + k) (nth xs k)
+        × (entry best k < 50257) × NextDone w (nth xs k) (entry best k) in
+    let q0 : Q 0 =
+      subst (λ X. StreamFits 12 X × PositionDone w C1 C1 (entry tokens 0) (pos + 0) X × (entry best 0 < 50257)
+          × NextDone w X (entry best 0)) (sym nx) (sx, pd', q.0, nd) in
+    let one : pos + 1 ≡ pos + length tokens = omega in
+    (subst (λ m. AllRowsFit C1 m) one fit, kept, lx, lb ∙ lxs ∙ lx,
+      λ s hs.
+        let e : 0 ≡ s = omega in
+        subst (λ k. Q k) e q0)
+
+-- Two positions, by position2, with their first bests by next_tokens_n.
+pub pass_two_n : (w : Weights) (C0 C1 x z : List Float) (tokens : List ℕ) (pos tok nxt : ℕ)
+    (X0 xs xs' : List (List Float)) (best : List ℕ)
+    → length tokens ≡ 2 → entry tokens 0 ≡ tok → entry tokens 1 ≡ nxt
+    → xs ≡ (X0 ++ (x ∷ [])) ++ (z ∷ []) → length X0 ≡ 0 → xs' ≡ xs
+    → AllRowsFit C1 (pos + 2) → KeptBelow C0 C1 pos → StreamFits 12 x × StreamFits 12 z
+    → PositionDone w C0 C1 tok pos x → PositionDone w C1 C1 nxt (pos + 1) z
+    → length best ≡ length xs'
+    → ((s : ℕ) → s < length xs' → (entry best s < 50257) × NextDone w (nth xs' s) (entry best s))
+    → PassDone w C0 C1 tokens pos xs best
+pass_two_n w C0 C1 x z tokens pos tok nxt X0 xs xs' best lt et0 et1 ex l0 e' fit kept (sx, sz) pdx pdz lb nt =
+    let X1 : List (List Float) = X0 ++ (x ∷ []) in
+    let m1 = length-append X0 (x ∷ []) in
+    let lX1 : length X1 ≡ 1 = omega in
+    let nx0 : nth xs 0 ≡ x = ap (λ L. nth L 0) ex ∙ before_at X1 z [] 0 omega ∙ last_at X0 x [] 0 l0 in
+    let nx1 : nth xs 1 ≡ z = ap (λ L. nth L 1) ex ∙ last_at X1 z [] 1 lX1 in
+    let a1 = ap length ex in
+    let a2 = length-append X1 (z ∷ []) in
+    let lx : length xs ≡ length tokens = omega in
+    let lxs : length xs' ≡ length xs = ap length e' in
+    let q0' = nt 0 omega in
+    let q1' = nt 1 omega in
+    let nd0 : NextDone w x (entry best 0) =
+      subst (λ X. NextDone w X (entry best 0)) (ap (λ L. nth L 0) e' ∙ nx0) q0'.1 in
+    let nd1 : NextDone w z (entry best 1) =
+      subst (λ X. NextDone w X (entry best 1)) (ap (λ L. nth L 1) e' ∙ nx1) q1'.1 in
+    let p0 : pos ≡ pos + 0 = omega in
+    let pd0 : PositionDone w C1 C1 (entry tokens 0) (pos + 0) x =
+      subst₂ (λ t p. PositionDone w C1 C1 t p x) (sym et0) p0 (done_kept w C0 C1 x tok pos kept pdx) in
+    let pd1 : PositionDone w C1 C1 (entry tokens 1) (pos + 1) z = subst (λ t. PositionDone w C1 C1 t (pos + 1) z) (sym et1) pdz in
+    let Q : ℕ → Type 1 = λ k. StreamFits 12 (nth xs k) × PositionDone w C1 C1 (entry tokens k) (pos + k) (nth xs k)
+        × (entry best k < 50257) × NextDone w (nth xs k) (entry best k) in
+    let q0 : Q 0 =
+      subst (λ X. StreamFits 12 X × PositionDone w C1 C1 (entry tokens 0) (pos + 0) X × (entry best 0 < 50257)
+          × NextDone w X (entry best 0)) (sym nx0) (sx, pd0, q0'.0, nd0) in
+    let q1 : Q 1 =
+      subst (λ X. StreamFits 12 X × PositionDone w C1 C1 (entry tokens 1) (pos + 1) X × (entry best 1 < 50257)
+          × NextDone w X (entry best 1)) (sym nx1) (sz, pd1, q1'.0, nd1) in
+    let two : pos + 2 ≡ pos + length tokens = omega in
+    (subst (λ m. AllRowsFit C1 m) two fit, kept, lx, lb ∙ lxs ∙ lx,
+      λ s hs.
+        let cases : (s ≡ 0) ⊎ (s ≡ 1) = omega in
+        elim cases [
+          | inl e ↦ subst (λ k. Q k) (sym e) q0
+          | inr e ↦ subst (λ k. Q k) (sym e) q1
+        ])
+
 -- More positions, by position_n and next_tokens_n.
 pub pass_many : (w : Weights) (C0 C1 : List Float) (tokens : List ℕ) (pos : ℕ) (xs xs' : List (List Float)) (best : List ℕ)
     → xs' ≡ xs

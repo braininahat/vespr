@@ -411,6 +411,15 @@ MlpTail b l middle activated narrowed y =
     (length narrowed ≡ 768) × NearDenseAll activated b.out_w b.out_b 768 narrowed
       × (length y ≡ 768) × NearAddAll middle 0 narrowed 0 y × StreamFits (l + 1) y
 
+-- MlpPart for some first-layer outputs and GELU: only the second layer's sums are kept.
+abbrev pub MlpSome : (x : List Float) (b : Block) (first count d : ℕ) (part : List Float) → Type 0
+MlpSome x b first count d part = (wid : List Float) × (act : List Float) × MlpPart x b first count d wid act part
+
+-- The rest of block l's MLP for the stream middle, whichever first layer and GELU gave the sums part.
+abbrev pub TailOf : (b : Block) (l : ℕ) (normed_2 part middle narrowed y : List Float) → Type 0
+TailOf b l normed_2 part middle narrowed y =
+    (wid act : List Float) → MlpPart normed_2 b 0 3072 5 wid act part → MlpTail b l middle act narrowed y
+
 -- v's first n entries are c's from entry at on.
 abbrev pub TakenFrom : (v c : List Float) (at n : ℕ) → Type 0
 TakenFrom v c at n = (i : ℕ) → i < n → get_or v i zero ≡ get_or c (at + i) zero

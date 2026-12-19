@@ -15,7 +15,7 @@ from vespr.Real use whole, ℝ, ℝ_field, ◌*◌ as ◌*ℝ◌, ◌≤◌ as �
 from compose.Blocks use BlockFacts, Stages
 from compose.Traces use Prefix
 from Rattle.lemmas.specs.Prelude use Float
-from Rattle.kernels.specs use AllFinite, IsFinite, real, vec, zero
+from Rattle.kernels.specs use AllFinite, FirstBest, IsFinite, real, vec, zero
 pub from Rattle.kernels.specs use NearRowsAt, RowsFit
 from Rattle.layout.specs use block_meaning, meaning
 pub from Rattle.layout.specs use BlockShaped, Shaped
@@ -154,3 +154,17 @@ PassDone w old new tokens pos xs best =
       × ((s : ℕ) → s < length tokens
           → StreamFits 12 (nth xs s) × PositionDone w new new (entry tokens s) (pos + s) (nth xs s)
             × (entry best s < 50257) × NextDone w (nth xs s) (entry best s))
+
+-- ---- First bests without the logits
+
+-- Entry s of a list of floats.
+abbrev pub value : List Float → ℕ → Float
+value vs s = get_or vs s zero
+
+-- Rows first to first + count − 1 of w against x have their first best at b, counted from first,
+-- and v there: some floats ys near those rows, one for each, have their first best entry at b,
+-- which is v.
+abbrev pub BestRows : (x w : List Float) (first count b : ℕ) (v : Float) → Type 0
+BestRows x w first count b v =
+    (ys : List Float) × (length ys ≡ count) × NearRowsAt x w 768 first count ys × FirstBest ys b
+      × (get_or ys b zero ≡ v)

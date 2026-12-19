@@ -15,6 +15,9 @@ from vespr.Real use rat, 𝟙
 from native.Rat use ◌//◌
 pub from Rattle.lemmas.specs.Floats use IsFinite, real
 from vespr.Linear use Matrix, Vector
+from RattleIeee.Float use is_nan
+use RattleIeee.Arithmetic as Ieee
+from Rattle.lemmas.specs.Prelude use binary32
 
 abbrev pub zero : Float
 zero = fin false 0 (pos 0)
@@ -313,6 +316,12 @@ SameOut old new o c =
 abbrev pub Near4 : (xs ws : List Float) (o n : ℕ) (ys : List Float) (at : ℕ) → Type 0
 Near4 xs ws o n ys at = (q : ℕ) → q < 4 → NearDot xs 0 1 ws (o + q * n) 1 n (get_or ys (at + q) zero)
 
+-- Entries a to a + 3 of new are the dot products of xs, and entries b to b + 3 those of zs, with
+-- the four rows of n from o on, and only those changed: first a's, giving mid, then b's.
+abbrev pub TwoFour : (xs zs ws : List Float) (o n : ℕ) (old new : List Float) (a b : ℕ) → Type 0
+TwoFour xs zs ws o n old new a b =
+    (mid : List Float) × SameOut old mid a 4 × Near4 xs ws o n mid a × SameOut mid new b 4 × Near4 zs ws o n new b
+
 -- Entries o to o + k − 1 of ys stand for a dense layer's outputs f to f + k − 1.
 abbrev pub NearDenseFrom : (xs ws bs : List Float) (m f k : ℕ) (ys : List Float) (o : ℕ) → Type 0
 NearDenseFrom xs ws bs m f k ys o = (u : ℕ) → u < k → NearDenseOne xs ws bs m (f + u) (get_or ys (o + u) zero)
@@ -320,3 +329,29 @@ NearDenseFrom xs ws bs m f k ys o = (u : ℕ) → u < k → NearDenseOne xs ws b
 -- Entries o to o + k − 1 of ys are the dot products of xs with rows f to f + k − 1, n floats each.
 abbrev pub NearRowsIn : (xs ws : List Float) (n f k : ℕ) (ys : List Float) (o : ℕ) → Type 0
 NearRowsIn xs ws n f k ys o = (u : ℕ) → u < k → NearDot xs 0 1 ws ((f + u) * n) 1 n (get_or ys (o + u) zero)
+
+-- ---- Sums of two lists, entry by entry
+
+-- No entry below m of a and b adds up to NaN.
+abbrev pub SumsOk : (a b : List Float) (m : ℕ) → Type 0
+SumsOk a b m = (j : ℕ) → j < m → is_nan (Ieee.add binary32 (get_or a j zero) (get_or b j zero)) ≡ false
+
+-- Entry j of z, for every j < m, is entry j of a plus entry j of b, as one f32 addition.
+abbrev pub SumsAre : (a b z : List Float) (m : ℕ) → Type 0
+SumsAre a b z m = (j : ℕ) → j < m → get_or z j zero ≡ Ieee.add binary32 (get_or a j zero) (get_or b j zero)
+
+-- z, two parts' terms added entry by entry, holds the terms of both parts, whatever rows the parts
+-- come from: what seg_join ensures, for callers whose parts exist only in their proofs.
+abbrev pub JoinsAny : (a b z : List Float) → Type 0
+JoinsAny a b z =
+    (xa xb xs ws : List Float) (r da db : ℕ) → Joined xa xb xs → SegFits xs ws (length z) r
+    → 0 < length xa → 0 < length xb → da ≤ℕ 8 → db ≤ℕ 8
+    → NearSeg xa ws (length z) r (length xa) da a → NearSeg xb ws (length z) (r + length xa) (length xb) db b
+    → NearSeg xs ws (length z) r (length xs) (da + db + 1) z
+
+-- y, all rows' terms p plus the bias bs, is the dense layer, whatever inputs gave the terms: what
+-- seg_finish ensures.
+abbrev pub FinishesAny : (p bs y : List Float) → Type 0
+FinishesAny p bs y =
+    (xs ws : List Float) (d : ℕ) → DenseFitsAll xs ws bs (length y) → d ≤ℕ 8
+    → NearSeg xs ws (length y) 0 (length xs) d p → NearDenseAll xs ws bs (length y) y

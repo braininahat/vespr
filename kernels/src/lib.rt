@@ -462,6 +462,42 @@ where
     }
 }
 
+/// z[j] = a[j] + b[j] for every j < z.len(), each sum one f32 addition: `seg_join` or `seg_finish`
+/// for callers whose inputs exist only in their proofs, which turn these sums into those facts.
+#[total]
+pub fn sum_into<level l>(a: &[f32], b: &[f32], z: &mut [f32])
+where
+    l >= 1,
+    logic l
+    requires { length a.now ≡ length z.old × length b.now ≡ length z.old }
+    requires ok { specs.SumsOk a.now b.now (length z.old) }
+    ensures { length z.new ≡ length z.old }
+    ensures sums { specs.SumsAre a.now b.now z.new (length z.old) }
+{
+    let m = z.len();
+    let mut j = 0;
+    while j < m {
+        z[j] = a[j] + b[j];
+        j += 1;
+    }
+}
+
+/// `sum_into`, stated as what its sums are: the terms of two parts joined, or a dense layer from
+/// all its terms and its bias, whichever inputs gave them.
+#[total]
+pub fn add_parts<level l>(a: &[f32], b: &[f32], z: &mut [f32])
+where
+    l >= 1,
+    logic l
+    requires { length a.now ≡ length z.old × length b.now ≡ length z.old }
+    requires ok { specs.SumsOk a.now b.now (length z.old) }
+    ensures { length z.new ≡ length z.old }
+    ensures join { specs.JoinsAny a.now b.now z.new }
+    ensures finish { specs.FinishesAny a.now b.now z.new }
+{
+    sum_into(a, b, z);
+}
+
 /// y[at + i] = part[i] for every i < part.len(); the entries of y below at stay as they were.
 #[total]
 pub fn put_all<level l>(y: &mut [f32], at: usize, part: &[f32])
@@ -924,6 +960,77 @@ where
     ys[at + 1] = a1;
     ys[at + 2] = a2;
     ys[at + 3] = a3;
+}
+
+/// `rows4` for two inputs at once, x into entries a to a + 3 of ys and z into b to b + 3: each
+/// eight floats of the rows are loaded once for both, so eight sums go at a time instead of four.
+#[total]
+pub fn rows4x2<level l>(x: &[f32], z: &[f32], w: &[f32], o: usize, ys: &mut [f32], a: usize, b: usize)
+where
+    l >= 1,
+    logic l
+    requires { a + 4 ≤ b × b + 4 ≤ length ys.old × o + 4 * length x.now ≤ length w.now × length z.now ≡ length x.now }
+    requires fits { (q : ℕ) → q < 4 → specs.DotFits x.now 0 1 w.now (o + q * length x.now) 1 (length x.now) }
+    requires fits_z { (q : ℕ) → q < 4 → specs.DotFits z.now 0 1 w.now (o + q * length x.now) 1 (length x.now) }
+    ensures near { specs.TwoFour x.now z.now w.now o (length x.now) ys.old ys.new a b }
+{
+    let n = x.len();
+    let r0 = o;
+    let r1 = o + n;
+    let r2 = o + 2 * n;
+    let r3 = o + 3 * n;
+    let mut v0 = Simd::<f32, 8>::splat(0.0f32);
+    let mut v1 = Simd::<f32, 8>::splat(0.0f32);
+    let mut v2 = Simd::<f32, 8>::splat(0.0f32);
+    let mut v3 = Simd::<f32, 8>::splat(0.0f32);
+    let mut u0 = Simd::<f32, 8>::splat(0.0f32);
+    let mut u1 = Simd::<f32, 8>::splat(0.0f32);
+    let mut u2 = Simd::<f32, 8>::splat(0.0f32);
+    let mut u3 = Simd::<f32, 8>::splat(0.0f32);
+    let mut k = 0;
+    while 8 * k + 8 <= n {
+        let xv = Simd::<f32, 8>::from_slice(&x[8 * k..]);
+        let zv = Simd::<f32, 8>::from_slice(&z[8 * k..]);
+        v0 = fma8(x, w, r0, k, xv, v0);
+        v1 = fma8(x, w, r1, k, xv, v1);
+        v2 = fma8(x, w, r2, k, xv, v2);
+        v3 = fma8(x, w, r3, k, xv, v3);
+        u0 = fma8(z, w, r0, k, zv, u0);
+        u1 = fma8(z, w, r1, k, zv, u1);
+        u2 = fma8(z, w, r2, k, zv, u2);
+        u3 = fma8(z, w, r3, k, zv, u3);
+        k += 1;
+    }
+    let mut a0 = sum8(x, w, r0, k, v0);
+    let mut a1 = sum8(x, w, r1, k, v1);
+    let mut a2 = sum8(x, w, r2, k, v2);
+    let mut a3 = sum8(x, w, r3, k, v3);
+    let mut c0 = sum8(z, w, r0, k, u0);
+    let mut c1 = sum8(z, w, r1, k, u1);
+    let mut c2 = sum8(z, w, r2, k, u2);
+    let mut c3 = sum8(z, w, r3, k, u3);
+    let mut i = 8 * k;
+    while i < n {
+        let xi = x[i];
+        let zi = z[i];
+        a0 = xi.mul_add(w[r0 + i], a0);
+        a1 = xi.mul_add(w[r1 + i], a1);
+        a2 = xi.mul_add(w[r2 + i], a2);
+        a3 = xi.mul_add(w[r3 + i], a3);
+        c0 = zi.mul_add(w[r0 + i], c0);
+        c1 = zi.mul_add(w[r1 + i], c1);
+        c2 = zi.mul_add(w[r2 + i], c2);
+        c3 = zi.mul_add(w[r3 + i], c3);
+        i += 1;
+    }
+    ys[a] = a0;
+    ys[a + 1] = a1;
+    ys[a + 2] = a2;
+    ys[a + 3] = a3;
+    ys[b] = c0;
+    ys[b + 1] = c1;
+    ys[b + 2] = c2;
+    ys[b + 3] = c3;
 }
 
 /// Entries o to o + c − 1 of ys become the bias of outputs first to first + c − 1: their sums of

@@ -7,8 +7,9 @@ from Rattle.kernels.crate.given use
     dense_cols-given, put_cols-given, dense_one-given, dot-given, dot_cols-given, dots_from-given, dots-given, put_rows-given, add-given, first_best-given,
     dense_rows-given, seg_join-given, seg_finish-given, put_all-given,
     dense_cols2-given, dense_rows2-given, dots2-given,
-    cols8-given, cols1-given, segs8-given, segs1-given, rows4-given, put_bias-given, put_zero-given,
-    sum8-given
+    cols8-given, cols1-given, segs8-given, segs1-given, rows4-given, rows4x2-given, put_bias-given, put_zero-given,
+    sum8-given, sum_into-given
+from Rattle.kernels.specs use SumsAre
 from Rattle.kernels.specs use DenseAcc, SameOut, PartAcc
 from Rattle.kernels.specs use ColAcc, DotAcc, NearRowsFrom, NearRowsAt, RowAcc, PartialAt, NearDenseAt, tol1, BestUpto, IsFinite, NearAddUpto, NearDenseUpto, dot_size, dot_upto, real, size_upto, tol, value_upto
 from Rattle.kernels.specs use SegAt, SegOne, zero, LanesAt
@@ -184,6 +185,14 @@ dense_rows = record {
       × ((q : ℕ) → q < now.k → SegAt now.x.now now.w.now now.m now.r q (now.i + 1) now.y.old)
       × ((q : ℕ) → now.k ≤ q → q < now.m → SegAt now.x.now now.w.now now.m now.r q now.i now.y.old);
   loop-k-2-measure = λ now. now.m - now.k;
+}
+
+-- After j trips, the entries below j are the sums.
+abbrev pub sum_into {𝓁} : sum_into-given {𝓁, _}
+sum_into = record {
+  loop-j = λ now.
+    (now.j ≤ now.m) × (now.m ≡ length now.args.z.old) × SumsAre now.a.now now.b.now now.z.old now.j;
+  loop-j-measure = λ now. now.m - now.j;
 }
 
 -- After j trips, the entries below j are joined.
@@ -380,6 +389,33 @@ rows4 = record {
       × RowAcc now.x.now now.w.now now.r1 now.i now.a1
       × RowAcc now.x.now now.w.now now.r2 now.i now.a2
       × RowAcc now.x.now now.w.now now.r3 now.i now.a3;
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+-- The same for x into the vs and the as, and z into the us and the cs, on the same rows.
+abbrev pub rows4x2 {𝓁} : rows4x2-given {𝓁, _}
+rows4x2 = record {
+  loop-k = λ now.
+    (8 * now.k ≤ now.n) × (now.n ≡ length now.x.now) × (now.n ≡ length now.z.now)
+      × LanesAt now.x.now now.w.now now.r0 now.k now.v0
+      × LanesAt now.x.now now.w.now now.r1 now.k now.v1
+      × LanesAt now.x.now now.w.now now.r2 now.k now.v2
+      × LanesAt now.x.now now.w.now now.r3 now.k now.v3
+      × LanesAt now.z.now now.w.now now.r0 now.k now.u0
+      × LanesAt now.z.now now.w.now now.r1 now.k now.u1
+      × LanesAt now.z.now now.w.now now.r2 now.k now.u2
+      × LanesAt now.z.now now.w.now now.r3 now.k now.u3;
+  loop-k-measure = λ now. now.n - 8 * now.k;
+  loop-i = λ now.
+    (now.i ≤ now.n) × (now.n ≡ length now.x.now) × (now.n ≡ length now.z.now)
+      × RowAcc now.x.now now.w.now now.r0 now.i now.a0
+      × RowAcc now.x.now now.w.now now.r1 now.i now.a1
+      × RowAcc now.x.now now.w.now now.r2 now.i now.a2
+      × RowAcc now.x.now now.w.now now.r3 now.i now.a3
+      × RowAcc now.z.now now.w.now now.r0 now.i now.c0
+      × RowAcc now.z.now now.w.now now.r1 now.i now.c1
+      × RowAcc now.z.now now.w.now now.r2 now.i now.c2
+      × RowAcc now.z.now now.w.now now.r3 now.i now.c3;
   loop-i-measure = λ now. now.n - now.i;
 }
 

@@ -28,6 +28,7 @@ from vespr.Faithful use tiny, unit
 from Rattle.kernels.crate.proofs.Dense use abs_nonneg, few, finite_not_nan, partial_le, dense_end, upto_next
 from Rattle.kernels.specs use DenseFitsAll, NearDenseUpto
 from Rattle.kernels.crate.proofs.Dot use zero_real
+from Rattle.kernels.specs use NearDenseAll, SumsAre, SumsOk
 
 -- Sums of terms that agree agree.
 pub sum_congr : (f h : ℕ → ℝ) (k : ℕ) → ((i : ℕ) → i <ℕ k → f i ≡ h i) → sum f k ≡ sum h k
@@ -552,3 +553,50 @@ put_step ys0 ys part at i i' v ii li lt gv done kept =
           | inr less ↦
               get_or-set-ne ys (at +ℕ i) (at +ℕ u) v float_zero (λ e. absurd omega) ∙ done u less ],
       λ q hq. get_or-set-ne ys (at +ℕ i) q v float_zero (λ e. absurd omega) ∙ kept q hq)
+
+-- ---- Sums by sum_into, for callers whose parts exist only in their proofs
+
+-- Two parts' terms, added entry by entry: the terms of both, as seg_join has them.
+pub sums_join : (xa xb xs ws a b z : List Float) (m r da db : ℕ)
+    → Joined xa xb xs → SegFits xs ws m r → 0 <ℕ length xa → 0 <ℕ length xb → da ≤ℕ 8 → db ≤ℕ 8
+    → NearSeg xa ws m r (length xa) da a → NearSeg xb ws m (r +ℕ length xa) (length xb) db b
+    → SumsAre a b z m
+    → NearSeg xs ws m r (length xs) (da +ℕ db +ℕ 1) z
+sums_join xa xb xs ws a b z m r da db J fits pa pb da8 db8 na nb sums =
+    λ j lj.
+      subst (λ v. SegOne xs ws m r j (length xs) (da +ℕ db +ℕ 1) v) (sym (sums j lj))
+        (join_one xa xb xs ws m r j da db (get_or a j float_zero) (get_or b j float_zero) J fits lj pa pb da8 db8
+          (na j lj) (nb j lj))
+
+-- Those additions give no NaN.
+pub sums_join_ok : (xa xb xs ws a b : List Float) (m r da db : ℕ)
+    → Joined xa xb xs → SegFits xs ws m r → 0 <ℕ length xa → 0 <ℕ length xb → da ≤ℕ 8 → db ≤ℕ 8
+    → NearSeg xa ws m r (length xa) da a → NearSeg xb ws m (r +ℕ length xa) (length xb) db b
+    → SumsOk a b m
+sums_join_ok xa xb xs ws a b m r da db J fits pa pb da8 db8 na nb =
+    λ j lj.
+      finite_not_nan _
+        (join_one xa xb xs ws m r j da db (get_or a j float_zero) (get_or b j float_zero) J fits lj pa pb da8 db8
+          (na j lj) (nb j lj)).0
+
+-- All rows' terms plus the bias, entry by entry: the dense layer, as seg_finish has it.
+pub sums_finish : (xs ws bs p y : List Float) (m d : ℕ)
+    → DenseFitsAll xs ws bs m → d ≤ℕ 8 → NearSeg xs ws m 0 (length xs) d p → length bs ≡ m
+    → SumsAre p bs y m
+    → NearDenseAll xs ws bs m y
+sums_finish xs ws bs p y m d fits d8 near lb sums =
+    λ j lj.
+      let lj' : j <ℕ length bs = subst (λ k. j <ℕ k) (sym lb) lj in
+      let gb : get_elem? bs j ≡ some (get_or bs j float_zero) = get_elem?-eq-get_or bs float_zero lj' in
+      subst (λ v. NearDenseOne xs ws bs m j v) (sym (sums j lj))
+        (finish_one xs ws bs m j d (get_or p j float_zero) (get_or bs j float_zero) (fits j lj) d8 gb (near j lj))
+
+-- Those additions give no NaN.
+pub sums_finish_ok : (xs ws bs p : List Float) (m d : ℕ)
+    → DenseFitsAll xs ws bs m → d ≤ℕ 8 → NearSeg xs ws m 0 (length xs) d p → length bs ≡ m
+    → SumsOk p bs m
+sums_finish_ok xs ws bs p m d fits d8 near lb =
+    λ j lj.
+      let lj' : j <ℕ length bs = subst (λ k. j <ℕ k) (sym lb) lj in
+      let gb : get_elem? bs j ≡ some (get_or bs j float_zero) = get_elem?-eq-get_or bs float_zero lj' in
+      finite_not_nan _ (finish_one xs ws bs m j d (get_or p j float_zero) (get_or bs j float_zero) (fits j lj) d8 gb (near j lj)).0

@@ -7,7 +7,7 @@
 #![targets("x86_64-linux")]
 
 use blocks::{block, block2, block_n, dots_n};
-use kernels::{add, dots, dots2, first_best, put_rows};
+use kernels::{add, dots, first_best, put_rows};
 use layout::Weights;
 use norm::layer_norm;
 use std::thread;
@@ -119,28 +119,9 @@ where
     glue(x, w, first, a, b)
 }
 
-/// The next token after a position whose stream after the last block is x: the final layer norm,
-/// the logits against every token's embedding, and the first best of them. The logits are split
-/// across THREADS threads, since reading wte is most of the work.
-pub fn next_token<level k>(w: &Weights, x: &[f32]) -> usize
-where
-    k >= 1,
-    logic k
-    requires shaped { specs.Shaped w.now }
-    requires input { specs.StreamFits 12 x.now }
-    ensures { result < 50257 }
-    ensures facts { specs.NextDone w.now x.now result }
-    total_if { 2 < this-call.lock_limit }
-    panics_only_if { ⊥ }
-{
-    let mut last = vec![0.0f32; 768];
-    layer_norm(x, w.ln_f_g.as_slice(), w.ln_f_b.as_slice(), last.as_mut_slice());
-    let logits = span(last.as_slice(), w.wte.as_slice(), 0, 50257, THREADS);
-    first_best(logits.as_slice())
-}
-
 /// The logits after a position whose stream after the last block is x: the final layer norm, then
-/// every token's logit against its embedding, split across THREADS threads as in `next_token`.
+/// every token's logit against its embedding, split across THREADS threads, since reading wte is
+/// most of the work.
 pub fn logits<level k>(w: &Weights, x: &[f32]) -> Vec<f32>
 where
     k >= 1,
@@ -225,99 +206,6 @@ where
         l += 1;
     }
     (x, z)
-}
-
-/// Rows first to first + count − 1 of w against x and against z, on this thread.
-#[total]
-fn part2<level k>(x: &[f32], z: &[f32], w: &[f32], first: usize, count: usize) -> (Vec<f32>, Vec<f32>)
-where
-    k >= 1,
-    logic k
-    requires { 0 < length x.now × length z.now ≡ length x.now }
-    requires fits { specs.RowsFit x.now w.now (length x.now) (first + count) }
-    requires fits_z { specs.RowsFit z.now w.now (length z.now) (first + count) }
-    ensures { length result.0 ≡ count × length result.1 ≡ count }
-    ensures near { specs.NearRowsAt x.now w.now (length x.now) first count result.0 }
-    ensures near_z { specs.NearRowsAt z.now w.now (length z.now) first count result.1 }
-{
-    let mut y = vec![0.0f32; count];
-    let mut v = vec![0.0f32; count];
-    dots2(x, z, w, first, y.as_mut_slice(), v.as_mut_slice());
-    (y, v)
-}
-
-/// `span` for two inputs at once: each thread reads its rows of w once for both.
-fn span2<level k>(x: &[f32], z: &[f32], w: &[f32], first: usize, count: usize, ways: usize) -> (Vec<f32>, Vec<f32>)
-where
-    k >= 1,
-    logic k
-    requires { 0 < length x.now × length z.now ≡ length x.now × 0 < ways }
-    requires fits { specs.RowsFit x.now w.now (length x.now) (first + count) }
-    requires fits_z { specs.RowsFit z.now w.now (length z.now) (first + count) }
-    ensures { length result.0 ≡ count × length result.1 ≡ count }
-    ensures near { specs.NearRowsAt x.now w.now (length x.now) first count result.0 }
-    ensures near_z { specs.NearRowsAt z.now w.now (length z.now) first count result.1 }
-    total_if { 2 < this-call.lock_limit }
-    panics_only_if { ⊥ }
-{
-    if ways == 1 {
-        return part2(x, z, w, first, count);
-    }
-    let size = count / ways;
-    let (a, b) = thread::join(
-        ||
-            requires {
-                0 < length x.now × length z.now ≡ length x.now
-                  × specs.RowsFit x.now w.now (length x.now) (first.now + size.now)
-                  × specs.RowsFit z.now w.now (length z.now) (first.now + size.now)
-            }
-            ensures {
-                length result.0 ≡ size.now × length result.1 ≡ size.now
-                  × specs.NearRowsAt x.now w.now (length x.now) first.now size.now result.0
-                  × specs.NearRowsAt z.now w.now (length z.now) first.now size.now result.1
-            }
-            total_if { ⊤ }
-            panics_only_if { ⊥ }
-        { part2(x, z, w, first, size) },
-        ||
-            requires {
-                0 < length x.now × length z.now ≡ length x.now × 1 < ways.now × size.now ≤ count.now
-                  × specs.RowsFit x.now w.now (length x.now) (first.now + count.now)
-                  × specs.RowsFit z.now w.now (length z.now) (first.now + count.now)
-            }
-            ensures {
-                length result.0 ≡ count.now - size.now × length result.1 ≡ count.now - size.now
-                  × specs.NearRowsAt x.now w.now (length x.now) (first.now + size.now) (count.now - size.now) result.0
-                  × specs.NearRowsAt z.now w.now (length z.now) (first.now + size.now) (count.now - size.now) result.1
-            }
-            total_if { 2 < this-call.lock_limit }
-            panics_only_if { ⊥ }
-        { span2(x, z, w, first + size, count - size, ways - 1) },
-    );
-    let (ax, az) = a;
-    let (bx, bz) = b;
-    (glue(x, w, first, ax, bx), glue(z, w, first, az, bz))
-}
-
-/// `next_token` for two streams at once: wte is read once for both.
-pub fn next_tokens2<level k>(w: &Weights, x: &[f32], z: &[f32]) -> (usize, usize)
-where
-    k >= 1,
-    logic k
-    requires shaped { specs.Shaped w.now }
-    requires input { specs.StreamFits 12 x.now × specs.StreamFits 12 z.now }
-    ensures { result.0 < 50257 × result.1 < 50257 }
-    ensures facts { specs.NextDone w.now x.now result.0 }
-    ensures facts_z { specs.NextDone w.now z.now result.1 }
-    total_if { 2 < this-call.lock_limit }
-    panics_only_if { ⊥ }
-{
-    let mut lx = vec![0.0f32; 768];
-    layer_norm(x, w.ln_f_g.as_slice(), w.ln_f_b.as_slice(), lx.as_mut_slice());
-    let mut lz = vec![0.0f32; 768];
-    layer_norm(z, w.ln_f_g.as_slice(), w.ln_f_b.as_slice(), lz.as_mut_slice());
-    let (gx, gz) = span2(lx.as_slice(), lz.as_slice(), w.wte.as_slice(), 0, 50257, THREADS);
-    (first_best(gx.as_slice()), first_best(gz.as_slice()))
 }
 
 /// A token, or 0 if it is not one.
@@ -439,9 +327,9 @@ fn drafts(prompt: &[u32], out: &[u32], pos: usize, here: usize, most: usize, nar
 /// Positions in a pass at most.
 const MAX_WIDTH: usize = 32;
 
-/// The positions pos to pos + n − 1 for the n tokens there, and the first best after each: by
-/// `position` and `next_token` for one, by `position2` and `next_tokens2` for two, and by
-/// `position_n` and `next_tokens_n` for more.
+/// The positions pos to pos + n − 1 for the n tokens there, and the first best after each: the
+/// blocks by `position` for one, by `position2` for two, and by `position_n` for more, and the
+/// first bests by `next_tokens_n`.
 pub fn pass<level k>(w: &Weights, cache: &mut Vec<f32>, tokens: &[usize], pos: usize) -> (Vec<Vec<f32>>, Vec<usize>)
 where
     k >= 1,
@@ -458,15 +346,13 @@ where
     let mut best: Vec<usize> = Vec::new();
     if tokens.len() == 1 {
         let x = position(w, cache, tokens[0], pos);
-        best.push(next_token(w, x.as_slice()));
         xs.push(x);
+        best = next_tokens_n(w, xs.as_slice());
     } else if tokens.len() == 2 {
         let (x, z) = position2(w, cache, tokens[0], tokens[1], pos);
-        let (a, c) = next_tokens2(w, x.as_slice(), z.as_slice());
-        best.push(a);
-        best.push(c);
         xs.push(x);
         xs.push(z);
+        best = next_tokens_n(w, xs.as_slice());
     } else {
         xs = position_n(w, cache, tokens, pos);
         best = next_tokens_n(w, xs.as_slice());
@@ -572,111 +458,9 @@ where
     xs
 }
 
-/// `glue` with borrowed lists.
-#[total]
-fn glue_s<level k>(x: &[f32], w: &[f32], first: usize, a: &[f32], b: &[f32]) -> Vec<f32>
-where
-    k >= 1,
-    logic k
-    requires near_a { specs.NearRowsAt x.now w.now (length x.now) first (length a.now) a.now }
-    requires near_b { specs.NearRowsAt x.now w.now (length x.now) (first + length a.now) (length b.now) b.now }
-    ensures { length result ≡ length a.now + length b.now }
-    ensures near { specs.NearRowsAt x.now w.now (length x.now) first (length a.now + length b.now) result }
-{
-    let mut out = vec![0.0f32; a.len() + b.len()];
-    put_rows(x, w, first, out.as_mut_slice(), 0, a);
-    put_rows(x, w, first, out.as_mut_slice(), a.len(), b);
-    out
-}
-
-/// `glue` for every input of xs.
-#[total]
-fn glue_n<level k>(xs: &[Vec<f32>], w: &[f32], first: usize, size: usize, rest: usize, a: &[Vec<f32>], b: &[Vec<f32>]) -> Vec<Vec<f32>>
-where
-    k >= 1,
-    logic k
-    requires { length a.now ≡ length xs.now × length b.now ≡ length xs.now }
-    requires near {
-        (s : ℕ) → s < length xs.now
-        → (length (specs.nth xs.now s) ≡ 768)
-          × (length (specs.nth a.now s) ≡ size) × specs.NearRowsAt (specs.nth xs.now s) w.now 768 first size (specs.nth a.now s)
-          × (length (specs.nth b.now s) ≡ rest)
-          × specs.NearRowsAt (specs.nth xs.now s) w.now 768 (first + size) rest (specs.nth b.now s)
-    }
-    ensures { length result ≡ length xs.now }
-    ensures near {
-        (s : ℕ) → s < length xs.now
-        → (length (specs.nth result s) ≡ size + rest)
-          × specs.NearRowsAt (specs.nth xs.now s) w.now 768 first (size + rest) (specs.nth result s)
-    }
-{
-    let ns = xs.len();
-    let mut out: Vec<Vec<f32>> = Vec::new();
-    let mut s = 0;
-    while s < ns {
-        out.push(glue_s(xs[s].as_slice(), w, first, a[s].as_slice(), b[s].as_slice()));
-        s += 1;
-    }
-    out
-}
-
-/// `span` for every input of xs: each thread reads its rows of w once for all of them.
-fn span_n<level k>(xs: &[Vec<f32>], w: &[f32], first: usize, count: usize, ways: usize) -> Vec<Vec<f32>>
-where
-    k >= 1,
-    logic k
-    requires { 0 < length xs.now × length xs.now ≤ 32 × 0 < ways × count ≤ 65536 }
-    requires sizes { (s : ℕ) → s < length xs.now → length (specs.nth xs.now s) ≡ 768 }
-    requires fits { (s : ℕ) → s < length xs.now → specs.RowsFit (specs.nth xs.now s) w.now 768 (first + count) }
-    ensures { length result ≡ length xs.now }
-    ensures near {
-        (s : ℕ) → s < length xs.now
-        → (length (specs.nth result s) ≡ count) × specs.NearRowsAt (specs.nth xs.now s) w.now 768 first count (specs.nth result s)
-    }
-    total_if { 2 < this-call.lock_limit }
-    panics_only_if { ⊥ }
-{
-    if ways == 1 {
-        return dots_n(xs, w, first, count);
-    }
-    let size = count / ways;
-    let (a, b) = thread::join(
-        ||
-            requires {
-                0 < length xs.now × length xs.now ≤ 32 × size.now ≤ 65536
-                  × ((s : ℕ) → s < length xs.now → length (specs.nth xs.now s) ≡ 768)
-                  × ((s : ℕ) → s < length xs.now → specs.RowsFit (specs.nth xs.now s) w.now 768 (first.now + size.now))
-            }
-            ensures {
-                (length result ≡ length xs.now)
-                  × ((s : ℕ) → s < length xs.now
-                      → (length (specs.nth result s) ≡ size.now)
-                        × specs.NearRowsAt (specs.nth xs.now s) w.now 768 first.now size.now (specs.nth result s))
-            }
-            total_if { ⊤ }
-            panics_only_if { ⊥ }
-        { dots_n(xs, w, first, size) },
-        ||
-            requires {
-                0 < length xs.now × length xs.now ≤ 32 × 1 < ways.now × size.now ≤ count.now × count.now ≤ 65536
-                  × ((s : ℕ) → s < length xs.now → length (specs.nth xs.now s) ≡ 768)
-                  × ((s : ℕ) → s < length xs.now → specs.RowsFit (specs.nth xs.now s) w.now 768 (first.now + count.now))
-            }
-            ensures {
-                (length result ≡ length xs.now)
-                  × ((s : ℕ) → s < length xs.now
-                      → (length (specs.nth result s) ≡ count.now - size.now)
-                        × specs.NearRowsAt (specs.nth xs.now s) w.now 768 (first.now + size.now) (count.now - size.now)
-                            (specs.nth result s))
-            }
-            total_if { 2 < this-call.lock_limit }
-            panics_only_if { ⊥ }
-        { span_n(xs, w, first + size, count - size, ways - 1) },
-    );
-    glue_n(xs, w, first, size, count - size, a.as_slice(), b.as_slice())
-}
-
-/// `next_token` for every stream of xs: wte is read once for all of them.
+/// The next token after each stream of xs, after the last block: the final layer norm, the logits
+/// against every token's embedding, and the first best of them, by `best_span` on THREADS threads.
+/// wte is read once for all of them.
 pub fn next_tokens_n<level k>(w: &Weights, xs: &[Vec<f32>]) -> Vec<usize>
 where
     k >= 1,
@@ -701,12 +485,152 @@ where
         ls.push(lx);
         s += 1;
     }
-    let gs = span_n(ls.as_slice(), w.wte.as_slice(), 0, 50257, THREADS);
-    let mut best: Vec<usize> = Vec::new();
+    let found = best_span(ls.as_slice(), w.wte.as_slice(), 0, 50257, THREADS);
+    found.0
+}
+
+// ---- The first best logit of every stream, without the logits: each thread finds the first best
+// of its rows, and only those cross back, so no thread copies anything long.
+
+/// Rows in each share of the logits but the last: a seventh of 50257, rounded up.
+const LOGIT_SHARE: usize = 7180;
+
+/// For every input of xs, the first best of rows first to first + count − 1 of w against it,
+/// counted from first, and its value: on this thread.
+#[total]
+fn best_part<level k>(xs: &[Vec<f32>], w: &[f32], first: usize, count: usize) -> (Vec<usize>, Vec<f32>)
+where
+    k >= 1,
+    logic k
+    requires { 0 < length xs.now × length xs.now ≤ 32 × 0 < count × count ≤ 65536 }
+    requires sizes { (s : ℕ) → s < length xs.now → length (specs.nth xs.now s) ≡ 768 }
+    requires fits { (s : ℕ) → s < length xs.now → specs.RowsFit (specs.nth xs.now s) w.now 768 (first + count) }
+    ensures { (length result.0 ≡ length xs.now) × (length result.1 ≡ length xs.now) }
+    ensures best {
+        (s : ℕ) → s < length xs.now
+        → specs.BestRows (specs.nth xs.now s) w.now first count (specs.entry result.0 s) (specs.value result.1 s)
+    }
+{
+    let gs = dots_n(xs, w, first, count);
+    let ns = xs.len();
+    let mut bi: Vec<usize> = Vec::new();
+    let mut bv: Vec<f32> = Vec::new();
     let mut s = 0;
     while s < ns {
-        best.push(first_best(gs[s].as_slice()));
+        let g = gs[s].as_slice();
+        let b = first_best(g);
+        bi.push(b);
+        bv.push(g[b]);
         s += 1;
     }
-    best
+    (bi, bv)
+}
+
+/// The first bests of rows first to first + size − 1 in a, and of the rest rows after them in b,
+/// as one for every input: b's where it is larger, else a's, which comes first.
+#[total]
+fn best_join<level k>(
+    xs: &[Vec<f32>],
+    w: &[f32],
+    first: usize,
+    size: usize,
+    rest: usize,
+    a: (Vec<usize>, Vec<f32>),
+    b: (Vec<usize>, Vec<f32>),
+) -> (Vec<usize>, Vec<f32>)
+where
+    k >= 1,
+    logic k
+    requires { size + rest ≤ 65536 }
+    requires sizes {
+        (length a.0 ≡ length xs.now) × (length a.1 ≡ length xs.now) × (length b.0 ≡ length xs.now)
+          × (length b.1 ≡ length xs.now)
+    }
+    requires near_a {
+        (s : ℕ) → s < length xs.now
+        → specs.BestRows (specs.nth xs.now s) w.now first size (specs.entry a.0 s) (specs.value a.1 s)
+    }
+    requires near_b {
+        (s : ℕ) → s < length xs.now
+        → specs.BestRows (specs.nth xs.now s) w.now (first + size) rest (specs.entry b.0 s) (specs.value b.1 s)
+    }
+    ensures { (length result.0 ≡ length xs.now) × (length result.1 ≡ length xs.now) }
+    ensures best {
+        (s : ℕ) → s < length xs.now
+        → specs.BestRows (specs.nth xs.now s) w.now first (size + rest) (specs.entry result.0 s) (specs.value result.1 s)
+    }
+{
+    let ns = xs.len();
+    let mut bi: Vec<usize> = Vec::new();
+    let mut bv: Vec<f32> = Vec::new();
+    let mut s = 0;
+    while s < ns {
+        let va = a.1[s];
+        let vb = b.1[s];
+        if vb > va {
+            bi.push(size + b.0[s]);
+            bv.push(vb);
+        } else {
+            bi.push(a.0[s]);
+            bv.push(va);
+        }
+        s += 1;
+    }
+    (bi, bv)
+}
+
+/// `best_part` on `ways` threads: this one takes the last share, and each of the others
+/// LOGIT_SHARE rows.
+fn best_span<level k>(xs: &[Vec<f32>], w: &[f32], first: usize, count: usize, ways: usize) -> (Vec<usize>, Vec<f32>)
+where
+    k >= 1,
+    logic k
+    requires { 0 < length xs.now × length xs.now ≤ 32 × 0 < ways × 7180 * (ways - 1) < count × count ≤ 65536 }
+    requires sizes { (s : ℕ) → s < length xs.now → length (specs.nth xs.now s) ≡ 768 }
+    requires fits { (s : ℕ) → s < length xs.now → specs.RowsFit (specs.nth xs.now s) w.now 768 (first + count) }
+    ensures { (length result.0 ≡ length xs.now) × (length result.1 ≡ length xs.now) }
+    ensures best {
+        (s : ℕ) → s < length xs.now
+        → specs.BestRows (specs.nth xs.now s) w.now first count (specs.entry result.0 s) (specs.value result.1 s)
+    }
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    if ways == 1 {
+        return best_part(xs, w, first, count);
+    }
+    let (a, b) = thread::join(
+        ||
+            requires {
+                0 < length xs.now × length xs.now ≤ 32
+                  × ((s : ℕ) → s < length xs.now → length (specs.nth xs.now s) ≡ 768)
+                  × ((s : ℕ) → s < length xs.now → specs.RowsFit (specs.nth xs.now s) w.now 768 (first.now + 7180))
+            }
+            ensures {
+                (length result.0 ≡ length xs.now) × (length result.1 ≡ length xs.now)
+                  × ((s : ℕ) → s < length xs.now
+                      → specs.BestRows (specs.nth xs.now s) w.now first.now 7180 (specs.entry result.0 s)
+                          (specs.value result.1 s))
+            }
+            total_if { ⊤ }
+            panics_only_if { ⊥ }
+        { best_part(xs, w, first, LOGIT_SHARE) },
+        ||
+            requires {
+                0 < length xs.now × length xs.now ≤ 32 × 1 < ways.now × 7180 * (ways.now - 1) < count.now
+                  × count.now ≤ 65536
+                  × ((s : ℕ) → s < length xs.now → length (specs.nth xs.now s) ≡ 768)
+                  × ((s : ℕ) → s < length xs.now → specs.RowsFit (specs.nth xs.now s) w.now 768 (first.now + count.now))
+            }
+            ensures {
+                (length result.0 ≡ length xs.now) × (length result.1 ≡ length xs.now)
+                  × ((s : ℕ) → s < length xs.now
+                      → specs.BestRows (specs.nth xs.now s) w.now (first.now + 7180) (count.now - 7180)
+                          (specs.entry result.0 s) (specs.value result.1 s))
+            }
+            total_if { 2 < this-call.lock_limit }
+            panics_only_if { ⊥ }
+        { best_span(xs, w, first + LOGIT_SHARE, count - LOGIT_SHARE, ways - 1) },
+    );
+    best_join(xs, w, first, LOGIT_SHARE, count - LOGIT_SHARE, a, b)
 }

@@ -5,9 +5,10 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
 from native.List use get_or, length
 from std.Path use ◌≡◌
 from Rattle.model.crate.given use position-given, position2-given, guess-given, generate-given, last_logits-given
-from Rattle.model.crate.given use position_n-given, glue_n-given, next_tokens_n-given, drafts-given, skip_at-given
-from Rattle.model.crate.closures use span_n-closure-2-Value
-from Rattle.model.specs use PosNLoop, PosFacts, StreamFits, NextDone, entry, nth, row
+from Rattle.model.crate.given use position_n-given, next_tokens_n-given, drafts-given, skip_at-given
+from Rattle.model.crate.given use best_part-given, best_join-given
+from Rattle.model.crate.closures use best_span-closure-2-Value
+from Rattle.model.specs use PosNLoop, PosFacts, StreamFits, NextDone, entry, nth, row, BestRows, value
 from Rattle.kernels.specs use NearRowsAt, AllFinite, vec
 from Rattle.norm.specs use NearNormAll, NormBounded
 from Rattle.layout.specs use meaning
@@ -16,7 +17,7 @@ from std.Logic use Lift
 from Rattle.model.specs use
     Computed, Continues, InVocab, PosLoop, Pos2Loop, Ready, AllRowsFit, joined_at
 from Rattle.kernels.specs use NearDot, zero
-from Rattle.model.crate.closures use span-closure-2-Value, span2-closure-2-Value
+from Rattle.model.crate.closures use span-closure-2-Value
 from Rattle.lemmas.specs.Prelude use Float, List
 from RattleOwnership.References use RefValue
 
@@ -30,15 +31,35 @@ abbrev pub span-closure-2-FnOnce-call_once-size {𝓁}
     → Unit {0} → ℕ
 span-closure-2-FnOnce-call_once-size _ it _ = 2 * it.ways.now
 
--- So does span2.
-abbrev pub span2-size {𝓁} : RefValue (List Float) → RefValue (List Float) → RefValue (List Float) → ℕ → ℕ → ℕ → ℕ
-span2-size _ _ _ _ _ ways = 2 * ways + 1
+-- So does best_span.
+abbrev pub best_span-size {𝓁} : RefValue (List (List Float)) → RefValue (List Float) → ℕ → ℕ → ℕ → ℕ
+best_span-size _ _ _ _ ways = 2 * ways + 1
 
-abbrev pub span2-closure-2-FnOnce-call_once-size {𝓁}
-    : {X Z W : Type 0} → Unit {𝓁}
-    → span2-closure-2-Value X Z W (RefValue ℕ) (RefValue ℕ) (RefValue ℕ) (RefValue ℕ)
+abbrev pub best_span-closure-2-FnOnce-call_once-size {𝓁}
+    : {X W : Type 0} → Unit {𝓁}
+    → best_span-closure-2-Value X W (RefValue ℕ) (RefValue ℕ) (RefValue ℕ)
     → Unit {0} → ℕ
-span2-closure-2-FnOnce-call_once-size _ it _ = 2 * it.ways.now
+best_span-closure-2-FnOnce-call_once-size _ it _ = 2 * it.ways.now
+
+-- The first bests of the streams before s.
+abbrev pub best_part {𝓁} : best_part-given {𝓁, _}
+best_part = record {
+  loop-s = λ now.
+    (now.s ≤ now.ns) × (now.ns ≡ length now.xs.now) × (length now.bi ≡ now.s) × (length now.bv ≡ now.s)
+      × ((u : ℕ) → u < now.s
+          → BestRows (nth now.xs.now u) now.w.now now.first now.count (entry now.bi u) (value now.bv u));
+  loop-s-measure = λ now. now.ns - now.s;
+}
+
+-- The same over both shares.
+abbrev pub best_join {𝓁} : best_join-given {𝓁, _}
+best_join = record {
+  loop-s = λ now.
+    (now.s ≤ now.ns) × (now.ns ≡ length now.xs.now) × (length now.bi ≡ now.s) × (length now.bv ≡ now.s)
+      × ((u : ℕ) → u < now.s
+          → BestRows (nth now.xs.now u) now.w.now now.first (now.size + now.rest) (entry now.bi u) (value now.bv u));
+  loop-s-measure = λ now. now.ns - now.s;
+}
 
 -- After l blocks: the rows of the positions before pos as they were, block k's row at pos for
 -- k < l within the bound, and the facts of blocks 0 to l − 1.
@@ -100,39 +121,15 @@ position_n = record {
   loop-l-measure = λ now. 12 - now.l;
 }
 
-abbrev pub glue_n {𝓁} : glue_n-given {𝓁, _}
-glue_n = record {
-  loop-s = λ now.
-    (now.s ≤ now.ns) × (now.ns ≡ length now.xs.now) × (length now.out ≡ now.s)
-      × ((u : ℕ) → u < now.s
-          → (length (nth now.out u) ≡ now.size + now.rest)
-            × NearRowsAt (nth now.xs.now u) now.w.now 768 now.first (now.size + now.rest) (nth now.out u));
-  loop-s-measure = λ now. now.ns - now.s;
-}
-
--- span_n calls itself through its second closure with one way fewer.
-abbrev pub span_n-size {𝓁} : RefValue (List (List Float)) → RefValue (List Float) → ℕ → ℕ → ℕ → ℕ
-span_n-size _ _ _ _ ways = 2 * ways + 1
-
-abbrev pub span_n-closure-2-FnOnce-call_once-size {𝓁}
-    : {X W : Type 0} → Unit {𝓁}
-    → span_n-closure-2-Value X W (RefValue ℕ) (RefValue ℕ) (RefValue ℕ) (RefValue ℕ)
-    → Unit {0} → ℕ
-span_n-closure-2-FnOnce-call_once-size _ it _ = 2 * it.ways.now
-
 abbrev pub next_tokens_n {𝓁} : next_tokens_n-given {𝓁, _}
 next_tokens_n = record {
-  loop-s = λ now. Lift {0, 1}
-    ((now.s ≤ now.ns) × (now.ns ≡ length now.xs.now) × (length now.ls ≡ now.s)
+  loop-s = λ now.
+    (now.s ≤ now.ns) × (now.ns ≡ length now.xs.now) × (length now.ls ≡ now.s)
       × ((u : ℕ) → u < now.s
           → (length (nth now.ls u) ≡ 768) × AllFinite (nth now.ls u)
             × NormBounded now.w.now.ln_f_g now.w.now.ln_f_b (nth now.ls u)
-            × NearNormAll (nth now.xs.now u) now.w.now.ln_f_g now.w.now.ln_f_b (nth now.ls u)));
+            × NearNormAll (nth now.xs.now u) now.w.now.ln_f_g now.w.now.ln_f_b (nth now.ls u));
   loop-s-measure = λ now. now.ns - now.s;
-  loop-s-2 = λ now.
-    (now.s ≤ now.ns) × (length now.best ≡ now.s)
-      × ((u : ℕ) → u < now.s → (entry now.best u < 50257) × NextDone now.w.now (nth now.xs.now u) (entry now.best u));
-  loop-s-2-measure = λ now. now.ns - now.s;
 }
 
 abbrev pub skip_at {𝓁} : skip_at-given {𝓁, _}

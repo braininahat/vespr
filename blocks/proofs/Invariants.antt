@@ -5,8 +5,11 @@ from Prim.Native.Nat use ℕ, ◌-◌, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
 from native.List use get_or, length
 from Rattle.blocks.crate.given use pair_head-given, block-given, put_row-given, pair_head_z-given
 from Rattle.blocks.crate.given use cols_flat-given, rows_flat-given, unflat-given
-from Rattle.blocks.crate.given use join_n-given, take-given, pair_n-given, glue_n-given, mlp_part_n-given, mlp_glue_n-given, block_n-given
-from Rattle.blocks.crate.closures use qkv_span_n-closure-2-Value, mlp_span_n-closure-2-Value, heads_span_n-closure-2-Value
+from Rattle.blocks.crate.given use join_n-given, take-given, pair_n-given, glue_n-given, mlp_part_n-given, block_n-given
+from Rattle.blocks.crate.closures use qkv_span_n-closure-2-Value, heads_span_n-closure-2-Value
+from Rattle.blocks.crate.given use mlp_join_n-given
+from Rattle.blocks.crate.closures use mlp_span_some-closure-2-Value
+from Rattle.blocks.specs use MlpSome, TailOf
 from Rattle.blocks.specs use Joined, PairMix, PairsN, MlpPart, NormedIn, RowsFit, OnlyRows, RowIs, AttnTail, StreamFits, BlockDone, mixed_bound
 from Rattle.gelu.specs use NearGeluAll
 from reals.Field.CompleteField use abs
@@ -219,16 +222,6 @@ abbrev pub qkv_span_n-closure-2-FnOnce-call_once-size {𝓁}
     → Unit {0} → ℕ
 qkv_span_n-closure-2-FnOnce-call_once-size _ it _ = 2 * it.ways.now
 
-abbrev pub mlp_span_n-size {𝓁}
-    : RefValue (List (List Float)) → RefValue Block → ℕ → ℕ → ℕ → ℕ
-mlp_span_n-size _ _ _ _ ways = 2 * ways + 1
-
-abbrev pub mlp_span_n-closure-2-FnOnce-call_once-size {𝓁}
-    : {X B : Type 0} → Unit {𝓁}
-    → mlp_span_n-closure-2-Value X B (RefValue ℕ) (RefValue ℕ) (RefValue ℕ)
-    → Unit {0} → ℕ
-mlp_span_n-closure-2-FnOnce-call_once-size _ it _ = 2 * it.ways.now
-
 abbrev pub heads_span_n-size {𝓁}
     : RefValue Block → RefValue (List Float) → ℕ → ℕ → ℕ → ℕ → ℕ
 heads_span_n-size _ _ _ _ _ t = 2 * (6 - t) + 1
@@ -283,17 +276,6 @@ mlp_part_n = record {
   loop-s-measure = λ now. now.ns - now.s;
 }
 
-abbrev pub mlp_glue_n {𝓁} : mlp_glue_n-given {𝓁, _}
-mlp_glue_n = record {
-  loop-s = λ now.
-    (now.s ≤ now.ns) × (now.ns ≡ length now.xs.now) × (length now.wid ≡ now.s) × (length now.act ≡ now.s)
-      × (length now.part ≡ now.s)
-      × ((u : ℕ) → u < now.s
-          → MlpPart (nth now.xs.now u) now.b.now now.first now.count (now.db + 1) (nth now.wid u) (nth now.act u)
-              (nth now.part u));
-  loop-s-measure = λ now. now.ns - now.s;
-}
-
 abbrev pub block_n {𝓁} : block_n-given {𝓁, _}
 block_n = record {
   loop-s = λ now.
@@ -314,9 +296,28 @@ block_n = record {
   loop-s-4 = λ now.
     (now.s ≤ now.ns) × (length now.narrowed ≡ now.s) × (length now.out ≡ now.s)
       × ((u : ℕ) → u < now.s
-          → MlpTail now.b.now now.l (nth now.middle u) (nth now.act u) (nth now.narrowed u) (nth now.out u));
+          → TailOf now.b.now now.l (nth now.normed_2 u) (nth now.mpart u) (nth now.middle u) (nth now.narrowed u)
+              (nth now.out u));
   loop-s-4-measure = λ now. now.ns - now.s;
 }
+
+abbrev pub mlp_join_n {𝓁} : mlp_join_n-given {𝓁, _}
+mlp_join_n = record {
+  loop-s = λ now.
+    (now.s ≤ now.ns) × (now.ns ≡ length now.xs.now) × (length now.part ≡ now.s)
+      × ((u : ℕ) → u < now.s → MlpSome (nth now.xs.now u) now.b.now now.first now.count (now.db + 1) (nth now.part u));
+  loop-s-measure = λ now. now.ns - now.s;
+}
+
+abbrev pub mlp_span_some-size {𝓁}
+    : RefValue (List (List Float)) → RefValue Block → ℕ → ℕ → ℕ → ℕ
+mlp_span_some-size _ _ _ _ ways = 2 * ways + 1
+
+abbrev pub mlp_span_some-closure-2-FnOnce-call_once-size {𝓁}
+    : {X B : Type 0} → Unit {𝓁}
+    → mlp_span_some-closure-2-Value X B (RefValue ℕ) (RefValue ℕ) (RefValue ℕ)
+    → Unit {0} → ℕ
+mlp_span_some-closure-2-FnOnce-call_once-size _ it _ = 2 * it.ways.now
 
 abbrev pub dots_flat {𝓁} : dots_flat-given {𝓁, _}
 dots_flat = record {

@@ -109,6 +109,22 @@ from Rattle.kernels.crate.needs use sum8-loop-q-init-goal, sum8-loop-q-preserved
 from Rattle.kernels.specs use LaneAcc, PartAcc, RowAcc
 from Rattle.kernels.crate.proofs.Seg use got
 from Prim.Native.Nat use suc, ◌-◌
+from Rattle.kernels.crate.needs use
+    rows4x2-loop-k-init-goal, rows4x2-fma8-v0-requires-clause-load-goal, rows4x2-fma8-v1-requires-clause-load-goal,
+    rows4x2-fma8-v2-requires-clause-load-goal, rows4x2-fma8-v3-requires-clause-load-goal,
+    rows4x2-fma8-u0-requires-clause-load-goal, rows4x2-fma8-u1-requires-clause-load-goal,
+    rows4x2-fma8-u2-requires-clause-load-goal, rows4x2-fma8-u3-requires-clause-load-goal,
+    rows4x2-loop-i-preserved-goal, rows4x2-returns-clause-near-goal
+from Rattle.kernels.specs use TwoFour
+from Rattle.lemmas.specs.Prelude use Float, List
+from Rattle.kernels.crate.needs use sum_into-not_nan_add-z-goal, sum_into-loop-j-preserved-goal
+from RattleIeee.Float use is_nan
+from std.Logic use ◌⊎◌
+from Rattle.lemmas.specs.Prelude use false
+from native.List use get_or-set_same, get_or-set-ne
+from Rattle.kernels.crate.needs use add_parts-returns-clause-join-goal, add_parts-returns-clause-finish-goal
+from Rattle.kernels.crate.proofs.Seg use sums_join, sums_finish
+from Rattle.kernels.specs use SumsAre
 
 pub dense_one-loop-i-init {𝓁} : dense_one-loop-i-init-goal {𝓁}
 dense_one-loop-i-init known =
@@ -874,6 +890,80 @@ dense_rows-loop-k-2-preserved known =
     let both = seg_put xs ws m r i (i + 1) k known.k.result known.loop-k-2.y known.mul_add-y-2.result kk lt len
       kinv.1 kinv.2 h in
     (step, both.0, both.1)
+
+-- ---- sum_into
+
+pub sum_into-not_nan_add-z {𝓁} : sum_into-not_nan_add-z-goal {𝓁}
+sum_into-not_nan_add-z known =
+    let inv = known.loop-j.invariant in
+    let r = known.requires in
+    let la = r.unnamed-1.0 in
+    let lb = r.unnamed-1.1 in
+    let L = length known.args.z.old in
+    let lt : known.loop-j.j < L = subst (λ q. known.loop-j.j < q) inv.1 known.loop-j-test.is in
+    let ea = got known.args.a.now known.loop-j.j known.element-a.value omega known.element-a.is in
+    let eb = got known.args.b.now known.loop-j.j known.element-b.value omega known.element-b.is in
+    let fine : is_nan (Ieee.add binary32 known.element-a.value known.element-b.value) ≡ false =
+      subst₂ (λ x y. is_nan (Ieee.add binary32 x y) ≡ false) ea eb (r.ok known.loop-j.j lt) in
+    subst (λ b. T (not b)) (sym fine) tt
+
+pub sum_into-loop-j-preserved {𝓁} : sum_into-loop-j-preserved-goal {𝓁}
+sum_into-loop-j-preserved known =
+    let inv = known.loop-j.invariant in
+    let r = known.requires in
+    let la = r.unnamed-1.0 in
+    let lb = r.unnamed-1.1 in
+    let ml = inv.1 in
+    let L = length known.args.z.old in
+    let z = known.loop-j.z in
+    let j = known.loop-j.j in
+    let lz = known.loop-j.z-keeps_length in
+    let lt : j < L = subst (λ q. j < q) ml known.loop-j-test.is in
+    let step : known.j.result ≤ known.len-m.result = omega in
+    let v = Ieee.add binary32 known.element-a.value known.element-b.value in
+    let ea = got known.args.a.now j known.element-a.value omega known.element-a.is in
+    let eb = got known.args.b.now j known.element-b.value omega known.element-b.is in
+    let ev : v ≡ Ieee.add binary32 (get_or known.args.a.now j zero) (get_or known.args.b.now j zero) =
+      subst₂ (λ x y. Ieee.add binary32 known.element-a.value known.element-b.value ≡ Ieee.add binary32 x y)
+        (sym ea) (sym eb) refl in
+    (step, ml,
+      λ q hq.
+        let jj = known.j.is in
+        let cases : (q ≡ j) ⊎ (q < j) = omega in
+        elim cases
+          [ inl same ↦
+              let lj : j < length z = omega in
+              subst (λ p. get_or (set z j v) p zero ≡ Ieee.add binary32 (get_or known.args.a.now p zero) (get_or known.args.b.now p zero))
+                (sym same) (get_or-set_same z j v zero lj ∙ ev)
+          | inr less ↦
+              get_or-set-ne z j q v zero (λ e. absurd omega) ∙ inv.2 q less ])
+
+pub add_parts-returns-clause-join {𝓁} : add_parts-returns-clause-join-goal {𝓁}
+add_parts-returns-clause-join known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let z = known.args.z.new in
+    let ez : z ≡ known.borrow-sum_into.new = known.end-z in
+    let lz : length z ≡ length known.args.z.old = ap length ez ∙ known.sum_into.ensures.value in
+    let sums : SumsAre a b z (length z) =
+      subst (λ m. SumsAre a b z m) (sym lz)
+        (subst (λ w. SumsAre a b w (length known.args.z.old)) (sym ez) known.sum_into.ensures.sums) in
+    λ xa xb xs ws rr da db J fits pa pb da8 db8 na nb.
+      sums_join xa xb xs ws a b z (length z) rr da db J fits pa pb da8 db8 na nb sums
+
+pub add_parts-returns-clause-finish {𝓁} : add_parts-returns-clause-finish-goal {𝓁}
+add_parts-returns-clause-finish known =
+    let r = known.requires in
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let z = known.args.z.new in
+    let ez : z ≡ known.borrow-sum_into.new = known.end-z in
+    let lz : length z ≡ length known.args.z.old = ap length ez ∙ known.sum_into.ensures.value in
+    let sums : SumsAre a b z (length z) =
+      subst (λ m. SumsAre a b z m) (sym lz)
+        (subst (λ w. SumsAre a b w (length known.args.z.old)) (sym ez) known.sum_into.ensures.sums) in
+    let lb : length b ≡ length z = r.unnamed-1.1 ∙ sym lz in
+    λ xs ws d fits d8 near. sums_finish xs ws b a z (length z) d fits d8 near lb sums
 
 -- ---- seg_join, seg_finish, put_all
 
@@ -2050,3 +2140,154 @@ pub rows4-fma8-v3-requires-clause-load {𝓁} : rows4-fma8-v3-requires-clause-lo
 rows4-fma8-v3-requires-clause-load known =
     loaded known.args.x.now (8 * known.loop-k.k) known.index.result.now known.from_slice-xv.result
       known.index.ensures.value known.from_slice-xv.ensures.value known.from_slice-xv.range-length
+
+-- ---- rows4x2: rows4 for two inputs on the same rows
+
+pub rows4x2-loop-k-init {𝓁} : rows4x2-loop-k-init-goal {𝓁}
+rows4x2-loop-k-init known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let lz : length z ≡ length x = known.requires.unnamed-1.3 in
+    (omega, known.len-n.ensures.value, known.len-n.ensures.value ∙ sym lz,
+      lanes_zero x w known.args.o known.splat-v0.result known.splat-v0.ensures.value,
+      lanes_zero x w known.r1.result known.splat-v1.result known.splat-v1.ensures.value,
+      lanes_zero x w known.r2.result known.splat-v2.result known.splat-v2.ensures.value,
+      lanes_zero x w known.r3.result known.splat-v3.result known.splat-v3.ensures.value,
+      lanes_zero z w known.args.o known.splat-u0.result known.splat-u0.ensures.value,
+      lanes_zero z w known.r1.result known.splat-u1.result known.splat-u1.ensures.value,
+      lanes_zero z w known.r2.result known.splat-u2.result known.splat-u2.ensures.value,
+      lanes_zero z w known.r3.result known.splat-u3.result known.splat-u3.ensures.value)
+
+pub rows4x2-fma8-v0-requires-clause-load {𝓁} : rows4x2-fma8-v0-requires-clause-load-goal {𝓁}
+rows4x2-fma8-v0-requires-clause-load known =
+    loaded known.args.x.now (8 * known.loop-k.k) known.index.result.now known.from_slice-xv.result
+      known.index.ensures.value known.from_slice-xv.ensures.value known.from_slice-xv.range-length
+
+pub rows4x2-fma8-v1-requires-clause-load {𝓁} : rows4x2-fma8-v1-requires-clause-load-goal {𝓁}
+rows4x2-fma8-v1-requires-clause-load known =
+    loaded known.args.x.now (8 * known.loop-k.k) known.index.result.now known.from_slice-xv.result
+      known.index.ensures.value known.from_slice-xv.ensures.value known.from_slice-xv.range-length
+
+pub rows4x2-fma8-v2-requires-clause-load {𝓁} : rows4x2-fma8-v2-requires-clause-load-goal {𝓁}
+rows4x2-fma8-v2-requires-clause-load known =
+    loaded known.args.x.now (8 * known.loop-k.k) known.index.result.now known.from_slice-xv.result
+      known.index.ensures.value known.from_slice-xv.ensures.value known.from_slice-xv.range-length
+
+pub rows4x2-fma8-v3-requires-clause-load {𝓁} : rows4x2-fma8-v3-requires-clause-load-goal {𝓁}
+rows4x2-fma8-v3-requires-clause-load known =
+    loaded known.args.x.now (8 * known.loop-k.k) known.index.result.now known.from_slice-xv.result
+      known.index.ensures.value known.from_slice-xv.ensures.value known.from_slice-xv.range-length
+
+pub rows4x2-fma8-u0-requires-clause-load {𝓁} : rows4x2-fma8-u0-requires-clause-load-goal {𝓁}
+rows4x2-fma8-u0-requires-clause-load known =
+    loaded known.args.z.now (8 * known.loop-k.k) known.index-2.result.now known.from_slice-zv.result
+      known.index-2.ensures.value known.from_slice-zv.ensures.value known.from_slice-zv.range-length
+
+pub rows4x2-fma8-u1-requires-clause-load {𝓁} : rows4x2-fma8-u1-requires-clause-load-goal {𝓁}
+rows4x2-fma8-u1-requires-clause-load known =
+    loaded known.args.z.now (8 * known.loop-k.k) known.index-2.result.now known.from_slice-zv.result
+      known.index-2.ensures.value known.from_slice-zv.ensures.value known.from_slice-zv.range-length
+
+pub rows4x2-fma8-u2-requires-clause-load {𝓁} : rows4x2-fma8-u2-requires-clause-load-goal {𝓁}
+rows4x2-fma8-u2-requires-clause-load known =
+    loaded known.args.z.now (8 * known.loop-k.k) known.index-2.result.now known.from_slice-zv.result
+      known.index-2.ensures.value known.from_slice-zv.ensures.value known.from_slice-zv.range-length
+
+pub rows4x2-fma8-u3-requires-clause-load {𝓁} : rows4x2-fma8-u3-requires-clause-load-goal {𝓁}
+rows4x2-fma8-u3-requires-clause-load known =
+    loaded known.args.z.now (8 * known.loop-k.k) known.index-2.result.now known.from_slice-zv.result
+      known.index-2.ensures.value known.from_slice-zv.ensures.value known.from_slice-zv.range-length
+
+pub rows4x2-loop-i-preserved {𝓁} : rows4x2-loop-i-preserved-goal {𝓁}
+rows4x2-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let o = known.args.o in
+    let n = known.len-n.result in
+    let nl = inv.1 in
+    let nlz = inv.2 in
+    let i = known.loop-i.i in
+    let i' = known.i-2.result in
+    let ii = known.i-2.is in
+    let lt = known.loop-i-test.is in
+    let vx = known.element-x.value in
+    let gx = known.element-x.is in
+    let vz = known.element-z.value in
+    let gz = known.element-z.is in
+    let fits = known.requires.fits in
+    let fz = known.requires.fits_z in
+    let f0 : DotFits x 0 1 w known.args.o 1 n =
+      subst₂ (λ a L. DotFits x 0 1 w a 1 L) (zero_off o (length x)) (sym nl) (fits 0 omega) in
+    let f1 : DotFits x 0 1 w known.r1.result 1 n =
+      subst₂ (λ a L. DotFits x 0 1 w a 1 L) (one_off o n (length x) nl ∙ sym known.r1.is) (sym nl) (fits 1 omega) in
+    let f2 : DotFits x 0 1 w known.r2.result 1 n =
+      subst₂ (λ a L. DotFits x 0 1 w a 1 L) (k_off o n (length x) 2 nl ∙ sym known.r2.is) (sym nl) (fits 2 omega) in
+    let f3 : DotFits x 0 1 w known.r3.result 1 n =
+      subst₂ (λ a L. DotFits x 0 1 w a 1 L) (k_off o n (length x) 3 nl ∙ sym known.r3.is) (sym nl) (fits 3 omega) in
+    let g0 : DotFits z 0 1 w known.args.o 1 n =
+      subst₂ (λ a L. DotFits z 0 1 w a 1 L) (zero_off o (length x)) (sym nl) (fz 0 omega) in
+    let g1 : DotFits z 0 1 w known.r1.result 1 n =
+      subst₂ (λ a L. DotFits z 0 1 w a 1 L) (one_off o n (length x) nl ∙ sym known.r1.is) (sym nl) (fz 1 omega) in
+    let g2 : DotFits z 0 1 w known.r2.result 1 n =
+      subst₂ (λ a L. DotFits z 0 1 w a 1 L) (k_off o n (length x) 2 nl ∙ sym known.r2.is) (sym nl) (fz 2 omega) in
+    let g3 : DotFits z 0 1 w known.r3.result 1 n =
+      subst₂ (λ a L. DotFits z 0 1 w a 1 L) (k_off o n (length x) 3 nl ∙ sym known.r3.is) (sym nl) (fz 3 omega) in
+    (omega, nl, nlz,
+      racc_next x w known.args.o n i i' vx known.element-w.value known.loop-i.a0 known.mul_add-a0.result
+        ii f0 lt gx known.element-w.is inv.3 known.mul_add-a0.ensures.number,
+      racc_next x w known.r1.result n i i' vx known.element-w-2.value known.loop-i.a1 known.mul_add-a1.result
+        ii f1 lt gx known.element-w-2.is inv.4 known.mul_add-a1.ensures.number,
+      racc_next x w known.r2.result n i i' vx known.element-w-3.value known.loop-i.a2 known.mul_add-a2.result
+        ii f2 lt gx known.element-w-3.is inv.5 known.mul_add-a2.ensures.number,
+      racc_next x w known.r3.result n i i' vx known.element-w-4.value known.loop-i.a3 known.mul_add-a3.result
+        ii f3 lt gx known.element-w-4.is inv.6 known.mul_add-a3.ensures.number,
+      racc_next z w known.args.o n i i' vz known.element-w.value known.loop-i.c0 known.mul_add-c0.result
+        ii g0 lt gz known.element-w.is inv.7 known.mul_add-c0.ensures.number,
+      racc_next z w known.r1.result n i i' vz known.element-w-2.value known.loop-i.c1 known.mul_add-c1.result
+        ii g1 lt gz known.element-w-2.is inv.8 known.mul_add-c1.ensures.number,
+      racc_next z w known.r2.result n i i' vz known.element-w-3.value known.loop-i.c2 known.mul_add-c2.result
+        ii g2 lt gz known.element-w-3.is inv.9 known.mul_add-c2.ensures.number,
+      racc_next z w known.r3.result n i i' vz known.element-w-4.value known.loop-i.c3 known.mul_add-c3.result
+        ii g3 lt gz known.element-w-4.is inv.10 known.mul_add-c3.ensures.number)
+
+pub rows4x2-returns-clause-near {𝓁} : rows4x2-returns-clause-near-goal {𝓁}
+rows4x2-returns-clause-near known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let o = known.args.o in
+    let A = known.args.a in
+    let B = known.args.b in
+    let Y0 = known.args.ys.old in
+    let inv = known.loop-i.invariant in
+    let n = known.len-n.result in
+    let i = known.loop-i.i in
+    let le = inv.0 in
+    let ge = known.loop-i-test.is in
+    let req = known.requires.unnamed-1 in
+    let ab = req.0 in
+    let room = req.1 in
+    let a0 = known.loop-i.a0 in
+    let a1 = known.loop-i.a1 in
+    let a2 = known.loop-i.a2 in
+    let a3 = known.loop-i.a3 in
+    let c0 = known.loop-i.c0 in
+    let c1 = known.loop-i.c1 in
+    let c2 = known.loop-i.c2 in
+    let c3 = known.loop-i.c3 in
+    let d0 = racc_done x w o n i a0 le ge inv.3 in
+    let d1 = subst (λ b. NearDot x 0 1 w b 1 n a1) known.r1.is (racc_done x w known.r1.result n i a1 le ge inv.4) in
+    let d2 = subst (λ b. NearDot x 0 1 w b 1 n a2) known.r2.is (racc_done x w known.r2.result n i a2 le ge inv.5) in
+    let d3 = subst (λ b. NearDot x 0 1 w b 1 n a3) known.r3.is (racc_done x w known.r3.result n i a3 le ge inv.6) in
+    let e0 = racc_done z w o n i c0 le ge inv.7 in
+    let e1 = subst (λ b. NearDot z 0 1 w b 1 n c1) known.r1.is (racc_done z w known.r1.result n i c1 le ge inv.8) in
+    let e2 = subst (λ b. NearDot z 0 1 w b 1 n c2) known.r2.is (racc_done z w known.r2.result n i c2 le ge inv.9) in
+    let e3 = subst (λ b. NearDot z 0 1 w b 1 n c3) known.r3.is (racc_done z w known.r3.result n i c3 le ge inv.10) in
+    let p = put4 x w Y0 o n A a0 a1 a2 a3 omega d0 d1 d2 d3 in
+    let M : List Float = set (set (set (set Y0 A a0) (A + 1) a1) (A + 2) a2) (A + 3) a3 in
+    let lm : length M ≡ length Y0 = p.1.0 in
+    let q = put4 z w M o n B c0 c1 c2 c3 omega e0 e1 e2 e3 in
+    subst₂ (λ L Y. TwoFour x z w o L Y0 Y A B) inv.1 (sym known.end-ys) (M, p.1, p.0, q.1, q.0)
