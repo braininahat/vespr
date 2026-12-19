@@ -66,10 +66,15 @@ Every step below is a commit by a headless Claude Code agent, made with no human
 | `ba2b274` | Attention by pairs of heads, one fork per block | 109.3 | 21,180 |
 | `ca12c9d` | Two positions per pass: the second checks a guess copied from earlier text | 164.3 | 23,033 |
 | `5a99874` | Both positions' attention in one fork, each weight read once for both | 171.9 | 24,648 |
+| `96eb2a2` | Passes of up to four positions, drafting from the earlier text | 264.7 | 28,972 |
+| `697638a` | Dense rows summed in eight f32 lanes (AVX2); passes of up to eight positions | 393.6 | 30,967 |
+| `132e4b5` | Drafts that guess the separator after a new token; passes of up to 32 positions, the width doubling while drafts hold | 532.0 | 30,955 |
+| `fe546ff` | The many-position MLP returns only its sums; each logits thread finds its own rows' best token | 637.4 | 31,421 |
+| `d83b320` | Passes of up to 64 positions once a pass of 32 kept all its drafts | 705.5 | 31,849 |
 
-One attempt was rejected (it changed `kernels/BUILD.bazel`). The page [`bench/timelapse.html`](bench/timelapse.html) draws speed and proof effort per commit, rendered by [`bench/render.py`](bench/render.py) from the raw records in [`bench/history`](bench/history) and [`bench/rejections.jsonl`](bench/rejections.jsonl) alone.
+Eight attempts were rejected: one changed `kernels/BUILD.bazel`; four were not 2% faster than their base in the same run; three were slower on prompt 5. Every number in the table is the gate's own measurement at the time, on a machine with other work running; the benchmarks below are one later run of the final binary. The page [`bench/timelapse.html`](bench/timelapse.html) draws speed and proof effort per commit, rendered by [`bench/render.py`](bench/render.py) from the raw records in [`bench/history`](bench/history) and [`bench/rejections.jsonl`](bench/rejections.jsonl) alone.
 
-The guess in `ca12c9d` is prompt-lookup decoding: the token that followed the last earlier occurrence of the current token is computed alongside it, and kept only when greedy decoding agrees. The proof covers it, so the output is the greedy output, token for token. How much it helps depends on how repetitive the text is, which is why the benchmarks below report every prompt.
+The guess in `ca12c9d`, widened in `96eb2a2` and later, is prompt-lookup decoding: the token that followed the last earlier occurrence of the current token is computed alongside it, and kept only when greedy decoding agrees. The proof covers it, so the output is the greedy output, token for token. How much it helps depends on how repetitive the text is, which is why the benchmarks below report every prompt.
 
 Since `5a99874` the gate times the base's binary and the candidate's alternately in the same run, so other load on the machine falls on both, and also checks that the candidate is not slower on prompts 5 and 10, where guessing helps least.
 
@@ -79,15 +84,24 @@ GPT-2 small, f32, CPU only, on an i9-14900KF with seven performance cores (CPUs 
 
 | System | 7 cores | 1 core |
 |---|---:|---:|
-| llama.cpp f32, greedy | 129 | 50 |
-| PyTorch f32 (HF transformers, KV cache) | 107 | 56 |
-| llama.cpp f32, prompt lookup drafting 1 token | 229 | 90 |
-| llama.cpp f32, prompt lookup drafting 3 tokens | 371 | 129 |
-| **Vespr** (`5a99874`, guessing 1 token) | **~185** | 64 |
+| llama.cpp f32, greedy | 133 | 52 |
+| PyTorch f32 (HF transformers, KV cache) | 108 | 56 |
+| llama.cpp f32, prompt lookup drafting 1 | 240 | 94 |
+| llama.cpp f32, prompt lookup drafting 3 | 387 | 134 |
+| llama.cpp f32, prompt lookup drafting 8 | 593 | 183 |
+| llama.cpp f32, prompt lookup drafting 16 | 688 | 198 |
+| llama.cpp f32, prompt lookup drafting 32 | 793 | 219 |
+| llama.cpp f32, prompt lookup drafting 64 | 832 | 228 |
+| **Vespr** (`d83b320`, drafting up to 64) | **700** | 220 |
 
-Vespr always runs seven threads; on one core they share it. On all 12 prompts at seven cores, `5a99874` runs 89 to 196 tokens/s, depending on how often the guess holds.
+Vespr always runs seven threads; on one core they share it. Prompt lookup's gain depends on how much of the text repeats, so here is every prompt of [`reference/prompts.json`](reference/prompts.json) at seven cores (Vespr: mean of 3 runs; llama.cpp: median of 3):
 
-So, honestly: at `5a99874` Vespr beats plain llama.cpp and PyTorch on this machine, and loses to llama.cpp's own prompt-lookup decoding, which drafts more than one token.
+| Prompt | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | geometric mean |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Vespr | 439 | 680 | 665 | 384 | 438 | 145 | 455 | 597 | 190 | 413 | 212 | 486 | 385 |
+| llama.cpp, lookup drafting 64 | 594 | 834 | 844 | 187 | 556 | 114 | 478 | 586 | 243 | 518 | 136 | 505 | 389 |
+
+So, honestly: both print exactly the greedy text, and across the 12 prompts they are about even (geometric means 385 and 389 tokens/s). llama.cpp is ahead on the most repetitive prompts, where its 64-token drafts hold longest (prompt 1: 834 against 680 in this table); Vespr is ahead on prompts 3, 5, 7 and 10. Without drafting, llama.cpp and PyTorch run 133 and 108 tokens/s on prompt 1. Machine load during the run was not zero (load average 2 to 4 from other work), which falls on all systems alike.
 
 ## Checking it yourself
 
@@ -111,7 +125,7 @@ Tests that tie the binary and the Spec to the rest of the world, run with a Pyth
 |---|---|
 | `tests/binary_vs_oracle.py BINARY` | 16 greedy tokens on each of 12 prompts, against the float64 oracle; the gate runs it on every commit |
 | `tests/binary_vs_hf.py BINARY` | 128 greedy tokens on each of 12 prompts, byte for byte against HF transformers |
-| `tests/logits_vs_hf.py BINARY` | The `logits` program on 12 prompts, against HF transformers (f32) and the oracle: at most 10⁻³ apart and 10⁻⁵ of the largest logit (measured: 3.5 × 10⁻⁴ and 2.3 × 10⁻⁶), the same best token; the gate runs it on every commit |
+| `tests/logits_vs_hf.py BINARY` | The `logits` program on 12 prompts, against HF transformers (f32) and the oracle: at most 10⁻³ apart and 10⁻⁵ of the largest logit (measured on `d83b320`: 1.9 × 10⁻⁴ and 1.8 × 10⁻⁶), the same best token; the gate runs it on every commit |
 | `tests/oracle_vs_hf.py` | The float64 oracle against HF transformers: largest logit difference 7.4 × 10⁻¹³ |
 | `reference/spec_tokenizer.py` | The tokenizer Spec, transcribed, against HF's tokenizer on 20,013 texts |
 | `reference/spec_files.py` | The JSON and file Specs, transcribed, against Python's `json` on 100,000 texts, and on the real files |

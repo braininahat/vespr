@@ -11,110 +11,147 @@ p.sub{font-size:13px;color:#5b6377;margin:0 0 18px}
 svg{display:block;max-width:100%;height:auto}
 </style></head><body><main>
 <h1>Vespr: how it got fast</h1>
-<p class="head">Tokens per second, first proved binary 0.07 → last 172: <b>2421.4×</b> over 11 accepted changes, 1 rejected attempt.</p>
+<p class="head">Tokens per second, first proved binary 0.07 → last 706: <b>9936.9×</b> over 16 accepted changes, 8 rejected attempts.</p>
 <p class="sub">One step per accepted commit. Every accepted commit passed the gate: zero open goals, Spec and contract unchanged, no axiom added, correct output, faster. Hover a mark for details. Rendered only from bench/history and bench/rejections.jsonl.</p>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 764" width="1200" height="764" role="img" aria-label="Speed and proof effort per accepted commit">
 <line x1="80" x2="1030" y1="320.0" y2="320.0" stroke="#e6e8ee"/>
 <text x="72" y="324.0" text-anchor="end" font-size="12" fill="#d9480f">0</text>
 <line x1="80" x2="1030" y1="257.5" y2="257.5" stroke="#e6e8ee"/>
-<text x="72" y="261.5" text-anchor="end" font-size="12" fill="#d9480f">50</text>
+<text x="72" y="261.5" text-anchor="end" font-size="12" fill="#d9480f">250</text>
 <line x1="80" x2="1030" y1="195.0" y2="195.0" stroke="#e6e8ee"/>
-<text x="72" y="199.0" text-anchor="end" font-size="12" fill="#d9480f">100</text>
+<text x="72" y="199.0" text-anchor="end" font-size="12" fill="#d9480f">500</text>
 <line x1="80" x2="1030" y1="132.5" y2="132.5" stroke="#e6e8ee"/>
-<text x="72" y="136.5" text-anchor="end" font-size="12" fill="#d9480f">150</text>
+<text x="72" y="136.5" text-anchor="end" font-size="12" fill="#d9480f">750</text>
 <line x1="80" x2="1030" y1="70.0" y2="70.0" stroke="#e6e8ee"/>
-<text x="72" y="74.0" text-anchor="end" font-size="12" fill="#d9480f">200</text>
+<text x="72" y="74.0" text-anchor="end" font-size="12" fill="#d9480f">1,000</text>
 <text x="80" y="56" font-size="13" font-weight="600" fill="#d9480f">tokens per second</text>
-<path d="M80.0,319.9 L159.2,319.9 L159.2,315.0 L238.3,315.0 L238.3,289.2 L317.5,289.2 L317.5,262.5 L396.7,262.5 L396.7,252.5 L475.8,252.5 L475.8,218.8 L555.0,218.8 L555.0,211.0 L634.2,211.0 L634.2,200.2 L713.3,200.2 L713.3,190.4 L792.5,190.4 L792.5,183.4 L871.7,183.4 L871.7,114.6 L950.8,114.6 L950.8,105.1 L1030.0,105.1 " fill="none" stroke="#d9480f" stroke-width="2.5" stroke-linejoin="round"/>
-<path d="M80,319.9 80.0,319.9 L159.2,319.9 L159.2,315.0 L238.3,315.0 L238.3,289.2 L317.5,289.2 L317.5,262.5 L396.7,262.5 L396.7,252.5 L475.8,252.5 L475.8,218.8 L555.0,218.8 L555.0,211.0 L634.2,211.0 L634.2,200.2 L713.3,200.2 L713.3,190.4 L792.5,190.4 L792.5,183.4 L871.7,183.4 L871.7,114.6 L950.8,114.6 L950.8,105.1 L1030.0,105.1 L1030.0,320 L80,320 Z" fill="#d9480f" fill-opacity="0.07" stroke="none"/>
-<g><title>bf0a2070 gate: link the model files, not the loader crate&#x27;s folder: 0.07 tokens/s</title><circle cx="119.6" cy="319.9" r="5" fill="#fff" stroke="#d9480f" stroke-width="2.5"/></g>
-<text x="119.6" y="307.9" text-anchor="middle" font-size="12" font-weight="600" fill="#d9480f">0.07</text>
-<g><title>00b78efb model: keep the cache across generated tokens (a KV cache): 4 tokens/s</title><circle cx="198.8" cy="315.0" r="5" fill="#fff" stroke="#d9480f" stroke-width="2.5"/></g>
-<text x="198.8" y="303.0" text-anchor="middle" font-size="12" font-weight="600" fill="#d9480f">4</text>
-<g><title>6f159046 kernels: dense row by row, so w is read in order and the sums are independent: 24.6 tokens/s</title><circle cx="277.9" cy="289.2" r="5" fill="#fff" stroke="#d9480f" stroke-width="2.5"/></g>
-<text x="277.9" y="277.2" text-anchor="middle" font-size="12" font-weight="600" fill="#d9480f">24.6</text>
-<g><title>c869a14e kernels: the logits eight rows at a time, so the sums are independent: 45.99 tokens/s</title><circle cx="357.1" cy="262.5" r="5" fill="#fff" stroke="#d9480f" stroke-width="2.5"/></g>
-<text x="357.1" y="250.5" text-anchor="middle" font-size="12" font-weight="600" fill="#d9480f">45.99</text>
-<g><title>70cf7ac2 model: the logits on seven threads, by fork and join: 54.02 tokens/s</title><circle cx="436.2" cy="252.5" r="5" fill="#fff" stroke="#d9480f" stroke-width="2.5"/></g>
-<text x="436.2" y="240.5" text-anchor="middle" font-size="12" font-weight="600" fill="#d9480f">54.02</text>
-<g><title>a9e76f48 blocks: the dense layers on seven threads, by column, by fork and join: 80.97 tokens/s</title><circle cx="515.4" cy="218.8" r="5" fill="#fff" stroke="#d9480f" stroke-width="2.5"/></g>
-<text x="515.4" y="206.8" text-anchor="middle" font-size="12" font-weight="600" fill="#d9480f">80.97</text>
-<g><title>21cfb0b3 blocks: attention&#x27;s scores and mix as independent sums, by two new kernels: 87.21 tokens/s</title><circle cx="594.6" cy="211.0" r="5" fill="#fff" stroke="#d9480f" stroke-width="2.5"/></g>
-<text x="594.6" y="199.0" text-anchor="middle" font-size="12" font-weight="600" fill="#d9480f">87.21</text>
-<g><title>35da7cf1 kernels: dense_cols eight rows at a time; blocks: the dense layers on six threads: 95.85 tokens/s</title><circle cx="673.8" cy="200.2" r="5" fill="#fff" stroke="#d9480f" stroke-width="2.5"/></g>
-<text x="673.8" y="188.2" text-anchor="middle" font-size="12" font-weight="600" fill="#d9480f">95.85</text>
-<g><title>a13c4256 blocks: the MLP in six shares of rows, one fork per block instead of two: 104 tokens/s</title><circle cx="752.9" cy="190.4" r="5" fill="#fff" stroke="#d9480f" stroke-width="2.5"/></g>
-<text x="752.9" y="178.4" text-anchor="middle" font-size="12" font-weight="600" fill="#d9480f">104</text>
-<g><title>ba2b2746 blocks: attention by pairs of heads, one fork per block for qkv, heads and projection: 109 tokens/s</title><circle cx="832.1" cy="183.4" r="5" fill="#fff" stroke="#d9480f" stroke-width="2.5"/></g>
-<text x="832.1" y="171.4" text-anchor="middle" font-size="12" font-weight="600" fill="#d9480f">109</text>
-<g><title>ca12c9d6 model: two positions per pass, the second for a guess at the next token: 164 tokens/s</title><circle cx="911.2" cy="114.6" r="5" fill="#fff" stroke="#d9480f" stroke-width="2.5"/></g>
-<text x="911.2" y="102.6" text-anchor="middle" font-size="12" font-weight="600" fill="#d9480f">164</text>
-<g><title>5a99874d blocks: both positions&#x27; attention in one fork, each attention weight read once for both: 172 tokens/s</title><circle cx="990.4" cy="105.1" r="5" fill="#fff" stroke="#d9480f" stroke-width="2.5"/></g>
-<text x="990.4" y="93.1" text-anchor="middle" font-size="12" font-weight="600" fill="#d9480f">172</text>
+<path d="M80.0,320.0 L135.9,320.0 L135.9,319.0 L191.8,319.0 L191.8,313.8 L247.6,313.8 L247.6,308.5 L303.5,308.5 L303.5,306.5 L359.4,306.5 L359.4,299.8 L415.3,299.8 L415.3,298.2 L471.2,298.2 L471.2,296.0 L527.1,296.0 L527.1,294.1 L582.9,294.1 L582.9,292.7 L638.8,292.7 L638.8,278.9 L694.7,278.9 L694.7,277.0 L750.6,277.0 L750.6,253.8 L806.5,253.8 L806.5,221.6 L862.4,221.6 L862.4,187.0 L918.2,187.0 L918.2,160.6 L974.1,160.6 L974.1,143.6 L1030.0,143.6 " fill="none" stroke="#d9480f" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M80,320.0 80.0,320.0 L135.9,320.0 L135.9,319.0 L191.8,319.0 L191.8,313.8 L247.6,313.8 L247.6,308.5 L303.5,308.5 L303.5,306.5 L359.4,306.5 L359.4,299.8 L415.3,299.8 L415.3,298.2 L471.2,298.2 L471.2,296.0 L527.1,296.0 L527.1,294.1 L582.9,294.1 L582.9,292.7 L638.8,292.7 L638.8,278.9 L694.7,278.9 L694.7,277.0 L750.6,277.0 L750.6,253.8 L806.5,253.8 L806.5,221.6 L862.4,221.6 L862.4,187.0 L918.2,187.0 L918.2,160.6 L974.1,160.6 L974.1,143.6 L1030.0,143.6 L1030.0,320 L80,320 Z" fill="#d9480f" fill-opacity="0.07" stroke="none"/>
+<g><title>bf0a2070 gate: link the model files, not the loader crate&#x27;s folder: 0.07 tokens/s</title><circle cx="107.9" cy="320.0" r="5" fill="#fff" stroke="#d9480f" stroke-width="2.5"/></g>
+<text x="107.9" y="308.0" text-anchor="middle" font-size="12" font-weight="600" fill="#d9480f">0.07</text>
+<g><title>00b78efb model: keep the cache across generated tokens (a KV cache): 4 tokens/s</title><circle cx="163.8" cy="319.0" r="5" fill="#fff" stroke="#d9480f" stroke-width="2.5"/></g>
+<text x="163.8" y="307.0" text-anchor="middle" font-size="12" font-weight="600" fill="#d9480f">4</text>
+<g><title>6f159046 kernels: dense row by row, so w is read in order and the sums are independent: 24.6 tokens/s</title><circle cx="219.7" cy="313.8" r="5" fill="#fff" stroke="#d9480f" stroke-width="2.5"/></g>
+<text x="219.7" y="301.8" text-anchor="middle" font-size="12" font-weight="600" fill="#d9480f">24.6</text>
+<g><title>c869a14e kernels: the logits eight rows at a time, so the sums are independent: 45.99 tokens/s</title><circle cx="275.6" cy="308.5" r="5" fill="#fff" stroke="#d9480f" stroke-width="2.5"/></g>
+<text x="275.6" y="296.5" text-anchor="middle" font-size="12" font-weight="600" fill="#d9480f">45.99</text>
+<g><title>70cf7ac2 model: the logits on seven threads, by fork and join: 54.02 tokens/s</title><circle cx="331.5" cy="306.5" r="5" fill="#fff" stroke="#d9480f" stroke-width="2.5"/></g>
+<text x="331.5" y="294.5" text-anchor="middle" font-size="12" font-weight="600" fill="#d9480f">54.02</text>
+<g><title>a9e76f48 blocks: the dense layers on seven threads, by column, by fork and join: 80.97 tokens/s</title><circle cx="387.4" cy="299.8" r="5" fill="#fff" stroke="#d9480f" stroke-width="2.5"/></g>
+<text x="387.4" y="287.8" text-anchor="middle" font-size="12" font-weight="600" fill="#d9480f">80.97</text>
+<g><title>21cfb0b3 blocks: attention&#x27;s scores and mix as independent sums, by two new kernels: 87.21 tokens/s</title><circle cx="443.2" cy="298.2" r="5" fill="#fff" stroke="#d9480f" stroke-width="2.5"/></g>
+<text x="443.2" y="286.2" text-anchor="middle" font-size="12" font-weight="600" fill="#d9480f">87.21</text>
+<g><title>35da7cf1 kernels: dense_cols eight rows at a time; blocks: the dense layers on six threads: 95.85 tokens/s</title><circle cx="499.1" cy="296.0" r="5" fill="#fff" stroke="#d9480f" stroke-width="2.5"/></g>
+<text x="499.1" y="284.0" text-anchor="middle" font-size="12" font-weight="600" fill="#d9480f">95.85</text>
+<g><title>a13c4256 blocks: the MLP in six shares of rows, one fork per block instead of two: 104 tokens/s</title><circle cx="555.0" cy="294.1" r="5" fill="#fff" stroke="#d9480f" stroke-width="2.5"/></g>
+<text x="555.0" y="282.1" text-anchor="middle" font-size="12" font-weight="600" fill="#d9480f">104</text>
+<g><title>ba2b2746 blocks: attention by pairs of heads, one fork per block for qkv, heads and projection: 109 tokens/s</title><circle cx="610.9" cy="292.7" r="5" fill="#fff" stroke="#d9480f" stroke-width="2.5"/></g>
+<text x="610.9" y="280.7" text-anchor="middle" font-size="12" font-weight="600" fill="#d9480f">109</text>
+<g><title>ca12c9d6 model: two positions per pass, the second for a guess at the next token: 164 tokens/s</title><circle cx="666.8" cy="278.9" r="5" fill="#fff" stroke="#d9480f" stroke-width="2.5"/></g>
+<text x="666.8" y="266.9" text-anchor="middle" font-size="12" font-weight="600" fill="#d9480f">164</text>
+<g><title>5a99874d blocks: both positions&#x27; attention in one fork, each attention weight read once for both: 172 tokens/s</title><circle cx="722.6" cy="277.0" r="5" fill="#fff" stroke="#d9480f" stroke-width="2.5"/></g>
+<text x="722.6" y="265.0" text-anchor="middle" font-size="12" font-weight="600" fill="#d9480f">172</text>
+<g><title>96eb2a28 model: passes of up to four positions, drafting from the earlier text; blocks: block_n and dots_n: 265 tokens/s</title><circle cx="778.5" cy="253.8" r="5" fill="#fff" stroke="#d9480f" stroke-width="2.5"/></g>
+<text x="778.5" y="241.8" text-anchor="middle" font-size="12" font-weight="600" fill="#d9480f">265</text>
+<g><title>697638ac kernels: rows4 in eight f32 lanes; model: passes of up to eight positions: 394 tokens/s</title><circle cx="834.4" cy="221.6" r="5" fill="#fff" stroke="#d9480f" stroke-width="2.5"/></g>
+<text x="834.4" y="209.6" text-anchor="middle" font-size="12" font-weight="600" fill="#d9480f">394</text>
+<g><title>132e4b5b model: drafts that guess the separator after a new token; passes of up to 32 positions with width doubling; kernels: dots and dots2 by rows4: 532 tokens/s</title><circle cx="890.3" cy="187.0" r="5" fill="#fff" stroke="#d9480f" stroke-width="2.5"/></g>
+<text x="890.3" y="175.0" text-anchor="middle" font-size="12" font-weight="600" fill="#d9480f">532</text>
+<g><title>fe546ffd blocks: the n-stream MLP returns only its sums; model: each logits thread finds its rows&#x27; first best: 637 tokens/s</title><circle cx="946.2" cy="160.6" r="5" fill="#fff" stroke="#d9480f" stroke-width="2.5"/></g>
+<text x="946.2" y="148.6" text-anchor="middle" font-size="12" font-weight="600" fill="#d9480f">637</text>
+<g><title>d83b3209 model: passes of up to 64 positions once a pass of 32 kept all its drafts; kernels: rows4 and rows4x2 read each row through a cut of exactly n floats: 706 tokens/s</title><circle cx="1002.1" cy="143.6" r="5" fill="#fff" stroke="#d9480f" stroke-width="2.5"/></g>
+<text x="1002.1" y="131.6" text-anchor="middle" font-size="12" font-weight="600" fill="#d9480f">706</text>
 <text x="72" y="350" text-anchor="end" font-size="12" fill="#b42318">rejected</text>
 <line x1="80" x2="1030" y1="346" y2="346" stroke="#e6e8ee"/>
-<g><title>paths: changed files outside code, proofs and crate specs  (1a33fd5d, 2026-12-18T21:52:36Z)</title><path d="M447.2,341 L457.2,351 M457.2,341 L447.2,351" stroke="#b42318" stroke-width="2" stroke-linecap="round"/><rect x="444.2" y="337" width="16" height="18" fill="#fff" fill-opacity="0.001"/></g>
+<g><title>paths: changed files outside code, proofs and crate specs  (1a33fd5d, 2026-12-18T21:52:36Z)</title><path d="M342.5,341 L352.5,351 M352.5,341 L342.5,351" stroke="#b42318" stroke-width="2" stroke-linecap="round"/><rect x="339.5" y="337" width="16" height="18" fill="#fff" fill-opacity="0.001"/></g>
+<g><title>speed: not faster: 262.273 tok/s vs the base&#x27;s 258.371 in the same run (pair 1, margin 0.02)  (ad4f5a67, 2026-12-19T12:23:36Z)</title><path d="M789.5,341 L799.5,351 M799.5,341 L789.5,351" stroke="#b42318" stroke-width="2" stroke-linecap="round"/><rect x="786.5" y="337" width="16" height="18" fill="#fff" fill-opacity="0.001"/></g>
+<g><title>speed: slower on prompt 5: 128.509 tok/s vs the base&#x27;s 131.822 in the same run  (823ede7b, 2026-12-19T12:51:42Z)</title><path d="M845.4,341 L855.4,351 M855.4,341 L845.4,351" stroke="#b42318" stroke-width="2" stroke-linecap="round"/><rect x="842.4" y="337" width="16" height="18" fill="#fff" fill-opacity="0.001"/></g>
+<g><title>speed: slower on prompt 5: 126.861 tok/s vs the base&#x27;s 130.175 in the same run  (f0003111, 2026-12-19T13:12:12Z)</title><path d="M859.4,341 L869.4,351 M869.4,341 L859.4,351" stroke="#b42318" stroke-width="2" stroke-linecap="round"/><rect x="856.4" y="337" width="16" height="18" fill="#fff" fill-opacity="0.001"/></g>
+<g><title>speed: not faster: 556.649 tok/s vs the base&#x27;s 603.217 in the same run (pair 1, margin 0.02)  (9789cd00, 2026-12-19T14:12:18Z)</title><path d="M901.3,341 L911.3,351 M911.3,341 L901.3,351" stroke="#b42318" stroke-width="2" stroke-linecap="round"/><rect x="898.3" y="337" width="16" height="18" fill="#fff" fill-opacity="0.001"/></g>
+<g><title>speed: slower on prompt 5: 137.313 tok/s vs the base&#x27;s 141.605 in the same run  (b479d368, 2026-12-19T16:25:31Z)</title><path d="M1013.1,341 L1023.1,351 M1023.1,341 L1013.1,351" stroke="#b42318" stroke-width="2" stroke-linecap="round"/><rect x="1010.1" y="337" width="16" height="18" fill="#fff" fill-opacity="0.001"/></g>
+<g><title>speed: not faster: 688.331 tok/s vs the base&#x27;s 704.876 in the same run (pair 2, margin 0.02)  (d7c7f471, 2026-12-19T17:02:49Z)</title><path d="M1027.1,341 L1037.1,351 M1037.1,341 L1027.1,351" stroke="#b42318" stroke-width="2" stroke-linecap="round"/><rect x="1024.1" y="337" width="16" height="18" fill="#fff" fill-opacity="0.001"/></g>
+<g><title>speed: not faster: 756.43 tok/s vs the base&#x27;s 757.787 in the same run (pair 1, margin 0.02)  (bec61ac0, 2026-12-19T17:53:56Z)</title><path d="M1041.1,341 L1051.1,351 M1051.1,341 L1041.1,351" stroke="#b42318" stroke-width="2" stroke-linecap="round"/><rect x="1038.1" y="337" width="16" height="18" fill="#fff" fill-opacity="0.001"/></g>
 <line x1="80" x2="1030" y1="596.0" y2="596.0" stroke="#e6e8ee"/>
 <text x="72" y="600.0" text-anchor="end" font-size="12" fill="#1f2430">0</text>
 <line x1="80" x2="1030" y1="548.5" y2="548.5" stroke="#e6e8ee"/>
-<text x="72" y="552.5" text-anchor="end" font-size="12" fill="#1f2430">7,500</text>
+<text x="72" y="552.5" text-anchor="end" font-size="12" fill="#1f2430">12,500</text>
 <line x1="80" x2="1030" y1="501.0" y2="501.0" stroke="#e6e8ee"/>
-<text x="72" y="505.0" text-anchor="end" font-size="12" fill="#1f2430">15,000</text>
+<text x="72" y="505.0" text-anchor="end" font-size="12" fill="#1f2430">25,000</text>
 <line x1="80" x2="1030" y1="453.5" y2="453.5" stroke="#e6e8ee"/>
-<text x="72" y="457.5" text-anchor="end" font-size="12" fill="#1f2430">22,500</text>
+<text x="72" y="457.5" text-anchor="end" font-size="12" fill="#1f2430">37,500</text>
 <line x1="80" x2="1030" y1="406.0" y2="406.0" stroke="#e6e8ee"/>
-<text x="72" y="410.0" text-anchor="end" font-size="12" fill="#1f2430">30,000</text>
+<text x="72" y="410.0" text-anchor="end" font-size="12" fill="#1f2430">50,000</text>
 <text x="80" y="392" font-size="13" font-weight="600" fill="#1f2430">lines per commit</text>
-<polyline points="119.6,485.1 198.8,484.8 277.9,484.1 357.1,482.8 436.2,482.1 515.4,480.6 594.6,477.6 673.8,476.3 752.9,468.8 832.1,461.9 911.2,450.1 990.4,439.9" fill="none" stroke="#8a94a6" stroke-width="2.5"/>
-<g><title>proof lines: 17,515</title><circle cx="119.6" cy="485.1" r="3.5" fill="#8a94a6"/></g>
-<g><title>proof lines: 17,552</title><circle cx="198.8" cy="484.8" r="3.5" fill="#8a94a6"/></g>
-<g><title>proof lines: 17,662</title><circle cx="277.9" cy="484.1" r="3.5" fill="#8a94a6"/></g>
-<g><title>proof lines: 17,880</title><circle cx="357.1" cy="482.8" r="3.5" fill="#8a94a6"/></g>
-<g><title>proof lines: 17,977</title><circle cx="436.2" cy="482.1" r="3.5" fill="#8a94a6"/></g>
-<g><title>proof lines: 18,215</title><circle cx="515.4" cy="480.6" r="3.5" fill="#8a94a6"/></g>
-<g><title>proof lines: 18,698</title><circle cx="594.6" cy="477.6" r="3.5" fill="#8a94a6"/></g>
-<g><title>proof lines: 18,894</title><circle cx="673.8" cy="476.3" r="3.5" fill="#8a94a6"/></g>
-<g><title>proof lines: 20,089</title><circle cx="752.9" cy="468.8" r="3.5" fill="#8a94a6"/></g>
-<g><title>proof lines: 21,180</title><circle cx="832.1" cy="461.9" r="3.5" fill="#8a94a6"/></g>
-<g><title>proof lines: 23,033</title><circle cx="911.2" cy="450.1" r="3.5" fill="#8a94a6"/></g>
-<g><title>proof lines: 24,648</title><circle cx="990.4" cy="439.9" r="3.5" fill="#8a94a6"/></g>
-<polyline points="119.6,579.4 198.8,579.4 277.9,579.3 357.1,578.9 436.2,578.3 515.4,577.3 594.6,576.5 673.8,576.3 752.9,574.7 832.1,574.2 911.2,570.3 990.4,567.9" fill="none" stroke="#3b5b92" stroke-width="2.5" stroke-dasharray="6 4"/>
-<g><title>code lines: 2,621</title><circle cx="119.6" cy="579.4" r="3.5" fill="#3b5b92"/></g>
-<g><title>code lines: 2,622</title><circle cx="198.8" cy="579.4" r="3.5" fill="#3b5b92"/></g>
-<g><title>code lines: 2,638</title><circle cx="277.9" cy="579.3" r="3.5" fill="#3b5b92"/></g>
-<g><title>code lines: 2,698</title><circle cx="357.1" cy="578.9" r="3.5" fill="#3b5b92"/></g>
-<g><title>code lines: 2,801</title><circle cx="436.2" cy="578.3" r="3.5" fill="#3b5b92"/></g>
-<g><title>code lines: 2,945</title><circle cx="515.4" cy="577.3" r="3.5" fill="#3b5b92"/></g>
-<g><title>code lines: 3,072</title><circle cx="594.6" cy="576.5" r="3.5" fill="#3b5b92"/></g>
-<g><title>code lines: 3,108</title><circle cx="673.8" cy="576.3" r="3.5" fill="#3b5b92"/></g>
-<g><title>code lines: 3,361</title><circle cx="752.9" cy="574.7" r="3.5" fill="#3b5b92"/></g>
-<g><title>code lines: 3,449</title><circle cx="832.1" cy="574.2" r="3.5" fill="#3b5b92"/></g>
-<g><title>code lines: 4,055</title><circle cx="911.2" cy="570.3" r="3.5" fill="#3b5b92"/></g>
-<g><title>code lines: 4,444</title><circle cx="990.4" cy="567.9" r="3.5" fill="#3b5b92"/></g>
+<polyline points="107.9,529.4 163.8,529.3 219.7,528.9 275.6,528.1 331.5,527.7 387.4,526.8 443.2,524.9 499.1,524.2 555.0,519.7 610.9,515.5 666.8,508.5 722.6,502.3 778.5,485.9 834.4,478.3 890.3,478.4 946.2,476.6 1002.1,475.0" fill="none" stroke="#8a94a6" stroke-width="2.5"/>
+<g><title>proof lines: 17,515</title><circle cx="107.9" cy="529.4" r="3.5" fill="#8a94a6"/></g>
+<g><title>proof lines: 17,552</title><circle cx="163.8" cy="529.3" r="3.5" fill="#8a94a6"/></g>
+<g><title>proof lines: 17,662</title><circle cx="219.7" cy="528.9" r="3.5" fill="#8a94a6"/></g>
+<g><title>proof lines: 17,880</title><circle cx="275.6" cy="528.1" r="3.5" fill="#8a94a6"/></g>
+<g><title>proof lines: 17,977</title><circle cx="331.5" cy="527.7" r="3.5" fill="#8a94a6"/></g>
+<g><title>proof lines: 18,215</title><circle cx="387.4" cy="526.8" r="3.5" fill="#8a94a6"/></g>
+<g><title>proof lines: 18,698</title><circle cx="443.2" cy="524.9" r="3.5" fill="#8a94a6"/></g>
+<g><title>proof lines: 18,894</title><circle cx="499.1" cy="524.2" r="3.5" fill="#8a94a6"/></g>
+<g><title>proof lines: 20,089</title><circle cx="555.0" cy="519.7" r="3.5" fill="#8a94a6"/></g>
+<g><title>proof lines: 21,180</title><circle cx="610.9" cy="515.5" r="3.5" fill="#8a94a6"/></g>
+<g><title>proof lines: 23,033</title><circle cx="666.8" cy="508.5" r="3.5" fill="#8a94a6"/></g>
+<g><title>proof lines: 24,648</title><circle cx="722.6" cy="502.3" r="3.5" fill="#8a94a6"/></g>
+<g><title>proof lines: 28,972</title><circle cx="778.5" cy="485.9" r="3.5" fill="#8a94a6"/></g>
+<g><title>proof lines: 30,967</title><circle cx="834.4" cy="478.3" r="3.5" fill="#8a94a6"/></g>
+<g><title>proof lines: 30,955</title><circle cx="890.3" cy="478.4" r="3.5" fill="#8a94a6"/></g>
+<g><title>proof lines: 31,421</title><circle cx="946.2" cy="476.6" r="3.5" fill="#8a94a6"/></g>
+<g><title>proof lines: 31,849</title><circle cx="1002.1" cy="475.0" r="3.5" fill="#8a94a6"/></g>
+<polyline points="107.9,586.0 163.8,586.0 219.7,586.0 275.6,585.7 331.5,585.4 387.4,584.8 443.2,584.3 499.1,584.2 555.0,583.2 610.9,582.9 666.8,580.6 722.6,579.1 778.5,574.0 834.4,573.1 890.3,573.2 946.2,573.2 1002.1,573.1" fill="none" stroke="#3b5b92" stroke-width="2.5" stroke-dasharray="6 4"/>
+<g><title>code lines: 2,621</title><circle cx="107.9" cy="586.0" r="3.5" fill="#3b5b92"/></g>
+<g><title>code lines: 2,622</title><circle cx="163.8" cy="586.0" r="3.5" fill="#3b5b92"/></g>
+<g><title>code lines: 2,638</title><circle cx="219.7" cy="586.0" r="3.5" fill="#3b5b92"/></g>
+<g><title>code lines: 2,698</title><circle cx="275.6" cy="585.7" r="3.5" fill="#3b5b92"/></g>
+<g><title>code lines: 2,801</title><circle cx="331.5" cy="585.4" r="3.5" fill="#3b5b92"/></g>
+<g><title>code lines: 2,945</title><circle cx="387.4" cy="584.8" r="3.5" fill="#3b5b92"/></g>
+<g><title>code lines: 3,072</title><circle cx="443.2" cy="584.3" r="3.5" fill="#3b5b92"/></g>
+<g><title>code lines: 3,108</title><circle cx="499.1" cy="584.2" r="3.5" fill="#3b5b92"/></g>
+<g><title>code lines: 3,361</title><circle cx="555.0" cy="583.2" r="3.5" fill="#3b5b92"/></g>
+<g><title>code lines: 3,449</title><circle cx="610.9" cy="582.9" r="3.5" fill="#3b5b92"/></g>
+<g><title>code lines: 4,055</title><circle cx="666.8" cy="580.6" r="3.5" fill="#3b5b92"/></g>
+<g><title>code lines: 4,444</title><circle cx="722.6" cy="579.1" r="3.5" fill="#3b5b92"/></g>
+<g><title>code lines: 5,796</title><circle cx="778.5" cy="574.0" r="3.5" fill="#3b5b92"/></g>
+<g><title>code lines: 6,032</title><circle cx="834.4" cy="573.1" r="3.5" fill="#3b5b92"/></g>
+<g><title>code lines: 6,003</title><circle cx="890.3" cy="573.2" r="3.5" fill="#3b5b92"/></g>
+<g><title>code lines: 5,997</title><circle cx="946.2" cy="573.2" r="3.5" fill="#3b5b92"/></g>
+<g><title>code lines: 6,017</title><circle cx="1002.1" cy="573.1" r="3.5" fill="#3b5b92"/></g>
 <line x1="780" x2="806" y1="388" y2="388" stroke="#8a94a6" stroke-width="2.5"/><text x="812" y="392" font-size="12" fill="#1f2430">proof lines</text><line x1="900" x2="926" y1="388" y2="388" stroke="#3b5b92" stroke-width="2.5" stroke-dasharray="6 4"/><text x="932" y="392" font-size="12" fill="#1f2430">code lines</text>
-<line x1="119.6" x2="119.6" y1="70" y2="596" stroke="#e6e8ee" stroke-dasharray="2 4"/>
-<g transform="translate(119.6,614) rotate(35)"><title>bf0a207023a514bb514eaa8edcf13d0ed6ae77ac gate: link the model files, not the loader crate&#x27;s folder</title><text font-size="12" fill="#1f2430"><tspan font-family="ui-monospace,Menlo,monospace" font-weight="600">bf0a207</tspan><tspan dx="6" fill="#4a5163">gate: link the model files, not th</tspan></text></g>
-<line x1="198.8" x2="198.8" y1="70" y2="596" stroke="#e6e8ee" stroke-dasharray="2 4"/>
-<g transform="translate(198.8,614) rotate(35)"><title>00b78efbf8b616033909412c819f5c4de9cb2a04 model: keep the cache across generated tokens (a KV cache)</title><text font-size="12" fill="#1f2430"><tspan font-family="ui-monospace,Menlo,monospace" font-weight="600">00b78ef</tspan><tspan dx="6" fill="#4a5163">model: keep the cache across gener</tspan></text></g>
-<line x1="277.9" x2="277.9" y1="70" y2="596" stroke="#e6e8ee" stroke-dasharray="2 4"/>
-<g transform="translate(277.9,614) rotate(35)"><title>6f159046f4051425508f9a769db45fee08f2bc67 kernels: dense row by row, so w is read in order and the sums are independent</title><text font-size="12" fill="#1f2430"><tspan font-family="ui-monospace,Menlo,monospace" font-weight="600">6f15904</tspan><tspan dx="6" fill="#4a5163">kernels: dense row by row, so w is</tspan></text></g>
-<line x1="357.1" x2="357.1" y1="70" y2="596" stroke="#e6e8ee" stroke-dasharray="2 4"/>
-<g transform="translate(357.1,614) rotate(35)"><title>c869a14e4cc34cf0f26d4c6f8d5ca3d7c68d739c kernels: the logits eight rows at a time, so the sums are independent</title><text font-size="12" fill="#1f2430"><tspan font-family="ui-monospace,Menlo,monospace" font-weight="600">c869a14</tspan><tspan dx="6" fill="#4a5163">kernels: the logits eight rows at </tspan></text></g>
-<line x1="436.2" x2="436.2" y1="70" y2="596" stroke="#e6e8ee" stroke-dasharray="2 4"/>
-<g transform="translate(436.2,614) rotate(35)"><title>70cf7ac293702eea1f5ce39ae11a36e3d7974541 model: the logits on seven threads, by fork and join</title><text font-size="12" fill="#1f2430"><tspan font-family="ui-monospace,Menlo,monospace" font-weight="600">70cf7ac</tspan><tspan dx="6" fill="#4a5163">model: the logits on seven threads</tspan></text></g>
-<line x1="515.4" x2="515.4" y1="70" y2="596" stroke="#e6e8ee" stroke-dasharray="2 4"/>
-<g transform="translate(515.4,614) rotate(35)"><title>a9e76f4899d49e550dadf9fd447a7ef143793417 blocks: the dense layers on seven threads, by column, by fork and join</title><text font-size="12" fill="#1f2430"><tspan font-family="ui-monospace,Menlo,monospace" font-weight="600">a9e76f4</tspan><tspan dx="6" fill="#4a5163">blocks: the dense layers on seven </tspan></text></g>
-<line x1="594.6" x2="594.6" y1="70" y2="596" stroke="#e6e8ee" stroke-dasharray="2 4"/>
-<g transform="translate(594.6,614) rotate(35)"><title>21cfb0b37aab18d453459e8fbdefb56ab9b2f597 blocks: attention&#x27;s scores and mix as independent sums, by two new kernels</title><text font-size="12" fill="#1f2430"><tspan font-family="ui-monospace,Menlo,monospace" font-weight="600">21cfb0b</tspan><tspan dx="6" fill="#4a5163">blocks: attention&#x27;s scores and mix</tspan></text></g>
-<line x1="673.8" x2="673.8" y1="70" y2="596" stroke="#e6e8ee" stroke-dasharray="2 4"/>
-<g transform="translate(673.8,614) rotate(35)"><title>35da7cf17d68337e4e1aebf6d93b6ac5569e0eb8 kernels: dense_cols eight rows at a time; blocks: the dense layers on six threads</title><text font-size="12" fill="#1f2430"><tspan font-family="ui-monospace,Menlo,monospace" font-weight="600">35da7cf</tspan><tspan dx="6" fill="#4a5163">kernels: dense_cols eight rows at </tspan></text></g>
-<line x1="752.9" x2="752.9" y1="70" y2="596" stroke="#e6e8ee" stroke-dasharray="2 4"/>
-<g transform="translate(752.9,614) rotate(35)"><title>a13c4256ddafc518ef329bb440c6287284a9c10f blocks: the MLP in six shares of rows, one fork per block instead of two</title><text font-size="12" fill="#1f2430"><tspan font-family="ui-monospace,Menlo,monospace" font-weight="600">a13c425</tspan><tspan dx="6" fill="#4a5163">blocks: the MLP in six shares of r</tspan></text></g>
-<line x1="832.1" x2="832.1" y1="70" y2="596" stroke="#e6e8ee" stroke-dasharray="2 4"/>
-<g transform="translate(832.1,614) rotate(35)"><title>ba2b2746227f6671fe27eb6a97c30013d8e11d36 blocks: attention by pairs of heads, one fork per block for qkv, heads and projection</title><text font-size="12" fill="#1f2430"><tspan font-family="ui-monospace,Menlo,monospace" font-weight="600">ba2b274</tspan><tspan dx="6" fill="#4a5163">blocks: attention by pairs of head</tspan></text></g>
-<line x1="911.2" x2="911.2" y1="70" y2="596" stroke="#e6e8ee" stroke-dasharray="2 4"/>
-<g transform="translate(911.2,614) rotate(35)"><title>ca12c9d605dcb57bad38845a33aaf31c8b5c15d6 model: two positions per pass, the second for a guess at the next token</title><text font-size="12" fill="#1f2430"><tspan font-family="ui-monospace,Menlo,monospace" font-weight="600">ca12c9d</tspan><tspan dx="6" fill="#4a5163">model: two positions per pass, the</tspan></text></g>
-<line x1="990.4" x2="990.4" y1="70" y2="596" stroke="#e6e8ee" stroke-dasharray="2 4"/>
-<g transform="translate(990.4,614) rotate(35)"><title>5a99874dc2e9cd652ed9fcf170c2bb868596bf7a blocks: both positions&#x27; attention in one fork, each attention weight read once for both</title><text font-size="12" fill="#1f2430"><tspan font-family="ui-monospace,Menlo,monospace" font-weight="600">5a99874</tspan><tspan dx="6" fill="#4a5163">blocks: both positions&#x27; attention </tspan></text></g>
+<line x1="107.9" x2="107.9" y1="70" y2="596" stroke="#e6e8ee" stroke-dasharray="2 4"/>
+<g transform="translate(107.9,614) rotate(35)"><title>bf0a207023a514bb514eaa8edcf13d0ed6ae77ac gate: link the model files, not the loader crate&#x27;s folder</title><text font-size="12" fill="#1f2430"><tspan font-family="ui-monospace,Menlo,monospace" font-weight="600">bf0a207</tspan><tspan dx="6" fill="#4a5163">gate: link the model files, not th</tspan></text></g>
+<line x1="163.8" x2="163.8" y1="70" y2="596" stroke="#e6e8ee" stroke-dasharray="2 4"/>
+<g transform="translate(163.8,614) rotate(35)"><title>00b78efbf8b616033909412c819f5c4de9cb2a04 model: keep the cache across generated tokens (a KV cache)</title><text font-size="12" fill="#1f2430"><tspan font-family="ui-monospace,Menlo,monospace" font-weight="600">00b78ef</tspan><tspan dx="6" fill="#4a5163">model: keep the cache across gener</tspan></text></g>
+<line x1="219.7" x2="219.7" y1="70" y2="596" stroke="#e6e8ee" stroke-dasharray="2 4"/>
+<g transform="translate(219.7,614) rotate(35)"><title>6f159046f4051425508f9a769db45fee08f2bc67 kernels: dense row by row, so w is read in order and the sums are independent</title><text font-size="12" fill="#1f2430"><tspan font-family="ui-monospace,Menlo,monospace" font-weight="600">6f15904</tspan><tspan dx="6" fill="#4a5163">kernels: dense row by row, so w is</tspan></text></g>
+<line x1="275.6" x2="275.6" y1="70" y2="596" stroke="#e6e8ee" stroke-dasharray="2 4"/>
+<g transform="translate(275.6,614) rotate(35)"><title>c869a14e4cc34cf0f26d4c6f8d5ca3d7c68d739c kernels: the logits eight rows at a time, so the sums are independent</title><text font-size="12" fill="#1f2430"><tspan font-family="ui-monospace,Menlo,monospace" font-weight="600">c869a14</tspan><tspan dx="6" fill="#4a5163">kernels: the logits eight rows at </tspan></text></g>
+<line x1="331.5" x2="331.5" y1="70" y2="596" stroke="#e6e8ee" stroke-dasharray="2 4"/>
+<g transform="translate(331.5,614) rotate(35)"><title>70cf7ac293702eea1f5ce39ae11a36e3d7974541 model: the logits on seven threads, by fork and join</title><text font-size="12" fill="#1f2430"><tspan font-family="ui-monospace,Menlo,monospace" font-weight="600">70cf7ac</tspan><tspan dx="6" fill="#4a5163">model: the logits on seven threads</tspan></text></g>
+<line x1="387.4" x2="387.4" y1="70" y2="596" stroke="#e6e8ee" stroke-dasharray="2 4"/>
+<g transform="translate(387.4,614) rotate(35)"><title>a9e76f4899d49e550dadf9fd447a7ef143793417 blocks: the dense layers on seven threads, by column, by fork and join</title><text font-size="12" fill="#1f2430"><tspan font-family="ui-monospace,Menlo,monospace" font-weight="600">a9e76f4</tspan><tspan dx="6" fill="#4a5163">blocks: the dense layers on seven </tspan></text></g>
+<line x1="443.2" x2="443.2" y1="70" y2="596" stroke="#e6e8ee" stroke-dasharray="2 4"/>
+<g transform="translate(443.2,614) rotate(35)"><title>21cfb0b37aab18d453459e8fbdefb56ab9b2f597 blocks: attention&#x27;s scores and mix as independent sums, by two new kernels</title><text font-size="12" fill="#1f2430"><tspan font-family="ui-monospace,Menlo,monospace" font-weight="600">21cfb0b</tspan><tspan dx="6" fill="#4a5163">blocks: attention&#x27;s scores and mix</tspan></text></g>
+<line x1="499.1" x2="499.1" y1="70" y2="596" stroke="#e6e8ee" stroke-dasharray="2 4"/>
+<g transform="translate(499.1,614) rotate(35)"><title>35da7cf17d68337e4e1aebf6d93b6ac5569e0eb8 kernels: dense_cols eight rows at a time; blocks: the dense layers on six threads</title><text font-size="12" fill="#1f2430"><tspan font-family="ui-monospace,Menlo,monospace" font-weight="600">35da7cf</tspan><tspan dx="6" fill="#4a5163">kernels: dense_cols eight rows at </tspan></text></g>
+<line x1="555.0" x2="555.0" y1="70" y2="596" stroke="#e6e8ee" stroke-dasharray="2 4"/>
+<g transform="translate(555.0,614) rotate(35)"><title>a13c4256ddafc518ef329bb440c6287284a9c10f blocks: the MLP in six shares of rows, one fork per block instead of two</title><text font-size="12" fill="#1f2430"><tspan font-family="ui-monospace,Menlo,monospace" font-weight="600">a13c425</tspan><tspan dx="6" fill="#4a5163">blocks: the MLP in six shares of r</tspan></text></g>
+<line x1="610.9" x2="610.9" y1="70" y2="596" stroke="#e6e8ee" stroke-dasharray="2 4"/>
+<g transform="translate(610.9,614) rotate(35)"><title>ba2b2746227f6671fe27eb6a97c30013d8e11d36 blocks: attention by pairs of heads, one fork per block for qkv, heads and projection</title><text font-size="12" fill="#1f2430"><tspan font-family="ui-monospace,Menlo,monospace" font-weight="600">ba2b274</tspan><tspan dx="6" fill="#4a5163">blocks: attention by pairs of head</tspan></text></g>
+<line x1="666.8" x2="666.8" y1="70" y2="596" stroke="#e6e8ee" stroke-dasharray="2 4"/>
+<g transform="translate(666.8,614) rotate(35)"><title>ca12c9d605dcb57bad38845a33aaf31c8b5c15d6 model: two positions per pass, the second for a guess at the next token</title><text font-size="12" fill="#1f2430"><tspan font-family="ui-monospace,Menlo,monospace" font-weight="600">ca12c9d</tspan><tspan dx="6" fill="#4a5163">model: two positions per pass, the</tspan></text></g>
+<line x1="722.6" x2="722.6" y1="70" y2="596" stroke="#e6e8ee" stroke-dasharray="2 4"/>
+<g transform="translate(722.6,614) rotate(35)"><title>5a99874dc2e9cd652ed9fcf170c2bb868596bf7a blocks: both positions&#x27; attention in one fork, each attention weight read once for both</title><text font-size="12" fill="#1f2430"><tspan font-family="ui-monospace,Menlo,monospace" font-weight="600">5a99874</tspan><tspan dx="6" fill="#4a5163">blocks: both positions&#x27; attention </tspan></text></g>
+<line x1="778.5" x2="778.5" y1="70" y2="596" stroke="#e6e8ee" stroke-dasharray="2 4"/>
+<g transform="translate(778.5,614) rotate(35)"><title>96eb2a28bd0dba9a05f195af18c5ced17161cd62 model: passes of up to four positions, drafting from the earlier text; blocks: block_n and dots_n</title><text font-size="12" fill="#1f2430"><tspan font-family="ui-monospace,Menlo,monospace" font-weight="600">96eb2a2</tspan><tspan dx="6" fill="#4a5163">model: passes of up to four positi</tspan></text></g>
+<line x1="834.4" x2="834.4" y1="70" y2="596" stroke="#e6e8ee" stroke-dasharray="2 4"/>
+<g transform="translate(834.4,614) rotate(35)"><title>697638ac92f415cbc6f5259066eefdba72d94964 kernels: rows4 in eight f32 lanes; model: passes of up to eight positions</title><text font-size="12" fill="#1f2430"><tspan font-family="ui-monospace,Menlo,monospace" font-weight="600">697638a</tspan><tspan dx="6" fill="#4a5163">kernels: rows4 in eight f32 lanes;</tspan></text></g>
+<line x1="890.3" x2="890.3" y1="70" y2="596" stroke="#e6e8ee" stroke-dasharray="2 4"/>
+<g transform="translate(890.3,614) rotate(35)"><title>132e4b5bd23843f2f09eb08d47e68b4e37fe3e05 model: drafts that guess the separator after a new token; passes of up to 32 positions with width doubling; kernels: dots and dots2 by rows4</title><text font-size="12" fill="#1f2430"><tspan font-family="ui-monospace,Menlo,monospace" font-weight="600">132e4b5</tspan><tspan dx="6" fill="#4a5163">model: drafts that guess the separ</tspan></text></g>
+<line x1="946.2" x2="946.2" y1="70" y2="596" stroke="#e6e8ee" stroke-dasharray="2 4"/>
+<g transform="translate(946.2,614) rotate(35)"><title>fe546ffd59b60c6d32fa8d63e7574ba37d70a338 blocks: the n-stream MLP returns only its sums; model: each logits thread finds its rows&#x27; first best</title><text font-size="12" fill="#1f2430"><tspan font-family="ui-monospace,Menlo,monospace" font-weight="600">fe546ff</tspan><tspan dx="6" fill="#4a5163">blocks: the n-stream MLP returns o</tspan></text></g>
+<line x1="1002.1" x2="1002.1" y1="70" y2="596" stroke="#e6e8ee" stroke-dasharray="2 4"/>
+<g transform="translate(1002.1,614) rotate(35)"><title>d83b3209a67f6d2fdf3bb71b35daf075fe4df8db model: passes of up to 64 positions once a pass of 32 kept all its drafts; kernels: rows4 and rows4x2 read each row through a cut of exactly n floats</title><text font-size="12" fill="#1f2430"><tspan font-family="ui-monospace,Menlo,monospace" font-weight="600">d83b320</tspan><tspan dx="6" fill="#4a5163">model: passes of up to 64 position</tspan></text></g>
 </svg>
 </main></body></html>

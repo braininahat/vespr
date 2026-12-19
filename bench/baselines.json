@@ -2,93 +2,149 @@
     "machine": "Intel(R) Core(TM) i9-14900KF",
     "cores": "0,2,4,6,10,12,14",
     "tokens": 128,
-    "vespr_commit": "bb4c488786b373024ce2403759e865e511bab046",
+    "vespr_commit": "db91bc3d8ed3b3039a6564e9e2851209c0d6418a",
     "llama_cpp_commit": "3740a6b60",
     "runs": [
         {
             "system": "llama.cpp f32",
             "threads": 1,
             "phase": "prompt",
-            "tokens_per_second": 381.36,
+            "tokens_per_second": 394.61,
             "command": "taskset -c 0 /home/varun/repos/llama.cpp/build-cpu/bin/llama-bench -m weights/gpt2/gpt2-f32.gguf -p 11 -n 128 -t 1 -ngl 0 -r 5 -o json"
         },
         {
             "system": "llama.cpp f32",
             "threads": 1,
             "phase": "gen",
-            "tokens_per_second": 49.59,
+            "tokens_per_second": 51.84,
             "command": "taskset -c 0 /home/varun/repos/llama.cpp/build-cpu/bin/llama-bench -m weights/gpt2/gpt2-f32.gguf -p 11 -n 128 -t 1 -ngl 0 -r 5 -o json"
         },
         {
             "system": "PyTorch f32 (HF transformers)",
             "threads": 1,
             "phase": "gen",
-            "tokens_per_second": 55.83,
+            "tokens_per_second": 56.11,
             "command": "OMP_NUM_THREADS=1 taskset -c 0 .venv/bin/python bench/torch_baseline.py 1"
         },
         {
             "system": "llama.cpp f32, prompt lookup (draft 1)",
             "threads": 1,
             "phase": "gen",
-            "tokens_per_second": 90.055,
+            "tokens_per_second": 94.459,
             "command": "taskset -c 0 /home/varun/repos/llama.cpp/build-cpu/bin/llama-lookup -m weights/gpt2/gpt2-f32.gguf -p <prompt> -n 128 -t 1 --temp 0 -ngl 0 --spec-draft-n-max 1"
         },
         {
             "system": "llama.cpp f32, prompt lookup (draft 3)",
             "threads": 1,
             "phase": "gen",
-            "tokens_per_second": 129.136,
+            "tokens_per_second": 133.947,
             "command": "taskset -c 0 /home/varun/repos/llama.cpp/build-cpu/bin/llama-lookup -m weights/gpt2/gpt2-f32.gguf -p <prompt> -n 128 -t 1 --temp 0 -ngl 0 --spec-draft-n-max 3"
+        },
+        {
+            "system": "llama.cpp f32, prompt lookup (draft 8)",
+            "threads": 1,
+            "phase": "gen",
+            "tokens_per_second": 183.244,
+            "command": "taskset -c 0 /home/varun/repos/llama.cpp/build-cpu/bin/llama-lookup -m weights/gpt2/gpt2-f32.gguf -p <prompt> -n 128 -t 1 --temp 0 -ngl 0 --spec-draft-n-max 8"
+        },
+        {
+            "system": "llama.cpp f32, prompt lookup (draft 16)",
+            "threads": 1,
+            "phase": "gen",
+            "tokens_per_second": 198.19,
+            "command": "taskset -c 0 /home/varun/repos/llama.cpp/build-cpu/bin/llama-lookup -m weights/gpt2/gpt2-f32.gguf -p <prompt> -n 128 -t 1 --temp 0 -ngl 0 --spec-draft-n-max 16"
+        },
+        {
+            "system": "llama.cpp f32, prompt lookup (draft 32)",
+            "threads": 1,
+            "phase": "gen",
+            "tokens_per_second": 218.837,
+            "command": "taskset -c 0 /home/varun/repos/llama.cpp/build-cpu/bin/llama-lookup -m weights/gpt2/gpt2-f32.gguf -p <prompt> -n 128 -t 1 --temp 0 -ngl 0 --spec-draft-n-max 32"
+        },
+        {
+            "system": "llama.cpp f32, prompt lookup (draft 64)",
+            "threads": 1,
+            "phase": "gen",
+            "tokens_per_second": 228.282,
+            "command": "taskset -c 0 /home/varun/repos/llama.cpp/build-cpu/bin/llama-lookup -m weights/gpt2/gpt2-f32.gguf -p <prompt> -n 128 -t 1 --temp 0 -ngl 0 --spec-draft-n-max 64"
         },
         {
             "system": "Vespr",
             "threads": 1,
             "phase": "gen",
             "prompt": 1,
-            "tokens_per_second": 63.564,
+            "tokens_per_second": 219.571,
             "command": "bench/run.py <binary> 1"
         },
         {
             "system": "llama.cpp f32",
             "threads": 7,
             "phase": "prompt",
-            "tokens_per_second": 1146.9,
+            "tokens_per_second": 1338.55,
             "command": "taskset -c 0,2,4,6,10,12,14 /home/varun/repos/llama.cpp/build-cpu/bin/llama-bench -m weights/gpt2/gpt2-f32.gguf -p 11 -n 128 -t 7 -ngl 0 -r 5 -o json"
         },
         {
             "system": "llama.cpp f32",
             "threads": 7,
             "phase": "gen",
-            "tokens_per_second": 129.23,
+            "tokens_per_second": 132.59,
             "command": "taskset -c 0,2,4,6,10,12,14 /home/varun/repos/llama.cpp/build-cpu/bin/llama-bench -m weights/gpt2/gpt2-f32.gguf -p 11 -n 128 -t 7 -ngl 0 -r 5 -o json"
         },
         {
             "system": "PyTorch f32 (HF transformers)",
             "threads": 7,
             "phase": "gen",
-            "tokens_per_second": 107.34,
+            "tokens_per_second": 107.5,
             "command": "OMP_NUM_THREADS=7 taskset -c 0,2,4,6,10,12,14 .venv/bin/python bench/torch_baseline.py 7"
         },
         {
             "system": "llama.cpp f32, prompt lookup (draft 1)",
             "threads": 7,
             "phase": "gen",
-            "tokens_per_second": 229.19,
+            "tokens_per_second": 239.54,
             "command": "taskset -c 0,2,4,6,10,12,14 /home/varun/repos/llama.cpp/build-cpu/bin/llama-lookup -m weights/gpt2/gpt2-f32.gguf -p <prompt> -n 128 -t 7 --temp 0 -ngl 0 --spec-draft-n-max 1"
         },
         {
             "system": "llama.cpp f32, prompt lookup (draft 3)",
             "threads": 7,
             "phase": "gen",
-            "tokens_per_second": 370.739,
+            "tokens_per_second": 386.654,
             "command": "taskset -c 0,2,4,6,10,12,14 /home/varun/repos/llama.cpp/build-cpu/bin/llama-lookup -m weights/gpt2/gpt2-f32.gguf -p <prompt> -n 128 -t 7 --temp 0 -ngl 0 --spec-draft-n-max 3"
+        },
+        {
+            "system": "llama.cpp f32, prompt lookup (draft 8)",
+            "threads": 7,
+            "phase": "gen",
+            "tokens_per_second": 593.34,
+            "command": "taskset -c 0,2,4,6,10,12,14 /home/varun/repos/llama.cpp/build-cpu/bin/llama-lookup -m weights/gpt2/gpt2-f32.gguf -p <prompt> -n 128 -t 7 --temp 0 -ngl 0 --spec-draft-n-max 8"
+        },
+        {
+            "system": "llama.cpp f32, prompt lookup (draft 16)",
+            "threads": 7,
+            "phase": "gen",
+            "tokens_per_second": 687.769,
+            "command": "taskset -c 0,2,4,6,10,12,14 /home/varun/repos/llama.cpp/build-cpu/bin/llama-lookup -m weights/gpt2/gpt2-f32.gguf -p <prompt> -n 128 -t 7 --temp 0 -ngl 0 --spec-draft-n-max 16"
+        },
+        {
+            "system": "llama.cpp f32, prompt lookup (draft 32)",
+            "threads": 7,
+            "phase": "gen",
+            "tokens_per_second": 792.617,
+            "command": "taskset -c 0,2,4,6,10,12,14 /home/varun/repos/llama.cpp/build-cpu/bin/llama-lookup -m weights/gpt2/gpt2-f32.gguf -p <prompt> -n 128 -t 7 --temp 0 -ngl 0 --spec-draft-n-max 32"
+        },
+        {
+            "system": "llama.cpp f32, prompt lookup (draft 64)",
+            "threads": 7,
+            "phase": "gen",
+            "tokens_per_second": 832.279,
+            "command": "taskset -c 0,2,4,6,10,12,14 /home/varun/repos/llama.cpp/build-cpu/bin/llama-lookup -m weights/gpt2/gpt2-f32.gguf -p <prompt> -n 128 -t 7 --temp 0 -ngl 0 --spec-draft-n-max 64"
         },
         {
             "system": "Vespr",
             "threads": 7,
             "phase": "gen",
             "prompt": 1,
-            "tokens_per_second": 156.38,
+            "tokens_per_second": 699.72,
             "command": "bench/run.py <binary> 7"
         },
         {
@@ -96,7 +152,7 @@
             "threads": 7,
             "phase": "gen",
             "prompt": 0,
-            "tokens_per_second": 166.416,
+            "tokens_per_second": 438.748,
             "command": "BENCH_PROMPT=0 BENCH_RUNS=3 bench/run.py <binary> 7"
         },
         {
@@ -104,7 +160,7 @@
             "threads": 7,
             "phase": "gen",
             "prompt": 1,
-            "tokens_per_second": 174.068,
+            "tokens_per_second": 679.713,
             "command": "BENCH_PROMPT=1 BENCH_RUNS=3 bench/run.py <binary> 7"
         },
         {
@@ -112,7 +168,7 @@
             "threads": 7,
             "phase": "gen",
             "prompt": 2,
-            "tokens_per_second": 195.799,
+            "tokens_per_second": 664.873,
             "command": "BENCH_PROMPT=2 BENCH_RUNS=3 bench/run.py <binary> 7"
         },
         {
@@ -120,7 +176,7 @@
             "threads": 7,
             "phase": "gen",
             "prompt": 3,
-            "tokens_per_second": 168.673,
+            "tokens_per_second": 383.758,
             "command": "BENCH_PROMPT=3 BENCH_RUNS=3 bench/run.py <binary> 7"
         },
         {
@@ -128,7 +184,7 @@
             "threads": 7,
             "phase": "gen",
             "prompt": 4,
-            "tokens_per_second": 153.98,
+            "tokens_per_second": 438.388,
             "command": "BENCH_PROMPT=4 BENCH_RUNS=3 bench/run.py <binary> 7"
         },
         {
@@ -136,7 +192,7 @@
             "threads": 7,
             "phase": "gen",
             "prompt": 5,
-            "tokens_per_second": 118.198,
+            "tokens_per_second": 144.671,
             "command": "BENCH_PROMPT=5 BENCH_RUNS=3 bench/run.py <binary> 7"
         },
         {
@@ -144,7 +200,7 @@
             "threads": 7,
             "phase": "gen",
             "prompt": 6,
-            "tokens_per_second": 154.71,
+            "tokens_per_second": 454.65,
             "command": "BENCH_PROMPT=6 BENCH_RUNS=3 bench/run.py <binary> 7"
         },
         {
@@ -152,7 +208,7 @@
             "threads": 7,
             "phase": "gen",
             "prompt": 7,
-            "tokens_per_second": 177.379,
+            "tokens_per_second": 597.173,
             "command": "BENCH_PROMPT=7 BENCH_RUNS=3 bench/run.py <binary> 7"
         },
         {
@@ -160,7 +216,7 @@
             "threads": 7,
             "phase": "gen",
             "prompt": 8,
-            "tokens_per_second": 130.398,
+            "tokens_per_second": 190.458,
             "command": "BENCH_PROMPT=8 BENCH_RUNS=3 bench/run.py <binary> 7"
         },
         {
@@ -168,7 +224,7 @@
             "threads": 7,
             "phase": "gen",
             "prompt": 9,
-            "tokens_per_second": 182.052,
+            "tokens_per_second": 413.202,
             "command": "BENCH_PROMPT=9 BENCH_RUNS=3 bench/run.py <binary> 7"
         },
         {
@@ -176,7 +232,7 @@
             "threads": 7,
             "phase": "gen",
             "prompt": 10,
-            "tokens_per_second": 89.138,
+            "tokens_per_second": 212.039,
             "command": "BENCH_PROMPT=10 BENCH_RUNS=3 bench/run.py <binary> 7"
         },
         {
@@ -184,8 +240,104 @@
             "threads": 7,
             "phase": "gen",
             "prompt": 11,
-            "tokens_per_second": 183.153,
+            "tokens_per_second": 485.836,
             "command": "BENCH_PROMPT=11 BENCH_RUNS=3 bench/run.py <binary> 7"
+        },
+        {
+            "system": "llama.cpp f32, prompt lookup (draft 64)",
+            "threads": 7,
+            "phase": "gen",
+            "prompt": 0,
+            "tokens_per_second": 594.358,
+            "command": "llama-lookup -m weights/gpt2/gpt2-f32.gguf -p <prompt 0> -n 128 -t 7 --temp 0 -ngl 0 --spec-draft-n-max 64"
+        },
+        {
+            "system": "llama.cpp f32, prompt lookup (draft 64)",
+            "threads": 7,
+            "phase": "gen",
+            "prompt": 1,
+            "tokens_per_second": 834.415,
+            "command": "llama-lookup -m weights/gpt2/gpt2-f32.gguf -p <prompt 1> -n 128 -t 7 --temp 0 -ngl 0 --spec-draft-n-max 64"
+        },
+        {
+            "system": "llama.cpp f32, prompt lookup (draft 64)",
+            "threads": 7,
+            "phase": "gen",
+            "prompt": 2,
+            "tokens_per_second": 844.228,
+            "command": "llama-lookup -m weights/gpt2/gpt2-f32.gguf -p <prompt 2> -n 128 -t 7 --temp 0 -ngl 0 --spec-draft-n-max 64"
+        },
+        {
+            "system": "llama.cpp f32, prompt lookup (draft 64)",
+            "threads": 7,
+            "phase": "gen",
+            "prompt": 3,
+            "tokens_per_second": 186.749,
+            "command": "llama-lookup -m weights/gpt2/gpt2-f32.gguf -p <prompt 3> -n 128 -t 7 --temp 0 -ngl 0 --spec-draft-n-max 64"
+        },
+        {
+            "system": "llama.cpp f32, prompt lookup (draft 64)",
+            "threads": 7,
+            "phase": "gen",
+            "prompt": 4,
+            "tokens_per_second": 555.966,
+            "command": "llama-lookup -m weights/gpt2/gpt2-f32.gguf -p <prompt 4> -n 128 -t 7 --temp 0 -ngl 0 --spec-draft-n-max 64"
+        },
+        {
+            "system": "llama.cpp f32, prompt lookup (draft 64)",
+            "threads": 7,
+            "phase": "gen",
+            "prompt": 5,
+            "tokens_per_second": 113.786,
+            "command": "llama-lookup -m weights/gpt2/gpt2-f32.gguf -p <prompt 5> -n 128 -t 7 --temp 0 -ngl 0 --spec-draft-n-max 64"
+        },
+        {
+            "system": "llama.cpp f32, prompt lookup (draft 64)",
+            "threads": 7,
+            "phase": "gen",
+            "prompt": 6,
+            "tokens_per_second": 477.761,
+            "command": "llama-lookup -m weights/gpt2/gpt2-f32.gguf -p <prompt 6> -n 128 -t 7 --temp 0 -ngl 0 --spec-draft-n-max 64"
+        },
+        {
+            "system": "llama.cpp f32, prompt lookup (draft 64)",
+            "threads": 7,
+            "phase": "gen",
+            "prompt": 7,
+            "tokens_per_second": 585.821,
+            "command": "llama-lookup -m weights/gpt2/gpt2-f32.gguf -p <prompt 7> -n 128 -t 7 --temp 0 -ngl 0 --spec-draft-n-max 64"
+        },
+        {
+            "system": "llama.cpp f32, prompt lookup (draft 64)",
+            "threads": 7,
+            "phase": "gen",
+            "prompt": 8,
+            "tokens_per_second": 243.133,
+            "command": "llama-lookup -m weights/gpt2/gpt2-f32.gguf -p <prompt 8> -n 128 -t 7 --temp 0 -ngl 0 --spec-draft-n-max 64"
+        },
+        {
+            "system": "llama.cpp f32, prompt lookup (draft 64)",
+            "threads": 7,
+            "phase": "gen",
+            "prompt": 9,
+            "tokens_per_second": 518.196,
+            "command": "llama-lookup -m weights/gpt2/gpt2-f32.gguf -p <prompt 9> -n 128 -t 7 --temp 0 -ngl 0 --spec-draft-n-max 64"
+        },
+        {
+            "system": "llama.cpp f32, prompt lookup (draft 64)",
+            "threads": 7,
+            "phase": "gen",
+            "prompt": 10,
+            "tokens_per_second": 135.792,
+            "command": "llama-lookup -m weights/gpt2/gpt2-f32.gguf -p <prompt 10> -n 128 -t 7 --temp 0 -ngl 0 --spec-draft-n-max 64"
+        },
+        {
+            "system": "llama.cpp f32, prompt lookup (draft 64)",
+            "threads": 7,
+            "phase": "gen",
+            "prompt": 11,
+            "tokens_per_second": 504.87,
+            "command": "llama-lookup -m weights/gpt2/gpt2-f32.gguf -p <prompt 11> -n 128 -t 7 --temp 0 -ngl 0 --spec-draft-n-max 64"
         }
     ]
 }
