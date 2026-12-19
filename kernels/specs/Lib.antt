@@ -1,5 +1,5 @@
 -- What the kernels' f32 values stand for in the Spec.
-from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌^◌
+from Prim.Native.Nat use ℕ, suc, ◌*◌, ◌+◌, ◌<◌, ◌^◌
 from Prim.Native.Nat use ◌≤◌ as ◌≤ℕ◌
 from native.List use get_or, length
 from reals.Field.CompleteField use abs
@@ -187,6 +187,40 @@ NearRowsAt xs ws n f k ys = (u : ℕ) → u < k → NearDot xs 0 1 ws ((f + u) *
 abbrev pub RowAcc : (xs ws : List Float) (o i : ℕ) (a : Float) → Type 0
 RowAcc xs ws o i a =
     IsFinite a × (real a -ℝ dot_upto xs 0 1 ws o 1 i ≤± tol1 i (dot_size xs 0 1 ws o 1 i))
+
+-- ---- A dot product in eight lanes
+
+-- The tolerance of k terms in lanes that d additions joined: a fused multiply-add costs 2·u of
+-- the sizes and an eighth of a tiny, an addition u of the sizes and an eighth of a tiny.
+abbrev pub lane_tol : ℕ → ℕ → ℝ → ℝ
+lane_tol k d s = whole 2 *ℝ (whole k +ℝ 𝟙) *ℝ unit *ℝ s +ℝ (whole k +ℝ whole d) *ℝ eighth
+
+-- Lane q after k steps holds the terms q, q + 8, …, q + 8(k − 1) of xs against the row of ws
+-- from o.
+abbrev pub LaneAcc : (xs ws : List Float) (o q k : ℕ) (a : Float) → Type 0
+LaneAcc xs ws o q k a =
+    IsFinite a × (real a -ℝ dot_upto xs q 8 ws (o + q) 8 k ≤± lane_tol k 0 (dot_size xs q 8 ws (o + q) 8 k))
+
+-- v holds entries i to i + 7 of xs.
+abbrev pub Loaded : (xs : List Float) (i : ℕ) (v : List Float) → Type 0
+Loaded xs i v = (length v ≡ 8) × ((q : ℕ) → q < 8 → get_or v q zero ≡ get_or xs (i + q) zero)
+
+-- Eight lanes after k steps, each as LaneAcc says.
+abbrev pub LanesAt : (xs ws : List Float) (o k : ℕ) (v : List Float) → Type 0
+LanesAt xs ws o k v = (length v ≡ 8) × ((q : ℕ) → q < 8 → LaneAcc xs ws o q k (get_or v q zero))
+
+-- The values of the first c lanes after k steps, and the sums of their sizes.
+abbrev pub lanes_value : (xs ws : List Float) (o k c : ℕ) → ℝ
+lanes_value xs ws o k c = sum (λ q. dot_upto xs q 8 ws (o + q) 8 k) c
+
+abbrev pub lanes_size : (xs ws : List Float) (o k c : ℕ) → ℝ
+lanes_size xs ws o k c = sum (λ q. dot_size xs q 8 ws (o + q) 8 k) c
+
+-- a holds lanes 0 to c after k steps, added in order by c additions.
+abbrev pub PartAcc : (xs ws : List Float) (o k c : ℕ) (a : Float) → Type 0
+PartAcc xs ws o k c a =
+    IsFinite a
+      × (real a -ℝ lanes_value xs ws o k (suc c) ≤± lane_tol (suc c * k) c (lanes_size xs ws o k (suc c)))
 
 -- ---- a against columns of a matrix whose rows are sb apart
 

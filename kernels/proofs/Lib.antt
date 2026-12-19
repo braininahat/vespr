@@ -10,6 +10,7 @@ pub mod Mix
 pub mod From
 pub mod Seg
 pub mod Multi
+pub mod Lanes
 
 from Rattle.kernels.crate.needs use
     dot_cols-loop-j-preserved-goal, dot_cols-loop-k-preserved-goal, dot_cols-returns-clause-near-goal
@@ -88,7 +89,7 @@ from Rattle.kernels.crate.needs use
     segs8-loop-k-preserved-goal, segs8-in_bounds-w-goal, segs8-in_bounds-w-2-goal, segs8-in_bounds-w-3-goal,
     segs8-in_bounds-w-4-goal, segs8-in_bounds-w-5-goal, segs8-in_bounds-w-6-goal, segs8-in_bounds-w-7-goal,
     segs8-in_bounds-w-8-goal, segs1-loop-k-preserved-goal,
-    rows4-loop-i-init-goal, rows4-loop-i-preserved-goal, rows4-returns-clause-near-goal, rows4-returns-clause-kept-goal,
+    rows4-loop-i-preserved-goal, rows4-returns-clause-near-goal, rows4-returns-clause-kept-goal,
     put_bias-loop-j-preserved-goal, put_zero-loop-j-preserved-goal
 from Rattle.kernels.crate.proofs.Seg use seg_start
 from Rattle.kernels.specs use DenseAcc
@@ -96,6 +97,15 @@ from Rattle.kernels.crate.proofs.Multi use put_new, got_at, put_in, racc_next, r
 from Rattle.kernels.crate.proofs.Cols use AccAt
 from Rattle.kernels.specs use NearDot, Near4, SameOut
 from Rattle.lemmas.specs.Prelude use subst₂
+from Rattle.kernels.crate.needs use
+    fma8-overflow_add-wv-goal, fma8-index-requires-goal, fma8-returns-clause-acc-goal,
+    rows4-loop-k-init-goal, rows4-fma8-v0-requires-clause-load-goal, rows4-fma8-v1-requires-clause-load-goal,
+    rows4-fma8-v2-requires-clause-load-goal, rows4-fma8-v3-requires-clause-load-goal
+from Rattle.kernels.crate.proofs.Lanes use lanes_step, lanes_zero, loaded, w_room, part_start, part_next, part_end
+from Rattle.kernels.crate.needs use sum8-loop-q-init-goal, sum8-loop-q-preserved-goal, sum8-returns-clause-acc-goal
+from Rattle.kernels.specs use LaneAcc, PartAcc, RowAcc
+from Rattle.kernels.crate.proofs.Seg use got
+from Prim.Native.Nat use suc, ◌-◌
 
 pub dense_one-loop-i-init {𝓁} : dense_one-loop-i-init-goal {𝓁}
 dense_one-loop-i-init known =
@@ -1874,13 +1884,6 @@ segs1-loop-k-preserved known =
       known.args.ys.old known.mul_add-ys.result kk lt lk kinv.1 kinv.2 kinv.3 h in
     (omega, both.0, both.1, both.2)
 
-pub rows4-loop-i-init {𝓁} : rows4-loop-i-init-goal {𝓁}
-rows4-loop-i-init known =
-    let x = known.args.x.now in
-    let w = known.args.w.now in
-    (omega, known.len-n.ensures.value, acc_start x w known.args.o, acc_start x w known.r1.result,
-      acc_start x w known.r2.result, acc_start x w known.r3.result)
-
 pub rows4-loop-i-preserved {𝓁} : rows4-loop-i-preserved-goal {𝓁}
 rows4-loop-i-preserved known =
     let inv = known.loop-i.invariant in
@@ -1890,8 +1893,8 @@ rows4-loop-i-preserved known =
     let n = known.len-n.result in
     let nl = inv.1 in
     let i = known.loop-i.i in
-    let i' = known.i.result in
-    let ii = known.i.is in
+    let i' = known.i-2.result in
+    let ii = known.i-2.is in
     let lt = known.loop-i-test.is in
     let vx = known.element-x.value in
     let gx = known.element-x.is in
@@ -1999,3 +2002,127 @@ put_zero-loop-j-preserved known =
     let p = put_new (λ q v. SegOne x w m r q 0 0 v) m o j known.j.result known.loop-j.ys known.args.ys.old
       zero jj lt lk inv.1 inv.2 (seg_start x w m r j) in
     (omega, p.0, p.1)
+
+-- ---- Eight lanes: sum8, fma8, and rows4's vector loop
+
+pub sum8-loop-q-init {𝓁} : sum8-loop-q-init-goal {𝓁}
+sum8-loop-q-init known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let o = known.args.o in
+    let k = known.args.k in
+    let nz = known.if-k-eq0.is in
+    let arr = known.to_array-a.result in
+    let l8 = known.to_array-a.range-length in
+    let la : 0 < length arr = omega in
+    let e0 : get_or known.args.v 0 zero ≡ known.element-a.value =
+      ap (λ l. get_or l 0 zero) (sym known.to_array-a.ensures.value)
+      ∙ got arr 0 known.element-a.value la known.element-a.is in
+    let lane = subst (λ a. LaneAcc x w o 0 k a) e0 (known.requires.acc.1 0 omega) in
+    let e : 0 ≡ 1 - 1 = omega in
+    (omega, omega, omega,
+      subst (λ c. PartAcc x w o k c known.element-a.value) e (part_start x w o k known.element-a.value lane))
+
+pub sum8-loop-q-preserved {𝓁} : sum8-loop-q-preserved-goal {𝓁}
+sum8-loop-q-preserved known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let o = known.args.o in
+    let k = known.args.k in
+    let inv = known.loop-q.invariant in
+    let q = known.loop-q.q in
+    let lo = inv.0 in
+    let k1 = inv.2 in
+    let lt = known.loop-q-test.is in
+    let qq = known.q.is in
+    let room : 8 * k ≤ length x = known.requires.unnamed-1 in
+    let arr = known.to_array-a.result in
+    let l8 = known.to_array-a.range-length in
+    let la : q < length arr = omega in
+    let eq : get_or known.args.v q zero ≡ known.element-a-2.value =
+      ap (λ l. get_or l q zero) (sym known.to_array-a.ensures.value)
+      ∙ got arr q known.element-a-2.value la known.element-a-2.is in
+    let eq1 : q ≡ suc (q - 1) = omega in
+    let lane : LaneAcc x w o (suc (q - 1)) k known.element-a-2.value =
+      subst₂ (λ c a. LaneAcc x w o c k a) eq1 eq (known.requires.acc.1 q lt) in
+    let next =
+      part_next x w o k (q - 1) known.loop-q.s known.element-a-2.value known.requires.fits room k1 omega
+        inv.3 lane in
+    let ec : suc (q - 1) ≡ known.q.result - 1 = omega in
+    (omega, omega, k1, subst₂ (λ c s. PartAcc x w o k c s) ec (sym known.s.is) next)
+
+pub sum8-returns-clause-acc {𝓁} : sum8-returns-clause-acc-goal {𝓁}
+sum8-returns-clause-acc known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let o = known.args.o in
+    let k = known.args.k in
+    elim known.if-k-eq0.branch
+      [ | inl way ↦
+          let z = way.if-k-eq0.is in
+          let e : 0 ≡ 8 * k = omega in
+          subst₂ (λ i a. RowAcc x w o i a) e (sym way.value-is) (acc_start x w o)
+      | inr way ↦
+          let inv = way.loop-q.invariant in
+          let ge = way.loop-q-test.is in
+          let le = inv.1 in
+          let e7 : way.loop-q.q - 1 ≡ 7 = omega in
+          let p7 = subst (λ c. PartAcc x w o k c way.loop-q.s) e7 inv.3 in
+          subst (λ a. RowAcc x w o (8 * k) a) (sym way.value-is) (part_end x w o k way.loop-q.s p7) ]
+
+pub fma8-overflow_add-wv {𝓁} : fma8-overflow_add-wv-goal {𝓁}
+fma8-overflow_add-wv known =
+    let room : 8 * known.args.k + 8 ≤ length known.args.x.now = known.requires.unnamed-1 in
+    let wr = w_room known.args.x.now known.args.w.now known.args.o known.args.k known.requires.fits room in
+    let wl = known.ranges.w-length in
+    omega
+
+pub fma8-index-requires {𝓁} : fma8-index-requires-goal {𝓁}
+fma8-index-requires known =
+    let room : 8 * known.args.k + 8 ≤ length known.args.x.now = known.requires.unnamed-1 in
+    let wr = w_room known.args.x.now known.args.w.now known.args.o known.args.k known.requires.fits room in
+    let g : known.args.o + 8 * known.args.k ≤ length known.args.w.now = omega in
+    g
+
+pub fma8-returns-clause-acc {𝓁} : fma8-returns-clause-acc-goal {𝓁}
+fma8-returns-clause-acc known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let o = known.args.o in
+    let k = known.args.k in
+    let room : 8 * k + 8 ≤ length x = known.requires.unnamed-1 in
+    let lw = loaded w (o + 8 * k) known.index.result.now known.from_slice-wv.result known.index.ensures.value
+      known.from_slice-wv.ensures.value known.from_slice-wv.range-length in
+    lanes_step x w o k known.args.xv known.from_slice-wv.result known.args.v known.mul_add.result
+      known.requires.fits room known.requires.load lw known.ranges.v-length known.mul_add.range-length
+      known.mul_add.ensures.value known.requires.acc
+
+pub rows4-loop-k-init {𝓁} : rows4-loop-k-init-goal {𝓁}
+rows4-loop-k-init known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    (omega, known.len-n.ensures.value,
+      lanes_zero x w known.args.o known.splat-v0.result known.splat-v0.ensures.value,
+      lanes_zero x w known.r1.result known.splat-v1.result known.splat-v1.ensures.value,
+      lanes_zero x w known.r2.result known.splat-v2.result known.splat-v2.ensures.value,
+      lanes_zero x w known.r3.result known.splat-v3.result known.splat-v3.ensures.value)
+
+pub rows4-fma8-v0-requires-clause-load {𝓁} : rows4-fma8-v0-requires-clause-load-goal {𝓁}
+rows4-fma8-v0-requires-clause-load known =
+    loaded known.args.x.now (8 * known.loop-k.k) known.index.result.now known.from_slice-xv.result
+      known.index.ensures.value known.from_slice-xv.ensures.value known.from_slice-xv.range-length
+
+pub rows4-fma8-v1-requires-clause-load {𝓁} : rows4-fma8-v1-requires-clause-load-goal {𝓁}
+rows4-fma8-v1-requires-clause-load known =
+    loaded known.args.x.now (8 * known.loop-k.k) known.index.result.now known.from_slice-xv.result
+      known.index.ensures.value known.from_slice-xv.ensures.value known.from_slice-xv.range-length
+
+pub rows4-fma8-v2-requires-clause-load {𝓁} : rows4-fma8-v2-requires-clause-load-goal {𝓁}
+rows4-fma8-v2-requires-clause-load known =
+    loaded known.args.x.now (8 * known.loop-k.k) known.index.result.now known.from_slice-xv.result
+      known.index.ensures.value known.from_slice-xv.ensures.value known.from_slice-xv.range-length
+
+pub rows4-fma8-v3-requires-clause-load {𝓁} : rows4-fma8-v3-requires-clause-load-goal {𝓁}
+rows4-fma8-v3-requires-clause-load known =
+    loaded known.args.x.now (8 * known.loop-k.k) known.index.result.now known.from_slice-xv.result
+      known.index.ensures.value known.from_slice-xv.ensures.value known.from_slice-xv.range-length

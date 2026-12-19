@@ -74,7 +74,7 @@ generate = record {
     (now.i ≤ now.n) × (length now.out ≡ now.i) × InVocab now.out × Continues now.w.now now.prompt.now now.out
       × (now.pos ≡ length now.prompt.now - 1 + now.i) × AllRowsFit now.cache now.pos
       × Ready now.w.now (joined_at now.prompt.now now.out) now.pos now.cache
-      × (0 < now.width) × (now.width ≤ 4);
+      × (0 < now.width) × (now.width ≤ 8);
   loop-i-measure = λ now. now.n - now.i;
   loop-go = λ now.
     (now.j ≤ length now.d) × (now.i ≡ now.i-initial + now.j) × (now.pos ≡ now.pos-initial + now.j)

@@ -2,6 +2,9 @@
 
 #![targets("x86_64-linux")]
 
+use core::simd::Simd;
+use core::simd::num::StdFloat;
+
 /// Output j of a dense layer with n inputs and m outputs: Σᵢ x[i] w[i·m + j] + b[j].
 #[total]
 pub fn dense_one<level l>(x: &[f32], w: &[f32], b: &[f32], m: usize, j: usize) -> f32
@@ -901,9 +904,54 @@ where
     }
 }
 
+/// Eight lanes of a dot product of x with the row of w from o, one step on: lane q gains
+/// x[8k + q] · w[o + 8k + q], so after k steps it holds the terms whose index is q modulo 8.
+/// The caller loads x[8k] to x[8k + 7] into xv, once for all its rows.
+#[total]
+#[inline]
+pub fn fma8<level l>(x: &[f32], w: &[f32], o: usize, k: usize, xv: Simd<f32, 8>, v: Simd<f32, 8>) -> Simd<f32, 8>
+where
+    l >= 1,
+    logic l
+    requires { 8 * k + 8 ≤ length x.now }
+    requires fits { specs.DotFits x.now 0 1 w.now o 1 (length x.now) }
+    requires load { specs.Loaded x.now (8 * k) xv }
+    requires acc { specs.LanesAt x.now w.now o k v }
+    ensures acc { specs.LanesAt x.now w.now o (k + 1) result }
+{
+    let wv = Simd::<f32, 8>::from_slice(&w[o + 8 * k..]);
+    xv.mul_add(wv, v)
+}
+
+/// The eight lanes after k steps, added: the first 8k terms of the dot product.
+#[total]
+#[inline]
+pub fn sum8<level l>(x: &[f32], w: &[f32], o: usize, k: usize, v: Simd<f32, 8>) -> f32
+where
+    l >= 1,
+    logic l
+    requires { 8 * k ≤ length x.now }
+    requires fits { specs.DotFits x.now 0 1 w.now o 1 (length x.now) }
+    requires acc { specs.LanesAt x.now w.now o k v }
+    ensures acc { specs.RowAcc x.now w.now o (8 * k) result }
+{
+    if k == 0 {
+        0.0f32
+    } else {
+        let a = v.to_array();
+        let mut s = a[0];
+        let mut q = 1;
+        while q < 8 {
+            s = s + a[q];
+            q += 1;
+        }
+        s
+    }
+}
+
 /// The four rows of w from o, each n = x.len() long, against x: entry at + q of ys becomes
-/// Σᵢ x[i] · w[o + q·n + i], with the fused multiply-adds of `dot`. Entries outside at to at + 3
-/// stay as they were.
+/// Σᵢ x[i] · w[o + q·n + i], within the tolerance of `dot`. Eight lanes of fused multiply-adds
+/// take the terms eight at a time, and those left over go one at a time.
 #[total]
 pub fn rows4<level l>(x: &[f32], w: &[f32], o: usize, ys: &mut [f32], at: usize)
 where
@@ -919,11 +967,24 @@ where
     let r1 = o + n;
     let r2 = o + 2 * n;
     let r3 = o + 3 * n;
-    let mut a0 = 0.0f32;
-    let mut a1 = 0.0f32;
-    let mut a2 = 0.0f32;
-    let mut a3 = 0.0f32;
-    let mut i = 0;
+    let mut v0 = Simd::<f32, 8>::splat(0.0f32);
+    let mut v1 = Simd::<f32, 8>::splat(0.0f32);
+    let mut v2 = Simd::<f32, 8>::splat(0.0f32);
+    let mut v3 = Simd::<f32, 8>::splat(0.0f32);
+    let mut k = 0;
+    while 8 * k + 8 <= n {
+        let xv = Simd::<f32, 8>::from_slice(&x[8 * k..]);
+        v0 = fma8(x, w, r0, k, xv, v0);
+        v1 = fma8(x, w, r1, k, xv, v1);
+        v2 = fma8(x, w, r2, k, xv, v2);
+        v3 = fma8(x, w, r3, k, xv, v3);
+        k += 1;
+    }
+    let mut a0 = sum8(x, w, r0, k, v0);
+    let mut a1 = sum8(x, w, r1, k, v1);
+    let mut a2 = sum8(x, w, r2, k, v2);
+    let mut a3 = sum8(x, w, r3, k, v3);
+    let mut i = 8 * k;
     while i < n {
         let xi = x[i];
         a0 = xi.mul_add(w[r0 + i], a0);

@@ -1,0 +1,399 @@
+-- A dot product in eight lanes. Lane q of a vector accumulator takes the terms whose index is q
+-- modulo 8 by fused multiply-adds, and the lanes are added in order at the end.
+--
+-- The lanes' tolerance, lane_tol, charges a term 2·u of the sizes and an eighth of a tiny, and an
+-- addition u of the sizes and an eighth of a tiny: with fewer than 2²² terms, one eighth absorbs
+-- what every rounding may lose to underflow. Eight lanes of k terms each, added, fit the
+-- tolerance tol1 of the same 8k terms summed one at a time.
+
+from Prim.Native.Nat use ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
+from Rattle.kernels.specs use
+    DotFits, IsFinite, LaneAcc, LanesAt, Loaded, PartAcc, RowAcc, at, dot_size, dot_upto, eighth,
+    lane_tol, lanes_size, lanes_value, limit, real, tol1, zero as float_zero
+from Rattle.lemmas.specs.Floats use huge, mul_add_rounds, add_rounds, rounding_error
+from Rattle.lemmas.specs.Prelude use
+    Float, abs, atom, binary32, follows, linear, ap, ap₂, refl, subst, subst₂, sym, whole, whole-add,
+    whole-suc, whole_mono, whole_nonneg, ℕ, ℝ, ℝ_field, ≤±-abs, 𝟘, 𝟙, ◌&◌, ◌*◌, ◌+◌,
+    ◌-◌, ◌/◌, ◌∙◌, ◌≡◌, ◌≤±◌, ◌≤◌, ◌✕◌, of_≡, suc, zero as nat_zero, false, ≤_antisymm
+from RattleIeee.Arithmetic use mul_add
+use RattleIeee.Arithmetic as Ieee
+from RattleIeee.Float use is_nan, canonicalize, nan, inf, fin
+from reals.Field.Sum use sum, sum-split, sum-add, sum-const, sum_nonneg, ≤±-sum
+from reals.Field.FieldLaws use mul-zero
+from native.List use get_or, length, take, drop, replicate, length-replicate, get_or-take, get_or-drop, get_or-map_same, get_or-replicate
+from native.Nat use mul-le-mul_right
+from std.List use List, map
+from Rattle.core.specs.Lemmas.Numbers.Simd use get_or-zip_with3
+from Rattle.core.specs.Numbers.Simd use zip_with3
+from vespr.Faithful use tiny, unit
+from Rattle.kernels.crate.proofs.Dense use abs_nonneg, few, finite_not_nan, partial_le
+from Rattle.kernels.crate.proofs.Dot use zero_real, dot_within
+from Rattle.kernels.crate.proofs.Seg use sum_congr, tiny_eighth
+
+-- ---- Loads and lanes
+
+-- Eight entries loaded from i on.
+pub loaded : (xs : List Float) (i : ℕ) (part v : List Float)
+    → part ≡ drop i xs → v ≡ take 8 part → length v ≡ 8
+    → Loaded xs i v
+loaded xs i part v ep ev lv =
+    (lv, λ q lt.
+        ap (λ l. get_or l q float_zero) ev
+        ∙ get_or-take 8 part q float_zero lt
+        ∙ ap (λ l. get_or l q float_zero) ep
+        ∙ get_or-drop i xs q float_zero
+        ∙ ap (λ j. get_or xs j float_zero) {y = i +ℕ q} omega)
+
+-- A lane that canonicalizes to a number is that number.
+pub canon_plain : (r m : Float) → canonicalize r ≡ m → is_nan m ≡ false → r ≡ m
+canon_plain (nan a b c) m e nn = absurd (cc only (ap is_nan e ∙ nn))
+canon_plain (inf s) m e nn = e
+canon_plain (fin s n d) m e nn = e
+
+-- Lane q of a fused multiply-add of vectors, when it is a number.
+pub lane_fma : (xv wv v r : List Float) (q : ℕ)
+    → q <ℕ 8 → length xv ≡ 8 → length wv ≡ 8 → length v ≡ 8 → length r ≡ 8
+    → map canonicalize r ≡ zip_with3 (mul_add binary32) xv wv v
+    → is_nan (mul_add binary32 (get_or xv q float_zero) (get_or wv q float_zero) (get_or v q float_zero)) ≡ false
+    → get_or r q float_zero
+      ≡ mul_add binary32 (get_or xv q float_zero) (get_or wv q float_zero) (get_or v q float_zero)
+lane_fma xv wv v r q lt lx lw lv lr e nn =
+    canon_plain _ _
+      (sym (get_or-map_same r float_zero q canonicalize omega)
+        ∙ ap (λ l. get_or l q float_zero) e
+        ∙ get_or-zip_with3 (mul_add binary32) xv wv v q float_zero omega omega omega)
+      nn
+
+-- The weights that fma8 loads lie in ws.
+pub w_room : (xs ws : List Float) (o k : ℕ)
+    → DotFits xs 0 1 ws o 1 (length xs) → 8 *ℕ k +ℕ 8 ≤ℕ length xs
+    → o +ℕ 8 *ℕ k +ℕ 8 ≤ℕ length ws
+w_room xs ws o k (fx, fw, bound, count, inside) room =
+    let h = (inside (8 *ℕ k +ℕ 7) omega).1 in
+    omega
+
+-- Lanes 0 to c hold (c + 1)·k terms, fewer than 2²².
+pub few_terms : (c k n : ℕ) → c <ℕ 8 → 8 *ℕ k ≤ℕ n → suc c *ℕ k ≤ℕ n
+few_terms c k n lt le = let m : suc c *ℕ k ≤ℕ 8 *ℕ k = mul-le-mul_right k (omega only lt) in omega
+
+-- ---- Sums by lanes
+
+mod _ where
+  unfolding follows
+
+  -- One of nonnegative terms is at most their sum.
+  pub one_le_sum : (f : ℕ → ℝ) → ((i : ℕ) → 𝟘 ≤ f i) → (q c : ℕ) → q <ℕ c → f q ≤ sum f c
+  unfolding sum
+  one_le_sum f nn q c lt =
+      let up : sum f q + f q ≤ sum f c = partial_le f nn (suc q) c omega in
+      let low : 𝟘 ≤ sum f q = sum_nonneg f q (λ i l. nn i) in
+      linear (up & low) (reify atom)
+
+  -- Lane q takes the terms q, q + 8, …: the eight lanes of k terms take the first 8k.
+  pub sum_lanes : (f : ℕ → ℝ) (k : ℕ) → sum (λ q. sum (λ t. f (q +ℕ t *ℕ 8)) k) 8 ≡ sum f (8 *ℕ k)
+  unfolding sum
+  sum_lanes f nat_zero =
+      let e : 8 *ℕ nat_zero ≡ 0 = omega in
+      sum-const 𝟘 8 ∙ mul-zero (whole 8) ∙ sym (ap (sum f) e)
+  sum_lanes f (suc k) =
+      let g : ℕ → ℝ = λ q. sum (λ t. f (q +ℕ t *ℕ 8)) k in
+      let h : ℕ → ℝ = λ q. f (q +ℕ k *ℕ 8) in
+      let e : 8 *ℕ suc k ≡ 8 *ℕ k +ℕ 8 = omega in
+      let right : sum f (8 *ℕ suc k) ≡ sum f (8 *ℕ k) + sum (λ i. f (8 *ℕ k +ℕ i)) 8 =
+        ap (sum f) e ∙ sum-split f (8 *ℕ k) 8 in
+      let same : sum (λ i. f (8 *ℕ k +ℕ i)) 8 ≡ sum h 8 =
+        sum_congr _ _ 8 (λ i l. let ie : 8 *ℕ k +ℕ i ≡ i +ℕ k *ℕ 8 = omega in ap f ie) in
+      sum-add g h 8 ∙ ap (λ a. a + sum h 8) (sum_lanes f k) ∙ sym (right ∙ ap (λ b. sum f (8 *ℕ k) + b) same)
+
+  -- The eight lanes after k steps hold the first 8k terms, and the sizes of those.
+  pub lanes_all : (xs ws : List Float) (o k : ℕ)
+      → (lanes_value xs ws o k 8 ≡ dot_upto xs 0 1 ws o 1 (8 *ℕ k))
+        × (lanes_size xs ws o k 8 ≡ dot_size xs 0 1 ws o 1 (8 *ℕ k))
+  lanes_all xs ws o k =
+      let F : ℕ → ℝ = λ i. at xs 0 1 i * at ws o 1 i in
+      let term : (q t : ℕ) → at xs q 8 t * at ws (o +ℕ q) 8 t ≡ F (q +ℕ t *ℕ 8) =
+        λ q t.
+          let ix : q +ℕ t *ℕ 8 ≡ 0 +ℕ (q +ℕ t *ℕ 8) *ℕ 1 = omega in
+          let iw : o +ℕ q +ℕ t *ℕ 8 ≡ o +ℕ (q +ℕ t *ℕ 8) *ℕ 1 = omega in
+          ap₂ (λ a b. real (get_or xs a float_zero) * real (get_or ws b float_zero)) ix iw in
+      (sum_congr _ _ 8 (λ q l. sum_congr _ _ k (λ t m. term q t)) ∙ sum_lanes F k,
+        sum_congr _ _ 8 (λ q l. sum_congr _ _ k (λ t m. ap abs (term q t)))
+          ∙ sum_lanes (λ i. abs (F i)) k)
+
+  -- The sizes of a lane's terms, and of every lane's, are nonnegative.
+  pub lane_size_nonneg : (xs ws : List Float) (o q k : ℕ) → 𝟘 ≤ dot_size xs q 8 ws (o +ℕ q) 8 k
+  lane_size_nonneg xs ws o q k =
+      let w = dot_within xs q 8 ws (o +ℕ q) 8 k in linear (w.0 & w.1) (reify atom)
+
+  -- Lane q's sizes are part of the sizes of the first 8k terms.
+  pub lane_size_le : (xs ws : List Float) (o q k : ℕ) → q <ℕ 8
+      → dot_size xs q 8 ws (o +ℕ q) 8 k ≤ dot_size xs 0 1 ws o 1 (8 *ℕ k)
+  lane_size_le xs ws o q k lt =
+      let one = one_le_sum (λ j. dot_size xs j 8 ws (o +ℕ j) 8 k) (λ j. lane_size_nonneg xs ws o j k) q 8 lt in
+      subst (λ S. dot_size xs q 8 ws (o +ℕ q) 8 k ≤ S) (lanes_all xs ws o k).1 one
+
+  -- ---- The arithmetic of one term, one join, and the end
+
+  -- One more term: a, within the tolerance of K terms of size s, takes z with one rounding of
+  -- relative error u and absolute error g, and is within the tolerance of K + 1 terms.
+  pub lane_accumulate : (K K' Dd u g s z a p r P S : ℝ)
+      → (𝟘 ≤ u) × (𝟘 ≤ g) × (𝟘 ≤ s) × (𝟘 ≤ K) × (𝟘 ≤ Dd)
+      → (whole 2 * (K + 𝟙) * u ≤ 𝟙) × (u * (K + Dd + 𝟙) ≤ 𝟙) × (u ≤ 𝟙)
+      → (K' ≡ K + 𝟙) × (P ≡ p + z) × (S ≡ s + abs z)
+      → a - p ≤± whole 2 * (K + 𝟙) * u * s + (K + Dd) * g
+      → r - (z + a) ≤± u * (s + abs z + (whole 2 * (K + 𝟙) * u * s + (K + Dd) * g) + g)
+      → r - P ≤± whole 2 * (K' + 𝟙) * u * S + (K' + Dd) * g
+  lane_accumulate K K' Dd u g s z a p r P S (pu, pg, ps, pK, pd) (small, uE, below) (nK, nP, nS) before step =
+      let size = ≤±-abs z in
+      let pz : 𝟘 ≤ abs z = linear (size.0 & size.1) (reify atom) in
+      let facts =
+        before.0 & before.1 & step.0 & step.1 & size.0 & size.1
+          & pu & pg & ps & pK & pd & pz & small & uE & below
+          & small ✕ (pu ✕ ps) & uE ✕ pg & below ✕ pg & (pK ✕ pu) ✕ pz & pu ✕ pz & pu ✕ ps & pu ✕ pg in
+      subst (λ V. r - P ≤± whole 2 * (V + 𝟙) * u * S + (V + Dd) * g) (sym nK)
+        (subst (λ Q. r - Q ≤± whole 2 * (K + 𝟙 + 𝟙) * u * S + (K + 𝟙 + Dd) * g) (sym nP)
+          (subst (λ Q. r - (p + z) ≤± whole 2 * (K + 𝟙 + 𝟙) * u * Q + (K + 𝟙 + Dd) * g) (sym nS)
+            (linear facts (reify atom), linear facts (reify atom))))
+
+  -- Two parts joined: a1 holds Ka terms joined by Da additions, a2 holds Kb terms joined by Db,
+  -- and their rounded sum holds all of them, joined by one more. Each part has a term, so the
+  -- join's u of the sizes fits in the room that the other part's terms leave.
+  pub lane_join : (Ka Kb Da Db K Dd u g s1 s2 V1 V2 a1 a2 r : ℝ)
+      → (𝟘 ≤ u) × (𝟘 ≤ g) × (𝟘 ≤ s1) × (𝟘 ≤ s2) × (𝟘 ≤ Da) × (𝟘 ≤ Db)
+      → (𝟙 ≤ Ka) × (𝟙 ≤ Kb) × (whole 2 * (Ka + 𝟙) * u ≤ 𝟙) × (whole 2 * (Kb + 𝟙) * u ≤ 𝟙)
+      → (u * (Ka + Da + Kb + Db + 𝟙) ≤ 𝟙)
+      → (K ≡ Ka + Kb) × (Dd ≡ Da + Db + 𝟙)
+      → a1 - V1 ≤± whole 2 * (Ka + 𝟙) * u * s1 + (Ka + Da) * g
+      → a2 - V2 ≤± whole 2 * (Kb + 𝟙) * u * s2 + (Kb + Db) * g
+      → r - (a1 + a2)
+          ≤± u * (s1 + s2 + (whole 2 * (Ka + 𝟙) * u * s1 + (Ka + Da) * g)
+                + (whole 2 * (Kb + 𝟙) * u * s2 + (Kb + Db) * g) + g)
+      → r - (V1 + V2) ≤± whole 2 * (K + 𝟙) * u * (s1 + s2) + (K + Dd) * g
+  lane_join Ka Kb Da Db K Dd u g s1 s2 V1 V2 a1 a2 r (pu, pg, p1, p2, pa, pb) (ka, kb, sa, sb) uE
+      (nK, nD) e1 e2 step =
+      let ka' : 𝟘 ≤ Ka - 𝟙 = linear ka (reify atom) in
+      let kb' : 𝟘 ≤ Kb - 𝟙 = linear kb (reify atom) in
+      let facts =
+        e1.0 & e1.1 & e2.0 & e2.1 & step.0 & step.1 & pu & pg & p1 & p2 & pa & pb & ka & kb & sa & sb & uE
+          & kb' ✕ (pu ✕ p1) & ka' ✕ (pu ✕ p2) & sa ✕ (pu ✕ p1) & sb ✕ (pu ✕ p2) & uE ✕ pg
+          & pu ✕ p1 & pu ✕ p2 & pu ✕ pg in
+      subst (λ Q. r - (V1 + V2) ≤± whole 2 * (Q + 𝟙) * u * (s1 + s2) + (Q + Dd) * g) (sym nK)
+        (subst (λ Q. r - (V1 + V2) ≤± whole 2 * (Ka + Kb + 𝟙) * u * (s1 + s2) + (Ka + Kb + Q) * g)
+          (sym nD) (linear facts (reify atom), linear facts (reify atom)))
+
+  -- The end: N terms joined by seven additions are within the tolerance of N terms one at a time.
+  pub lane_final : (N u g t s V a : ℝ)
+      → (𝟘 ≤ u) × (𝟘 ≤ g) × (𝟘 ≤ s) × (𝟘 ≤ N) × (t ≡ whole 8 * g)
+      → a - V ≤± whole 2 * (N + 𝟙) * u * s + (N + whole 7) * g
+      → a - V ≤± whole 2 * (N + whole 2) * u * s + (N + 𝟙) * t
+  lane_final N u g t s V a (pu, pg, ps, pN, tg) close =
+      let facts = close.0 & close.1 & pu & pg & ps & pN & pu ✕ ps & pN ✕ pg in
+      subst (λ T. a - V ≤± whole 2 * (N + whole 2) * u * s + (N + 𝟙) * T) (sym tg)
+        (linear facts (reify atom), linear facts (reify atom))
+
+  -- ---- The lanes' steps
+
+  -- Before any step: every lane is zero, exactly.
+  pub lanes_zero : (xs ws : List Float) (o : ℕ) (v : List Float)
+      → v ≡ replicate 8 float_zero → LanesAt xs ws o 0 v
+  unfolding sum
+  lanes_zero xs ws o v e =
+      let zr = of_≡ zero_real in
+      let e0 : whole 0 ≡ 𝟘 = ≤_antisymm _ _ (linear tt (reify atom)) (linear tt (reify atom)) in
+      let f = zr & of_≡ e0 in
+      (ap length e ∙ length-replicate 8 float_zero, λ q lt.
+          subst (λ a. LaneAcc xs ws o q 0 a)
+            (sym (ap (λ l. get_or l q float_zero) e ∙ get_or-replicate float_zero float_zero 8 lt))
+            (tt, (linear f (reify atom), linear f (reify atom))))
+
+  -- One fused multiply-add in lane q: the term of index q + 8k.
+  pub lane_step : (xs ws : List Float) (o q k : ℕ) (acc vx vw r : Float)
+      → DotFits xs 0 1 ws o 1 (length xs) → q <ℕ 8 → 8 *ℕ k +ℕ 8 ≤ℕ length xs
+      → get_or xs (q +ℕ k *ℕ 8) float_zero ≡ vx
+      → get_or ws (o +ℕ q +ℕ k *ℕ 8) float_zero ≡ vw
+      → LaneAcc xs ws o q k acc
+      → (is_nan (mul_add binary32 vx vw acc) ≡ false → r ≡ mul_add binary32 vx vw acc)
+      → LaneAcc xs ws o q (suc k) r
+  unfolding sum
+  lane_step xs ws o q k acc vx vw r (fx, fw, bound, count, inside) lq room ex ew (facc, close) result =
+      let n : ℕ = length xs in
+      let lx : q +ℕ k *ℕ 8 <ℕ length xs = omega in
+      let hw = (inside (q +ℕ k *ℕ 8) lx).1 in
+      let lw : o +ℕ q +ℕ k *ℕ 8 <ℕ length ws = omega in
+      let x : Float = get_or xs (q +ℕ k *ℕ 8) float_zero in
+      let w : Float = get_or ws (o +ℕ q +ℕ k *ℕ 8) float_zero in
+      let result' : is_nan (mul_add binary32 x w acc) ≡ false → r ≡ mul_add binary32 x w acc =
+        subst₂ (λ a b. is_nan (mul_add binary32 a b acc) ≡ false → r ≡ mul_add binary32 a b acc)
+          (sym ex) (sym ew) result in
+      let rounds = mul_add_rounds binary32 x w (fx (q +ℕ k *ℕ 8) lx) (fw (o +ℕ q +ℕ k *ℕ 8) lw) acc facc in
+      let z : ℝ = real x * real w in
+      let s : ℝ = dot_size xs q 8 ws (o +ℕ q) 8 k in
+      let p : ℝ = dot_upto xs q 8 ws (o +ℕ q) 8 k in
+      let T : ℝ = lane_tol k 0 s in
+      let within = dot_within xs q 8 ws (o +ℕ q) 8 k in
+      let zabs = ≤±-abs z in
+      let pz = abs_nonneg z in
+      let (small0, below, pu) = few (k +ℕ 1) omega in
+      let ek : k +ℕ 1 ≡ suc k = omega in
+      let e1 : whole (k +ℕ 1) ≡ whole k + 𝟙 = ap whole ek ∙ whole-suc k in
+      let small : whole 2 * (whole k + 𝟙) * unit ≤ 𝟙 = subst (λ c. whole 2 * c * unit ≤ 𝟙) e1 small0 in
+      let wk = whole_mono ℝ k 4194304 omega in
+      let pK = whole_nonneg ℝ k in
+      let e0 : whole 0 ≡ 𝟘 = ≤_antisymm _ _ (linear tt (reify atom)) (linear tt (reify atom)) in
+      let pd : 𝟘 ≤ whole 0 = whole_nonneg ℝ 0 in
+      let S : ℝ = dot_size xs q 8 ws (o +ℕ q) 8 (suc k) in
+      let P : ℝ = dot_upto xs q 8 ws (o +ℕ q) 8 (suc k) in
+      let lane_le : S ≤ dot_size xs 0 1 ws o 1 (8 *ℕ suc k) = lane_size_le xs ws o q (suc k) lq in
+      let grow : dot_size xs 0 1 ws o 1 (8 *ℕ suc k) ≤ dot_size xs 0 1 ws o 1 n =
+        partial_le (λ i. abs (at xs 0 1 i * at ws o 1 i)) (λ i. abs_nonneg _) (8 *ℕ suc k) n omega in
+      let pt : 𝟘 ≤ tiny = linear tt (reify atom) in
+      let pg : 𝟘 ≤ eighth = linear tt (reify atom) in
+      let ps : 𝟘 ≤ s = linear (within.0 & within.1) (reify atom) in
+      let newS : S ≡ s + abs z = ≤_antisymm _ _ (linear tt (reify atom)) (linear tt (reify atom)) in
+      let newP : P ≡ p + z = ≤_antisymm _ _ (linear tt (reify atom)) (linear tt (reify atom)) in
+      let size : ℝ = s + abs z + T in
+      let facts =
+        close.0 & close.1 & within.0 & within.1 & zabs.0 & zabs.1 & pz & small & below & pu
+          & wk & pK & of_≡ e0 & lane_le & grow & bound & of_≡ newS & pt & pg & ps & small ✕ ps & wk ✕ pg in
+      let fits : (z + real acc ≤± size) × (size ≤ whole 2 * huge) =
+        ((linear facts (reify atom), linear facts (reify atom)), linear facts (reify atom)) in
+      let (finite, err) = rounding_error rounds size fits in
+      let same : r ≡ mul_add binary32 x w acc = result' (finite_not_nan _ finite) in
+      let step0 = subst (λ v. real v - (z + real acc) ≤± unit * (size + tiny / 8)) (sym same) err in
+      let step = subst (λ e. real r - (z + real acc) ≤± unit * (size + e)) tiny_eighth step0 in
+      let uE : unit * (whole k + whole 0 + 𝟙) ≤ 𝟙 = linear (wk & of_≡ e0) (reify atom) in
+      (subst IsFinite (sym same) finite,
+        lane_accumulate (whole k) (whole (suc k)) (whole 0) unit eighth s z (real acc) p (real r) P S
+          (pu, pg, ps, pK, pd) (small, uE, below) (whole-suc k, newP, newS) close step)
+
+  -- fma8: every lane takes its term.
+  pub lanes_step : (xs ws : List Float) (o k : ℕ) (xv wv v r : List Float)
+      → DotFits xs 0 1 ws o 1 (length xs) → 8 *ℕ k +ℕ 8 ≤ℕ length xs
+      → Loaded xs (8 *ℕ k) xv → Loaded ws (o +ℕ 8 *ℕ k) wv
+      → length v ≡ 8 → length r ≡ 8
+      → map canonicalize r ≡ zip_with3 (mul_add binary32) xv wv v
+      → LanesAt xs ws o k v
+      → LanesAt xs ws o (k +ℕ 1) r
+  lanes_step xs ws o k xv wv v r fits room (lx, gx) (lw, gw) lv lr e (lv', acc) =
+      let next : suc k ≡ k +ℕ 1 = omega in
+      (lr, λ q lt.
+          let ix : q +ℕ k *ℕ 8 ≡ 8 *ℕ k +ℕ q = omega in
+          let iw : o +ℕ q +ℕ k *ℕ 8 ≡ o +ℕ 8 *ℕ k +ℕ q = omega in
+          let ex : get_or xs (q +ℕ k *ℕ 8) float_zero ≡ get_or xv q float_zero =
+            ap (λ j. get_or xs j float_zero) ix ∙ sym (gx q lt) in
+          let ew : get_or ws (o +ℕ q +ℕ k *ℕ 8) float_zero ≡ get_or wv q float_zero =
+            ap (λ j. get_or ws j float_zero) iw ∙ sym (gw q lt) in
+          subst (λ c. LaneAcc xs ws o q c (get_or r q float_zero)) next
+            (lane_step xs ws o q k (get_or v q float_zero) (get_or xv q float_zero) (get_or wv q float_zero)
+              (get_or r q float_zero) fits lt room ex ew (acc q lt)
+              (lane_fma xv wv v r q lt lx lw lv lr e)))
+
+  -- ---- Adding the lanes
+
+  -- Lane 0 alone.
+  pub part_start : (xs ws : List Float) (o k : ℕ) (a : Float) → LaneAcc xs ws o 0 k a → PartAcc xs ws o k 0 a
+  unfolding sum
+  part_start xs ws o k a (fa, close) =
+      let V : ℝ = dot_upto xs 0 8 ws (o +ℕ 0) 8 k in
+      let S : ℝ = dot_size xs 0 8 ws (o +ℕ 0) 8 k in
+      let ek : suc 0 *ℕ k ≡ k = omega in
+      let e : whole (suc 0 *ℕ k) ≡ whole k = ap whole ek in
+      (fa, subst (λ W. real a - (𝟘 + V) ≤± whole 2 * (W + 𝟙) * unit * (𝟘 + S) + (W + whole 0) * eighth) (sym e)
+             (linear (close.0 & close.1) (reify atom), linear (close.0 & close.1) (reify atom)))
+
+  -- Lane c + 1 added to lanes 0 to c.
+  pub part_next : (xs ws : List Float) (o k c : ℕ) (a b : Float)
+      → DotFits xs 0 1 ws o 1 (length xs) → 8 *ℕ k ≤ℕ length xs → 1 ≤ℕ k → c <ℕ 7
+      → PartAcc xs ws o k c a
+      → LaneAcc xs ws o (suc c) k b
+      → PartAcc xs ws o k (suc c) (Ieee.add binary32 a b)
+  unfolding sum
+  part_next xs ws o k c a b (fx, fw, bound, count, inside) room k1 c7 (fa, c1) (fb, c2) =
+      let n : ℕ = length xs in
+      let V1 : ℝ = lanes_value xs ws o k (suc c) in
+      let s1 : ℝ = lanes_size xs ws o k (suc c) in
+      let V2 : ℝ = dot_upto xs (suc c) 8 ws (o +ℕ suc c) 8 k in
+      let s2 : ℝ = dot_size xs (suc c) 8 ws (o +ℕ suc c) 8 k in
+      let ka : ℕ = suc c *ℕ k in
+      let Ka : ℝ = whole ka in
+      let Kb : ℝ = whole k in
+      let Da : ℝ = whole c in
+      let Db : ℝ = whole 0 in
+      let w1 : V1 ≤± s1 = ≤±-sum _ _ (suc c) (λ j l. dot_within xs j 8 ws (o +ℕ j) 8 k) in
+      let w2 : V2 ≤± s2 = dot_within xs (suc c) 8 ws (o +ℕ suc c) 8 k in
+      let p1 : 𝟘 ≤ s1 = linear (w1.0 & w1.1) (reify atom) in
+      let p2 : 𝟘 ≤ s2 = lane_size_nonneg xs ws o (suc c) k in
+      let part : s1 + s2 ≤ lanes_size xs ws o k 8 =
+        partial_le (λ j. dot_size xs j 8 ws (o +ℕ j) 8 k) (λ j. lane_size_nonneg xs ws o j k) (suc (suc c)) 8 omega in
+      let all : lanes_size xs ws o k 8 ≡ dot_size xs 0 1 ws o 1 (8 *ℕ k) = (lanes_all xs ws o k).1 in
+      let grow : dot_size xs 0 1 ws o 1 (8 *ℕ k) ≤ dot_size xs 0 1 ws o 1 n =
+        partial_le (λ i. abs (at xs 0 1 i * at ws o 1 i)) (λ i. abs_nonneg _) (8 *ℕ k) n room in
+      let tot : s1 + s2 ≤ limit = linear (part & of_≡ all & grow & bound) (reify atom) in
+      let mk : ka ≤ℕ n = few_terms c k n omega room in
+      let ea : ka +ℕ 1 ≡ suc ka = omega in
+      let eb : k +ℕ 1 ≡ suc k = omega in
+      let (sa0, below, pu) = few (ka +ℕ 1) omega in
+      let (sb0, below', pu') = few (k +ℕ 1) omega in
+      let sa : whole 2 * (Ka + 𝟙) * unit ≤ 𝟙 = subst (λ v. whole 2 * v * unit ≤ 𝟙) (ap whole ea ∙ whole-suc ka) sa0 in
+      let sb : whole 2 * (Kb + 𝟙) * unit ≤ 𝟙 = subst (λ v. whole 2 * v * unit ≤ 𝟙) (ap whole eb ∙ whole-suc k) sb0 in
+      let one_a : 1 ≤ℕ ka = omega in
+      let ka1 : 𝟙 ≤ Ka = linear (whole_mono ℝ 1 ka one_a) (reify atom) in
+      let kb1 : 𝟙 ≤ Kb = linear (whole_mono ℝ 1 k k1) (reify atom) in
+      let e0 : whole 0 ≡ 𝟘 = ≤_antisymm _ _ (linear tt (reify atom)) (linear tt (reify atom)) in
+      let ek : suc (suc c) *ℕ k ≡ ka +ℕ k = omega in
+      let nK : whole (suc (suc c) *ℕ k) ≡ Ka + Kb = ap whole ek ∙ whole-add ka k in
+      let nD : whole (suc c) ≡ Da + Db + 𝟙 =
+        whole-suc c ∙ ≤_antisymm _ _ (linear (of_≡ e0) (reify atom)) (linear (of_≡ e0) (reify atom)) in
+      let wa = whole_mono ℝ ka 4194304 omega in
+      let wb = whole_mono ℝ k 4194304 omega in
+      let wc = whole_mono ℝ c 7 omega in
+      let pda = whole_nonneg ℝ c in
+      let pdb = whole_nonneg ℝ 0 in
+      let pKa = whole_nonneg ℝ ka in
+      let pKb = whole_nonneg ℝ k in
+      let pg : 𝟘 ≤ eighth = linear tt (reify atom) in
+      let uE : unit * (Ka + Da + Kb + Db + 𝟙) ≤ 𝟙 = linear (wa & wb & wc & of_≡ e0) (reify atom) in
+      let t1 : ℝ = whole 2 * (Ka + 𝟙) * unit * s1 + (Ka + Da) * eighth in
+      let t2 : ℝ = whole 2 * (Kb + 𝟙) * unit * s2 + (Kb + Db) * eighth in
+      let size : ℝ = s1 + s2 + t1 + t2 in
+      let facts =
+        c1.0 & c1.1 & c2.0 & c2.1 & w1.0 & w1.1 & w2.0 & w2.1 & p1 & p2 & tot & sa & sb & pg & pu
+          & sa ✕ p1 & sb ✕ p2 & wa & wb & wc & of_≡ e0 & pKa & pKb & pda & pdb
+          & pKa ✕ pg & pKb ✕ pg & pda ✕ pg & pdb ✕ pg & wa ✕ pg & wb ✕ pg & wc ✕ pg in
+      let fits : (real a + real b ≤± size) × (size ≤ whole 2 * huge) =
+        ((linear facts (reify atom), linear facts (reify atom)), linear facts (reify atom)) in
+      let rounds = add_rounds binary32 a b fa fb in
+      let (finite, err) = rounding_error rounds size fits in
+      let rr : Float = Ieee.add binary32 a b in
+      let step = subst (λ e. real rr - (real a + real b) ≤± unit * (size + e)) tiny_eighth err in
+      (finite,
+        lane_join Ka Kb Da Db (whole (suc (suc c) *ℕ k)) (whole (suc c)) unit eighth s1 s2 V1 V2 (real a) (real b)
+          (real rr) (pu, pg, p1, p2, pda, pdb) (ka1, kb1, sa, sb) uE (nK, nD) c1 c2 step)
+
+  -- All eight lanes: the first 8k terms, within the tolerance of summing them one at a time.
+  pub part_end : (xs ws : List Float) (o k : ℕ) (a : Float)
+      → PartAcc xs ws o k 7 a → RowAcc xs ws o (8 *ℕ k) a
+  part_end xs ws o k a (fa, close) =
+      let e8 : suc 7 ≡ 8 = omega in
+      let all = lanes_all xs ws o k in
+      let V : ℝ = dot_upto xs 0 1 ws o 1 (8 *ℕ k) in
+      let S : ℝ = dot_size xs 0 1 ws o 1 (8 *ℕ k) in
+      let N : ℝ = whole (8 *ℕ k) in
+      let ek : suc 7 *ℕ k ≡ 8 *ℕ k = omega in
+      let c8 : real a - V ≤± whole 2 * (N + 𝟙) * unit * S + (N + whole 7) * eighth =
+        subst₂ (λ A B. real a - A ≤± whole 2 * (N + 𝟙) * unit * B + (N + whole 7) * eighth)
+          (ap (lanes_value xs ws o k) e8 ∙ all.0) (ap (lanes_size xs ws o k) e8 ∙ all.1)
+          (subst (λ m. real a - lanes_value xs ws o k (suc 7)
+                         ≤± whole 2 * (whole m + 𝟙) * unit * lanes_size xs ws o k (suc 7)
+                           + (whole m + whole 7) * eighth)
+            ek close) in
+      let ps : 𝟘 ≤ S = let w = dot_within xs 0 1 ws o 1 (8 *ℕ k) in linear (w.0 & w.1) (reify atom) in
+      let pN = whole_nonneg ℝ (8 *ℕ k) in
+      let (sm, below, pu) = few 0 omega in
+      let pg : 𝟘 ≤ eighth = linear tt (reify atom) in
+      let tg : tiny ≡ whole 8 * eighth = ≤_antisymm _ _ (linear tt (reify atom)) (linear tt (reify atom)) in
+      let fin = lane_final N unit eighth tiny S V (real a) (pu, pg, ps, pN, tg) c8 in
+      let e2 : whole (8 *ℕ k +ℕ 2) ≡ N + whole 2 = whole-add (8 *ℕ k) 2 in
+      let e1k : 8 *ℕ k +ℕ 1 ≡ suc (8 *ℕ k) = omega in
+      let e1 : whole (8 *ℕ k +ℕ 1) ≡ N + 𝟙 = ap whole e1k ∙ whole-suc (8 *ℕ k) in
+      (fa, subst₂ (λ A B. real a - V ≤± whole 2 * A * unit * S + B * tiny) (sym e2) (sym e1) fin)

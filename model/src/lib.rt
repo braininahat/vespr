@@ -395,7 +395,7 @@ fn drafts(prompt: &[u32], out: &[u32], pos: usize, here: usize, most: usize) -> 
 }
 
 /// Positions in a pass at most.
-const MAX_WIDTH: usize = 4;
+const MAX_WIDTH: usize = 8;
 
 /// The positions pos to pos + n − 1 for the n tokens there, and the first best after each: by
 /// `position` and `next_token` for one, by `position2` and `next_tokens2` for two, and by
