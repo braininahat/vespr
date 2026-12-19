@@ -1,0 +1,28 @@
+{
+ "commit": "ba2b2746227f6671fe27eb6a97c30013d8e11d36",
+ "parent": "e755e959a920d91560a77412a34a0606197670d3",
+ "subject": "blocks: attention by pairs of heads, one fork per block for qkv, heads and projection",
+ "time_utc": "2026-12-19T00:47:31Z",
+ "tokens_per_second": 109.285,
+ "first_token_seconds": 0.5481,
+ "threads": 7,
+ "tokens": 128,
+ "bench_raw": {
+  "threads": 7,
+  "runs": 5,
+  "tokens": 128,
+  "first_token_seconds": 0.5481,
+  "tokens_per_second": 109.285,
+  "output_bytes": 550
+ },
+ "build_seconds": 4.720651151,
+ "open_goals": 0,
+ "axioms": [],
+ "proof_lines": 21180,
+ "proof_files": 137,
+ "code_lines": 3449,
+ "spec_hash": "ef84d10291f26df4cbf7cdea6d9c3dd6fb1d9d26",
+ "contract_hash": "ad93145925a3a1cc8ff28a103198d9cf3a076ee565c4d7cebc5d0a2726ff3ac8",
+ "notes": [],
+ "gate_version": 1
+}
