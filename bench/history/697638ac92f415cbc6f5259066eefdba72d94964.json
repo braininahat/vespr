@@ -1,0 +1,42 @@
+{
+ "commit": "697638ac92f415cbc6f5259066eefdba72d94964",
+ "parent": "5af5c45acf021fc7f5b8f4f62a4485595f73c749",
+ "subject": "kernels: rows4 in eight f32 lanes; model: passes of up to eight positions",
+ "time_utc": "2026-12-19T12:32:51Z",
+ "tokens_per_second": 393.601,
+ "first_token_seconds": 0.5887,
+ "threads": 7,
+ "tokens": 128,
+ "bench_raw": {
+  "threads": 7,
+  "runs": 5,
+  "tokens": 128,
+  "first_token_seconds": 0.5887,
+  "tokens_per_second": 393.601,
+  "output_bytes": 550,
+  "pairs_base_candidate": [
+   [
+    253.612,
+    415.986
+   ],
+   [
+    236.407,
+    371.216
+   ]
+  ]
+ },
+ "build_seconds": 2.912877875,
+ "open_goals": 0,
+ "axioms": [],
+ "proof_lines": 30967,
+ "proof_files": 158,
+ "code_lines": 6032,
+ "spec_hash": "9dda9f4ef9475c3cd06d64fde116d1fb1f3104ec",
+ "contract_hash": "1540032d42444d3a3219177ed20e881ca40bc4fec1f1b162ff7a7b0a0dd5901c",
+ "notes": [
+  "prompt 5: base 113.827, candidate 134.066 tok/s",
+  "prompt 10: base 102.832, candidate 105.028 tok/s"
+ ],
+ "binary_sha256": "d9d0f6308e0ac400023d4cd9af0986c8936741cad5ac143ee3ec11fea810ce0a",
+ "gate_version": 2
+}

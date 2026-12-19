@@ -1,1 +1,2 @@
 {"candidate": "1a33fd5d7255e52a806029f430d5bce02469ac35", "base": "79248c0fe0b9b7fdcf1f6e8182f7e2d99cbf95bb", "reason": "changed files outside code, proofs and crate specs", "stage": "paths", "time_utc": "2026-12-18T21:52:36Z", "detail": "kernels/BUILD.bazel"}
+{"candidate": "ad4f5a67d93b5f7bf46a9efc316b2ef3e8252cd4", "base": "5af5c45acf021fc7f5b8f4f62a4485595f73c749", "reason": "not faster: 262.273 tok/s vs the base's 258.371 in the same run (pair 1, margin 0.02)", "stage": "speed", "time_utc": "2026-12-19T12:23:36Z", "detail": "pairs: 258.371,262.273"}
