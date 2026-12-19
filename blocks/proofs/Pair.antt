@@ -1,0 +1,323 @@
+-- A pair of heads on one thread: its queries, keys and values, its two heads one after the other,
+-- and the projection's sums over its rows.
+from Prim.Native.Nat use ℕ, ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌-◌ as ◌-ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
+from Rattle.lemmas.specs.Prelude use
+    Float, abs, ap, refl, subst, subst₂, sym, whole, ℝ, ℝ_field, ◌*◌, ◌+◌, ◌∙◌, ◌≡◌, ◌≤◌, ≤_trans, List
+from std.Logic use inl, inr, ◌⊎◌
+from std.List use [], ◌++◌
+from native.List use get_or, length, length-append, get_or-append, get_or-append_right
+from reals.Field.Sum use sum
+from Rattle.kernels.specs use
+    AllFinite, IsFinite, Joined, KeptBelow, NearDenseAll, NearDenseAt, NearDenseOne, NearSeg, PutAt, SegFits, limit, mat,
+    real, seg_size, vec, zero
+from Rattle.layout.specs use Moderate, BlockShaped
+from Rattle.layout.types use Block
+from Rattle.blocks.specs use
+    AttnDone, AttnShare, HeadOn, Kept, OnlyRow, cache_size, MixedUpto, NormedFits, PairHead, QkvFits, SameOutside, Sees, mixed_bound, qkv_bound, row
+from compose.Bounds use prod_le, sum_le_const
+from vespr.Faithful use Near, sum_tol
+from Rattle.blocks.crate.proofs.Sizes use Fits, qkv_sizes
+from Rattle.blocks.crate.proofs.Mlp use act_big, at_out, pick
+
+-- A third of the pair's columns of the first dense layer, read through the slices the code passes.
+pub qkv_fits : (x ws bs ys0 y : List Float) (b : Block) (first : ℕ)
+    → ws ≡ b.attn_w → bs ≡ b.attn_b → length ys0 ≡ 128 → length y ≡ length ys0
+    → NearDenseAt x ws bs (length bs) first (length ys0) y
+    → NormedFits x → BlockShaped b → first +ℕ 128 ≤ℕ 2304
+    → NearDenseAt x b.attn_w b.attn_b 2304 first 128 y × QkvFits y
+qkv_fits x ws bs ys0 y b first ew eb ly lw near input sh room =
+    let mm : length bs ≡ 2304 = ap length eb ∙ sh.3.0 in
+    let near1 : NearDenseAt x ws bs 2304 first 128 y =
+      subst₂ (λ m k. NearDenseAt x ws bs m first k y) mm ly near in
+    let near2 : NearDenseAt x b.attn_w b.attn_b 2304 first 128 y =
+      subst₂ (λ p q. NearDenseAt x p q 2304 first 128 y) ew eb near1 in
+    (near2, at_out x b.attn_w b.attn_b y 768 2304 first 128 (whole 24641) qkv_bound near2 (lw ∙ ly) input sh.2 sh.3
+      room (λ i j hi hj. omega) qkv_sizes.1)
+
+-- The mix of a pair, all 128 entries done.
+pub mixed_fits128 : (m : List Float) → length m ≡ 128 → MixedUpto m 128 → Fits mixed_bound 128 m
+mixed_fits128 m len up = (len, λ k hk. (up k omega).0, λ j hj. (up j hj).1)
+
+-- Rows first to first + count − 1 of the projection, against mixes of at most mixed_bound.
+pub seg_fits_proj : (act ws : List Float) (first count : ℕ) → Fits mixed_bound count act
+    → Moderate (768 *ℕ 768) ws → first +ℕ count ≤ℕ 768
+    → SegFits act ws 768 first
+seg_fits_proj act ws first count (len, fin, small) (wl, wf, wsm) room =
+    (fin, wf, omega, omega,
+      λ j hj.
+        subst (λ k. seg_size act ws 768 first j k ≤ limit) (sym len)
+          (≤_trans _ _ _
+            (sum_le_const _ count (mixed_bound * whole 32)
+              (λ i hi. prod_le (vec act i) (mat 768 ws (first +ℕ i) j) mixed_bound (whole 32) (small i hi)
+                (wsm ((first +ℕ i) *ℕ 768 +ℕ j) omega)))
+            (act_big count omega)),
+      omega)
+
+-- A head's facts hold of any list that has the same entries o to o + 63.
+pub head_on_move : (C ss ps m m' : List Float) (l pos h o o' : ℕ)
+    → ((i : ℕ) → i <ℕ 64 → get_or m' (o' +ℕ i) zero ≡ get_or m (o +ℕ i) zero)
+    → HeadOn C l pos h ss ps m o → HeadOn C l pos h ss ps m' o'
+head_on_move C ss ps m m' l pos h o o' same hd =
+    let T : ℕ → ℝ = λ i. sum_tol (pos +ℕ 1) (sum (λ u. abs (vec ps u * row C l u (2 *ℕ 768 +ℕ (h *ℕ 64 +ℕ i)))) (pos +ℕ 1)) in
+    let V : ℕ → ℝ = λ i. sum (λ u. vec ps u * row C l u (2 *ℕ 768 +ℕ (h *ℕ 64 +ℕ i))) (pos +ℕ 1) in
+    (hd.0, hd.1, λ i hi. subst (λ x. Near (T i) (real x) (V i)) (sym (same i hi)) (hd.2 i hi))
+
+pub head_on_congr : (C ss ps m m' : List Float) (l pos h o : ℕ)
+    → ((i : ℕ) → i <ℕ 64 → get_or m' (o +ℕ i) zero ≡ get_or m (o +ℕ i) zero)
+    → HeadOn C l pos h ss ps m o → HeadOn C l pos h ss ps m' o
+head_on_congr C ss ps m m' l pos h o same hd = head_on_move C ss ps m m' l pos h o o same hd
+
+-- What a head read, from other lists that hold the same entries.
+pub sees_move : (cache C Q K V q k v : List Float) (l pos h O o : ℕ)
+    → ((i : ℕ) → i <ℕ 64 → (get_or Q (O +ℕ i) zero ≡ get_or q (o +ℕ i) zero)
+        × (get_or K (O +ℕ i) zero ≡ get_or k (o +ℕ i) zero) × (get_or V (O +ℕ i) zero ≡ get_or v (o +ℕ i) zero))
+    → Sees cache C l pos h Q K V O → Sees cache C l pos h q k v o
+sees_move cache C Q K V q k v l pos h O o same sees =
+    (sees.0, sees.1,
+      λ i hi. ((sees.2 i hi).0 ∙ (same i hi).0, (sees.2 i hi).1 ∙ (same i hi).1, (sees.2 i hi).2 ∙ (same i hi).2))
+
+-- k entries of a mix, each finite and at most mixed_bound.
+pub fits_of_mixed : (m : List Float) (k : ℕ) → length m ≡ k → MixedUpto m k → Fits mixed_bound k m
+fits_of_mixed m k len up = (len, λ j hj. (up j omega).0, λ j hj. (up j hj).1)
+
+-- Two shares' outputs of a dense layer, side by side.
+pub glue_dense : (x ws bs : List Float) (m f fb ca cb : ℕ) (a bb Q : List Float)
+    → fb ≡ f +ℕ ca → length a ≡ ca → length bb ≡ cb → Joined a bb Q
+    → NearDenseAt x ws bs m f ca a → NearDenseAt x ws bs m fb cb bb
+    → NearDenseAt x ws bs m f (ca +ℕ cb) Q
+glue_dense x ws bs m f fb ca cb a bb Q efb la lb jq na nb = λ u hu.
+    let hu' : u <ℕ length a +ℕ length bb = omega in
+    elim (pick a bb Q u jq hu') [
+      | inl p ↦
+          let w = p.0 in
+          subst (λ v. NearDenseOne x ws bs m (f +ℕ u) v) (sym p.1) (na u omega)
+      | inr p ↦
+          let w = p.0 in
+          let g = p.1 in
+          let e : fb +ℕ (u -ℕ length a) ≡ f +ℕ u = omega in
+          subst₂ (λ r v. NearDenseOne x ws bs m r v) e (sym p.2) (nb (u -ℕ length a) omega) ]
+
+-- Two shares' mixes, side by side.
+pub glue_mixed : (a bb M : List Float) (ca cb : ℕ) → length a ≡ ca → length bb ≡ cb → Joined a bb M
+    → MixedUpto a ca → MixedUpto bb cb → MixedUpto M (ca +ℕ cb)
+glue_mixed a bb M ca cb la lb jm ua ub = λ j hj.
+    let hj' : j <ℕ length a +ℕ length bb = omega in
+    elim (pick a bb M j jm hj') [
+      | inl p ↦
+          let w = p.0 in
+          subst (λ v. IsFinite v × (abs (real v) ≤ mixed_bound)) (sym p.1) (ua j omega)
+      | inr p ↦
+          let w = p.0 in
+          subst (λ v. IsFinite v × (abs (real v) ≤ mixed_bound)) (sym p.2) (ub (j -ℕ length a) omega) ]
+
+-- Pair t and the pairs after it, glued: their columns side by side, their heads' lists one after
+-- the other, and their sums joined by one more addition.
+pub glue_attn : (x : List Float) (b : Block) (cache : List Float) (l pos t c d : ℕ)
+    (lq lk lv : List Float) (ls lw : List (List Float)) (lm lp : List Float)
+    (hq hk hv : List Float) (hs hw : List (List Float)) (hm hp : List Float)
+    (Q K V : List Float) (S W : List (List Float)) (M P : List Float)
+    → AttnShare x b cache l pos t 1 0 lq lk lv ls lw lm lp
+    → AttnShare x b cache l pos (t +ℕ 1) c d hq hk hv hs hw hm hp
+    → Joined lq hq Q → Joined lk hk K → Joined lv hv V → Joined lm hm M
+    → S ≡ ls ++ hs → W ≡ lw ++ hw
+    → length P ≡ 768
+    → NearSeg M b.proj_w 768 (t *ℕ 128) (length M) (d +ℕ 1) P
+    → AttnShare x b cache l pos t (c +ℕ 1) (d +ℕ 1) Q K V S W M P
+glue_attn x b cache l pos t c d lq lk lv ls lw lm lp hq hk hv hs hw hm hp Q K V S W M P lo hi jq jk jv jm es ew lP seg =
+    let a0 = lo.0 in
+    let a1 = lo.1 in
+    let a2 = lo.2 in
+    let a6 = lo.6 in
+    let a7 = lo.7 in
+    let a8 = lo.8 in
+    let b0 = hi.0 in
+    let b1 = hi.1 in
+    let b2 = hi.2 in
+    let b6 = hi.6 in
+    let b7 = hi.7 in
+    let b8 = hi.8 in
+    let q0 = jq.0 in
+    let k0 = jk.0 in
+    let v0 = jv.0 in
+    let m0 = jm.0 in
+    let lQ : length Q ≡ (c +ℕ 1) *ℕ 128 = omega in
+    let lK : length K ≡ (c +ℕ 1) *ℕ 128 = omega in
+    let lV : length V ≡ (c +ℕ 1) *ℕ 128 = omega in
+    let lM : length M ≡ (c +ℕ 1) *ℕ 128 = omega in
+    let s0 : length S ≡ length ls +ℕ length hs = ap length es ∙ length-append ls hs in
+    let w0 : length W ≡ length lw +ℕ length hw = ap length ew ∙ length-append lw hw in
+    let lS : length S ≡ (c +ℕ 1) *ℕ 2 = omega in
+    let lW : length W ≡ (c +ℕ 1) *ℕ 2 = omega in
+    let ec : 1 *ℕ 128 +ℕ c *ℕ 128 ≡ (c +ℕ 1) *ℕ 128 = omega in
+    let ws = b.attn_w in
+    let bs = b.attn_b in
+    let nq = glue_dense x ws bs 2304 (t *ℕ 128) ((t +ℕ 1) *ℕ 128) (1 *ℕ 128) (c *ℕ 128) lq hq Q omega a0 b0 jq lo.3 hi.3 in
+    let nk = glue_dense x ws bs 2304 (768 +ℕ t *ℕ 128) (768 +ℕ (t +ℕ 1) *ℕ 128) (1 *ℕ 128) (c *ℕ 128) lk hk K omega a1 b1 jk
+      lo.4 hi.4 in
+    let nv = glue_dense x ws bs 2304 (1536 +ℕ t *ℕ 128) (1536 +ℕ (t +ℕ 1) *ℕ 128) (1 *ℕ 128) (c *ℕ 128) lv hv V omega a2 b2 jv
+      lo.5 hi.5 in
+    let um = glue_mixed lm hm M (1 *ℕ 128) (c *ℕ 128) a8 b8 jm lo.10 hi.10 in
+    let heads : (g : ℕ) → g <ℕ (c +ℕ 1) *ℕ 2 → (C : List Float) → Sees cache C l pos (t *ℕ 2 +ℕ g) Q K V (g *ℕ 64)
+        → HeadOn C l pos (t *ℕ 2 +ℕ g) (get_or S g []) (get_or W g []) M (g *ℕ 64) = λ g hg C sees.
+      let cases : (g <ℕ 2) ⊎ (2 ≤ℕ g) = omega in
+      elim cases [
+        | inl low ↦
+            let same : (i : ℕ) → i <ℕ 64
+                → (get_or Q (g *ℕ 64 +ℕ i) zero ≡ get_or lq (g *ℕ 64 +ℕ i) zero)
+                  × (get_or K (g *ℕ 64 +ℕ i) zero ≡ get_or lk (g *ℕ 64 +ℕ i) zero)
+                  × (get_or V (g *ℕ 64 +ℕ i) zero ≡ get_or lv (g *ℕ 64 +ℕ i) zero) = λ i hi'.
+              (jq.1 (g *ℕ 64 +ℕ i) omega, jk.1 (g *ℕ 64 +ℕ i) omega, jv.1 (g *ℕ 64 +ℕ i) omega) in
+            let hd = lo.12 g omega C (sees_move cache C Q K V lq lk lv l pos (t *ℕ 2 +ℕ g) (g *ℕ 64) (g *ℕ 64) same sees) in
+            let moved = head_on_move C (get_or ls g []) (get_or lw g []) lm M l pos (t *ℕ 2 +ℕ g) (g *ℕ 64) (g *ℕ 64)
+              (λ i hi'. jm.1 (g *ℕ 64 +ℕ i) omega) hd in
+            let eS : get_or S g [] ≡ get_or ls g [] = ap (λ z. get_or z g []) es ∙ get_or-append ls hs [] g omega in
+            let eW : get_or W g [] ≡ get_or lw g [] = ap (λ z. get_or z g []) ew ∙ get_or-append lw hw [] g omega in
+            subst₂ (λ p r. HeadOn C l pos (t *ℕ 2 +ℕ g) p r M (g *ℕ 64)) (sym eS) (sym eW) moved
+        | inr high ↦
+            let g' : ℕ = g -ℕ 2 in
+            let eh : (t +ℕ 1) *ℕ 2 +ℕ g' ≡ t *ℕ 2 +ℕ g = omega in
+            let at : (i : ℕ) → length lq +ℕ (g' *ℕ 64 +ℕ i) ≡ g *ℕ 64 +ℕ i = λ i. omega in
+            let atk : (i : ℕ) → length lk +ℕ (g' *ℕ 64 +ℕ i) ≡ g *ℕ 64 +ℕ i = λ i. omega in
+            let atv : (i : ℕ) → length lv +ℕ (g' *ℕ 64 +ℕ i) ≡ g *ℕ 64 +ℕ i = λ i. omega in
+            let atm : (i : ℕ) → length lm +ℕ (g' *ℕ 64 +ℕ i) ≡ g *ℕ 64 +ℕ i = λ i. omega in
+            let same : (i : ℕ) → i <ℕ 64
+                → (get_or Q (g *ℕ 64 +ℕ i) zero ≡ get_or hq (g' *ℕ 64 +ℕ i) zero)
+                  × (get_or K (g *ℕ 64 +ℕ i) zero ≡ get_or hk (g' *ℕ 64 +ℕ i) zero)
+                  × (get_or V (g *ℕ 64 +ℕ i) zero ≡ get_or hv (g' *ℕ 64 +ℕ i) zero) = λ i hi'.
+              (ap (λ z. get_or Q z zero) (sym (at i)) ∙ jq.2 (g' *ℕ 64 +ℕ i) omega,
+                ap (λ z. get_or K z zero) (sym (atk i)) ∙ jk.2 (g' *ℕ 64 +ℕ i) omega,
+                ap (λ z. get_or V z zero) (sym (atv i)) ∙ jv.2 (g' *ℕ 64 +ℕ i) omega) in
+            let sees1 = sees_move cache C Q K V hq hk hv l pos (t *ℕ 2 +ℕ g) (g *ℕ 64) (g' *ℕ 64) same sees in
+            let sees2 = subst (λ H. Sees cache C l pos H hq hk hv (g' *ℕ 64)) (sym eh) sees1 in
+            let hd = hi.12 g' omega C sees2 in
+            let hd' = subst (λ H. HeadOn C l pos H (get_or hs g' []) (get_or hw g' []) hm (g' *ℕ 64)) eh hd in
+            let moved = head_on_move C (get_or hs g' []) (get_or hw g' []) hm M l pos (t *ℕ 2 +ℕ g) (g' *ℕ 64) (g *ℕ 64)
+              (λ i hi'. ap (λ z. get_or M z zero) (sym (atm i)) ∙ jm.2 (g' *ℕ 64 +ℕ i) omega) hd' in
+            let es' : g -ℕ length ls ≡ g' = omega in
+            let ew' : g -ℕ length lw ≡ g' = omega in
+            let eS : get_or S g [] ≡ get_or hs g' [] =
+              ap (λ z. get_or z g []) es ∙ get_or-append_right ls hs [] g omega ∙ ap (λ k. get_or hs k []) es' in
+            let eW : get_or W g [] ≡ get_or hw g' [] =
+              ap (λ z. get_or z g []) ew ∙ get_or-append_right lw hw [] g omega ∙ ap (λ k. get_or hw k []) ew' in
+            subst₂ (λ p r. HeadOn C l pos (t *ℕ 2 +ℕ g) p r M (g *ℕ 64)) (sym eS) (sym eW) moved
+      ] in
+    (lQ, lK, lV,
+      subst (λ k. NearDenseAt x ws bs 2304 (t *ℕ 128) k Q) ec nq,
+      subst (λ k. NearDenseAt x ws bs 2304 (768 +ℕ t *ℕ 128) k K) ec nk,
+      subst (λ k. NearDenseAt x ws bs 2304 (1536 +ℕ t *ℕ 128) k V) ec nv,
+      lS, lW, lM, lP,
+      subst (λ k. MixedUpto M k) ec um,
+      subst (λ k. NearSeg M b.proj_w 768 (t *ℕ 128) k (d +ℕ 1) P) lM seg,
+      heads)
+
+
+-- The pair: its queries, keys and values, its two heads, the first kept by the second, and the
+-- projection's sums over its rows.
+pub pair_done : (x : List Float) (b : Block) (cache : List Float) (l pos t : ℕ) (q k v : List Float)
+    (s1 w1 s2 w2 : List (List Float)) (m1 m2 part : List Float)
+    → NearDenseAt x b.attn_w b.attn_b 2304 (t *ℕ 128) 128 q × QkvFits q
+    → NearDenseAt x b.attn_w b.attn_b 2304 (768 +ℕ t *ℕ 128) 128 k × QkvFits k
+    → NearDenseAt x b.attn_w b.attn_b 2304 (1536 +ℕ t *ℕ 128) 128 v × QkvFits v
+    → length s1 ≡ 1 → length w1 ≡ 1 → length s2 ≡ 2 → length w2 ≡ 2
+    → Kept s1 s2 → Kept w1 w2
+    → length m1 ≡ 128 → SameOutside m1 m2 64 64 → length m2 ≡ 128 → MixedUpto m2 128
+    → PairHead cache l pos t 0 q k v s1 w1 m1
+    → PairHead cache l pos t 1 q k v s2 w2 m2
+    → length part ≡ 768 → NearSeg m2 b.proj_w 768 (t *ℕ 128) 128 0 part
+    → AttnShare x b cache l pos t 1 0 q k v s2 w2 m2 part
+pair_done x b cache l pos t q k v s1 w1 s2 w2 m1 m2 part fq fk fv ls1 lw1 ls2 lw2 ks kw lm1 same lm2 up h0 h1 lp seg =
+    let P : ℕ → Type 0 = λ g. (C : List Float) → Sees cache C l pos (t *ℕ 2 +ℕ g) q k v (g *ℕ 64)
+      → HeadOn C l pos (t *ℕ 2 +ℕ g) (get_or s2 g []) (get_or w2 g []) m2 (g *ℕ 64) in
+    let p0 : P 0 = λ C sees.
+      let hd = h0 C sees in
+      let moved = head_on_congr C (get_or s1 0 []) (get_or w1 0 []) m1 m2 l pos (t *ℕ 2 +ℕ 0) (0 *ℕ 64)
+        (λ i hi. same.1 (0 *ℕ 64 +ℕ i) omega (inl omega)) hd in
+      subst₂ (λ a c. HeadOn C l pos (t *ℕ 2 +ℕ 0) a c m2 (0 *ℕ 64)) (sym (ks 0 omega)) (sym (kw 0 omega)) moved in
+    (fq.1.0, fk.1.0, fv.1.0, fq.0, fk.0, fv.0, ls2, lw2, lm2, lp, up, seg,
+      λ g hg.
+        let cases : (g ≡ 0) ⊎ (g ≡ 1) = omega in
+        elim cases [
+          | inl e0 ↦ subst P (sym e0) p0
+          | inr e1 ↦ subst P (sym e1) h1
+        ])
+
+-- ---- All six pairs
+
+-- The row of queries, keys and values that three copies make.
+pub qkv_rows : (y1 y1' y2 y2' y3 q k v : List Float)
+    → length q ≡ 768 → length k ≡ 768 → length v ≡ 768
+    → y1' ≡ y1 → y2' ≡ y2
+    → PutAt y1 0 q → PutAt y2 768 k → KeptBelow y1' y2 768 → PutAt y3 1536 v → KeptBelow y2' y3 1536
+    → ((j : ℕ) → j <ℕ 768 → get_or y3 j zero ≡ get_or q j zero)
+      × ((j : ℕ) → j <ℕ 768 → get_or y3 (768 +ℕ j) zero ≡ get_or k j zero)
+      × ((j : ℕ) → j <ℕ 768 → get_or y3 (1536 +ℕ j) zero ≡ get_or v j zero)
+qkv_rows y1 y1' y2 y2' y3 q k v lq lk lv e1 e2 pq pk k2 pv k3 =
+    (λ j hj.
+      let e0 : j ≡ 0 +ℕ j = omega in
+      k3 j omega ∙ ap (λ z. get_or z j zero) e2 ∙ k2 j hj ∙ ap (λ z. get_or z j zero) e1
+        ∙ ap (λ z. get_or y1 z zero) e0 ∙ pq j omega,
+      λ j hj. k3 (768 +ℕ j) omega ∙ ap (λ z. get_or z (768 +ℕ j) zero) e2 ∙ pk j omega,
+      λ j hj. pv j omega)
+
+-- The six pairs' work, as attention's facts.
+pub attn_done : (x : List Float) (b : Block) (cache : List Float) (l pos : ℕ)
+    (q k v : List Float) (scores weights : List (List Float)) (mixed part qkv attended : List Float)
+    → AttnShare x b cache l pos 0 6 5 q k v scores weights mixed part
+    → length qkv ≡ 2304
+    → ((j : ℕ) → j <ℕ 768 → get_or qkv j zero ≡ get_or q j zero)
+    → ((j : ℕ) → j <ℕ 768 → get_or qkv (768 +ℕ j) zero ≡ get_or k j zero)
+    → ((j : ℕ) → j <ℕ 768 → get_or qkv (1536 +ℕ j) zero ≡ get_or v j zero)
+    → length attended ≡ 768 → NearDenseAll mixed b.proj_w b.proj_b 768 attended
+    → AttnDone x b cache l pos qkv mixed attended scores weights
+attn_done x b cache l pos q k v scores weights mixed part qkv attended sh lq eq ek ev la near =
+    let ws = b.attn_w in
+    let bs = b.attn_b in
+    let near_qkv : NearDenseAll x ws bs 2304 qkv = λ j hj.
+      let c1 : (j <ℕ 768) ⊎ (768 ≤ℕ j) = omega in
+      elim c1 [
+        | inl a ↦
+            let e : 0 *ℕ 128 +ℕ j ≡ j = omega in
+            subst₂ (λ r val. NearDenseOne x ws bs 2304 r val) e (sym (eq j a)) (sh.3 j omega)
+        | inr a ↦
+            let c2 : (j <ℕ 1536) ⊎ (1536 ≤ℕ j) = omega in
+            elim c2 [
+              | inl c ↦
+                  let j' : ℕ = j -ℕ 768 in
+                  let e : 768 +ℕ 0 *ℕ 128 +ℕ j' ≡ j = omega in
+                  let e' : j ≡ 768 +ℕ j' = omega in
+                  let val : get_or qkv j zero ≡ get_or k j' zero =
+                    ap (λ z. get_or qkv z zero) e' ∙ ek j' omega in
+                  subst₂ (λ r w. NearDenseOne x ws bs 2304 r w) e (sym val) (sh.4 j' omega)
+              | inr c ↦
+                  let j' : ℕ = j -ℕ 1536 in
+                  let e : 1536 +ℕ 0 *ℕ 128 +ℕ j' ≡ j = omega in
+                  let e' : j ≡ 1536 +ℕ j' = omega in
+                  let val : get_or qkv j zero ≡ get_or v j' zero =
+                    ap (λ z. get_or qkv z zero) e' ∙ ev j' omega in
+                  subst₂ (λ r w. NearDenseOne x ws bs 2304 r w) e (sym val) (sh.5 j' omega)
+            ]
+      ] in
+    (lq, near_qkv, sh.8, sh.10, la, near,
+      λ C fit rows row h hh.
+        let base : ℕ = (l *ℕ 1024 +ℕ pos) *ℕ 2304 in
+        let same : (i : ℕ) → i <ℕ 64
+            → (get_or C (base +ℕ (h *ℕ 64 +ℕ i)) zero ≡ get_or q (h *ℕ 64 +ℕ i) zero)
+              × (get_or C (base +ℕ (768 +ℕ (h *ℕ 64 +ℕ i))) zero ≡ get_or k (h *ℕ 64 +ℕ i) zero)
+              × (get_or C (base +ℕ (2 *ℕ 768 +ℕ (h *ℕ 64 +ℕ i))) zero ≡ get_or v (h *ℕ 64 +ℕ i) zero) = λ i hi.
+          let e2 : 2 *ℕ 768 +ℕ (h *ℕ 64 +ℕ i) ≡ 1536 +ℕ (h *ℕ 64 +ℕ i) = omega in
+          (row (h *ℕ 64 +ℕ i) omega ∙ eq (h *ℕ 64 +ℕ i) omega,
+            row (768 +ℕ (h *ℕ 64 +ℕ i)) omega ∙ ek (h *ℕ 64 +ℕ i) omega,
+            ap (λ z. get_or C (base +ℕ z) zero) e2
+              ∙ row (1536 +ℕ (h *ℕ 64 +ℕ i)) omega ∙ ev (h *ℕ 64 +ℕ i) omega) in
+        let e : h ≡ 0 *ℕ 2 +ℕ h = omega in
+        let sees : Sees cache C l pos (0 *ℕ 2 +ℕ h) q k v (h *ℕ 64) =
+          subst (λ H. Sees cache C l pos H q k v (h *ℕ 64)) e (fit, rows, same) in
+        let hd = sh.12 h omega C sees in
+        subst (λ H. HeadOn C l pos H (get_or scores h []) (get_or weights h []) mixed (h *ℕ 64)) (sym e) hd)
+
+-- After the copy, block l's rows below pos are as they were.
+pub rows_below : (old new : List Float) (l pos : ℕ) → l <ℕ 12 → pos <ℕ 1024 → length old ≡ cache_size
+    → OnlyRow old new l pos
+    → (u j : ℕ) → u <ℕ pos → j <ℕ 2304
+    → get_or new ((l *ℕ 1024 +ℕ u) *ℕ 2304 +ℕ j) zero ≡ get_or old ((l *ℕ 1024 +ℕ u) *ℕ 2304 +ℕ j) zero
+rows_below old new l pos hl hp lo only u j hu hj = only.1 ((l *ℕ 1024 +ℕ u) *ℕ 2304 +ℕ j) omega (inl omega)

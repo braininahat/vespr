@@ -2,27 +2,28 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌-◌, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
-from native.List use length
-from Rattle.blocks.crate.given use head-given, block-given
-from Rattle.blocks.specs use CopiedUpto, HeadsUpto, MixedUpto, MixUpto, SameOutside, ScoresUpto
+from native.List use get_or, length
+from Rattle.blocks.crate.given use pair_head-given, block-given
+from Rattle.blocks.specs use CopiedUpto, MixedUpto, MixOn, SameOutside, ScoreOf, Sees, row
+from Rattle.kernels.specs use vec, zero
 from std.Path use ◌≡◌
-from Rattle.blocks.crate.closures use dense_span-closure-2-Value, mlp_span-closure-2-Value
+from Rattle.blocks.crate.closures use attn_span-closure-2-Value, mlp_span-closure-2-Value
 from Rattle.layout.types use Block
 from Rattle.lemmas.specs.Prelude use Float, List
 from RattleOwnership.References use RefValue
 
--- dense_span calls itself through its second closure with one way fewer, so each call is smaller.
-abbrev pub dense_span-size {𝓁}
-    : RefValue (List Float) → RefValue (List Float) → RefValue (List Float) → ℕ → ℕ → ℕ → ℕ
-dense_span-size _ _ _ _ _ ways = 2 * ways + 1
+-- attn_span calls itself through its second closure with the next pair, so each call is smaller.
+abbrev pub attn_span-size {𝓁}
+    : RefValue (List Float) → RefValue Block → RefValue (List Float) → ℕ → ℕ → ℕ → ℕ
+attn_span-size _ _ _ _ _ t = 2 * (6 - t) + 1
 
-abbrev pub dense_span-closure-2-FnOnce-call_once-size {𝓁}
-    : {X W B : Type 0} → Unit {𝓁}
-    → dense_span-closure-2-Value X W B (RefValue ℕ) (RefValue ℕ) (RefValue ℕ) (RefValue ℕ)
+abbrev pub attn_span-closure-2-FnOnce-call_once-size {𝓁}
+    : {X B C : Type 0} → Unit {𝓁}
+    → attn_span-closure-2-Value X B C (RefValue ℕ) (RefValue ℕ) (RefValue ℕ)
     → Unit {0} → ℕ
-dense_span-closure-2-FnOnce-call_once-size _ it _ = 2 * it.ways.now
+attn_span-closure-2-FnOnce-call_once-size _ it _ = 2 * (6 - it.t.now)
 
--- mlp_span likewise.
+-- mlp_span calls itself through its second closure with one way fewer.
 abbrev pub mlp_span-size {𝓁}
     : RefValue (List Float) → RefValue Block → ℕ → ℕ → ℕ → ℕ
 mlp_span-size _ _ _ _ ways = 2 * ways + 1
@@ -33,28 +34,33 @@ abbrev pub mlp_span-closure-2-FnOnce-call_once-size {𝓁}
     → Unit {0} → ℕ
 mlp_span-closure-2-FnOnce-call_once-size _ it _ = 2 * it.ways.now
 
--- Loop u: the first u scores are done. Loop i: the first i entries of the head's part of mixed
--- are done, and nothing else changed.
-abbrev pub head {𝓁} : head-given {𝓁, _}
-head = record {
+-- Loop u: the first u scores, against the cache's keys, are done. Loop w: the first w weights are
+-- copied. Loop i: the first i entries of the head's part of mixed are done, in every cache that
+-- holds what the head read, and nothing else changed.
+abbrev pub pair_head {𝓁} : pair_head-given {𝓁, _}
+pair_head = record {
   loop-u = λ now.
-    (now.u ≤ now.n) × (length now.s ≡ now.n)
-      × ScoresUpto now.cache.now now.l now.pos now.h now.u now.s;
-  loop-u-measure = λ now. now.n - now.u;
+    (now.u ≤ now.pos) × (length now.s ≡ now.n)
+      × ((w : ℕ) → w < now.u
+          → ScoreOf (λ i. vec now.q.now (now.o + i)) (λ i. row now.cache.now now.l w (768 + (now.h * 64 + i)))
+              (get_or now.s w zero));
+  loop-u-measure = λ now. now.pos - now.u;
+  loop-w = λ now.
+    (now.w ≤ now.pos) × (length now.pp ≡ now.pos)
+      × ((z : ℕ) → z < now.w → get_or now.pp z zero ≡ get_or now.p z zero);
+  loop-w-measure = λ now. now.pos - now.w;
   loop-i = λ now.
-    (now.i ≤ 64) × SameOutside now.args.mixed.old now.mixed.old (now.h * 64) 64
-      × MixedUpto now.mixed.old (now.h * 64 + now.i)
-      × MixUpto now.cache.now now.l now.pos now.h now.p now.i now.mixed.old;
+    (now.i ≤ 64) × SameOutside now.args.mixed.old now.mixed.old now.o 64
+      × MixedUpto now.mixed.old (now.o + now.i)
+      × ((C : List Float) → Sees now.cache.now C now.l now.pos now.h now.q.now now.kk.now now.vv.now now.o
+          → MixOn C now.l now.pos now.h now.p now.i now.mixed.old now.o);
   loop-i-measure = λ now. 64 - now.i;
 }
 
--- Loop j: the first j entries of the row are copied. Loop h: the first h heads are done.
+-- Loop j: the first j entries of the row are copied.
 abbrev pub block {𝓁} : block-given {𝓁, _}
 block = record {
   loop-j = λ now.
     (now.j ≤ 2304) × CopiedUpto now.args.cache.old now.cache.old now.qkv now.l now.pos now.j;
   loop-j-measure = λ now. 2304 - now.j;
-  loop-h = λ now.
-    (now.h ≤ 12) × HeadsUpto now.cache.old now.l now.pos now.h now.scores now.weights now.mixed;
-  loop-h-measure = λ now. 12 - now.h;
 }
