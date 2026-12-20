@@ -356,7 +356,9 @@ def test_files():
         b = [CHAR_BYTE.get(c) for c in key]
         assert None not in b, key
         assert v[0] == "num"
-        vocab[tuple(b)] = int("".join(map(chr, v[1])))
+        vid = int("".join(map(chr, v[1])))
+        assert vid < 2**32, f"id {vid} of {key!r} is not below 2^32, so the Spec rejects vocab.json"
+        vocab[tuple(b)] = vid
     ref_vocab, ref_ranks = ST.load_tables()
     assert vocab == ref_vocab, "vocab.json differs from the tokenizer test's reading"
     print(f"vocab.json: {len(vocab)} tokens, ids {min(vocab.values())}..{max(vocab.values())}")

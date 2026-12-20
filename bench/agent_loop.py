@@ -62,21 +62,23 @@ A gate will check your commit and reject it unless ALL of these hold:
 You may change any other code, contract or proof, including the contracts of internal functions,
 as long as the build proves.
 
-Where things stand (this machine, 7 performance cores, 128 tokens): Vespr runs about 700 tokens/s
-on prompt 1 and 140-650 across the 12 prompts. Each pass checks up to 64 drafted positions (the
-tokens that followed the last earlier occurrence of the last one or two tokens) and keeps the
-longest prefix greedy agrees with. llama.cpp f32 on the same cores: 129 tokens/s plain greedy;
-with prompt-lookup drafting it runs about 590 drafting 8 tokens, 800 drafting 32 and 830 drafting
-64 on prompt 1, so llama.cpp is still ahead. Directions with the most payoff:
-(1) make each pass cheaper: the weights are
-500 MB of f32, so a pass is bound by memory bandwidth: read each weight once per pass for every
-position, keep all seven threads busy, avoid allocating per token. The Spec's tolerances hold in
-any order of summation, so blocking and AVX2 are open: Rattle has `Simd<f32, 8>` (see "SIMD" in
-/run/media/varun/hdd-data/repos/rattle/rattle/docs/GUIDE.md and "Vectors" in docs/REFERENCE.md
-there; the lane contracts are in library/core/specs/Numbers/Simd.antt). Today most dot products
-still compile to scalar FMAs (`objdump -d bazel-bin/app/vespr` counts about 520 scalar `vfmadd…ss`
-against about 120 8-lane `vfmadd…ps %ymm`), so explicit 8-lane sums are likely a large win;
-(2) better drafts where the earlier text has no match (prompts 5 and 10), without slowing them. Read docs/PROVING.md before
+Where things stand (this machine, 7 performance cores, 128 tokens): Vespr runs about 950 tokens/s
+on prompt 1 and 190-880 across the 12 prompts (geometric mean about 420). Passes check up to 128
+drafted positions (from the longest earlier match); one- and two-position passes rule out most of
+the vocabulary with int8 bounds and compute the survivors exactly. llama.cpp f32 with 64-token
+prompt lookup on the same cores: about 830 on prompt 1, geometric mean about 380, and it is ahead
+on prompts 0, 4, 6, 7, 9 and 11 (by 10-20%), the prompts where drafts hold less. Directions with
+the most payoff:
+(1) make each pass cheaper, above all one- and two-position passes, which dominate prompts with
+few repeats: the weights are 500 MB of f32, so a pass is bound by memory bandwidth: read each
+weight once per pass for every position, keep all seven threads busy, avoid allocating per token.
+The Spec's tolerances hold in any order of summation, so blocking and AVX2 are open: Rattle has
+`Simd<f32, 8>` (see "SIMD" in /run/media/varun/hdd-data/repos/rattle/rattle/docs/GUIDE.md and
+"Vectors" in docs/REFERENCE.md there; the lane contracts are in
+library/core/specs/Numbers/Simd.antt). Many dot products still compile to scalar FMAs
+(`objdump -d bazel-bin/app/vespr` counts about 640 scalar `vfmadd…ss` against about 200 8-lane
+`vfmadd…ps %ymm`);
+(2) better drafts where the earlier text matches less (prompts 0, 4, 5, 6, 7, 9, 10, 11), without slowing the others; drafts must come from the prompt and generated text alone, never from anything tuned to these prompts. Read docs/PROVING.md before
 writing proofs, and look at how the existing crates are proved (model/proofs/Two.antt proves the
 two-position pass, model/proofs/Nway.antt the n-position one).
 
