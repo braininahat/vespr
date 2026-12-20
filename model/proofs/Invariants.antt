@@ -72,7 +72,10 @@ best_join = record {
 -- k < l within the bound, and the facts of blocks 0 to l − 1.
 abbrev pub position {𝓁} : position-given {𝓁, _}
 position = record {
-  loop-l = λ now. PosLoop now.w.now now.token now.pos now.args.cache.old now.l now.cache.old now.x;
+  loop-l = λ now.
+    PosLoop now.w.now now.token now.pos now.args.cache.old now.l now.cache.old (nth now.xs now.l)
+      × ((k u j : ℕ) → k < 12 → u < now.pos → j < 2304
+          → get_or now.cache.old ((k * 1024 + u) * 2304 + j) zero ≡ get_or now.args.cache.old ((k * 1024 + u) * 2304 + j) zero);
   loop-l-measure = λ now. 12 - now.l;
 }
 

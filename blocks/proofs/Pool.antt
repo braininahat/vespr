@@ -1,0 +1,80 @@
+-- The pass-scoped pool: cells keyed by their job, pushed lists, and shares read back from a cell.
+from native.List use take, take-suc, take-length
+from Prim.Native.Nat use ℕ, suc, ◌+◌ as ◌+ℕ◌, ◌-◌ as ◌-ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
+from Rattle.lemmas.specs.Prelude use Float, ap, subst, subst₂, sym, ◌∙◌, ◌≡◌, List
+from std.Logic use inl, inr, ◌⊎◌
+from std.List use [], ◌++◌, ◌∷◌
+from std.Option use some, some-injective
+from native.List use get_or, get_elem?, get_elem?-eq-get_or, length, length-append, get_or-append, get_or-append_right
+from Rattle.layout.types use Block
+from Rattle.blocks.specs use AttnShare, nth
+from Rattle.blocks.crate.proofs.Heads use pushed_at
+
+-- A cell pushed after n cells that hold key k, itself made from k: all n + 1 hold k.
+pub tie_push : {A : Type 0} (xs zs : List A) (y k : A) (n : ℕ) → zs ≡ xs ++ [ y ] → length xs ≡ n → y ≡ k
+    → ((i : ℕ) → i <ℕ n → get_elem? xs i ≡ some k)
+    → (length zs ≡ n +ℕ 1) × ((i : ℕ) → i <ℕ n +ℕ 1 → get_elem? zs i ≡ some k)
+tie_push xs zs y k n ez len ey tie =
+    let la = length-append xs [ y ] in
+    let lz : length (xs ++ [ y ]) ≡ n +ℕ 1 = omega in
+    (ap length ez ∙ lz,
+      λ i hi.
+        let inside : i <ℕ length (xs ++ [ y ]) = omega in
+        let g = get_elem?-eq-get_or (xs ++ [ y ]) k inside in
+        let cases : (i <ℕ n) ⊎ (i ≡ n) = omega in
+        let at : get_elem? (xs ++ [ y ]) i ≡ some k = elim cases [
+          | inl lo ↦
+              let e1 = get_or-append xs [ y ] k i omega in
+              let ix : i <ℕ length xs = omega in
+              let e2 = get_elem?-eq-get_or xs k ix in
+              g ∙ ap some (e1 ∙ some-injective _ _ (sym e2 ∙ tie i lo))
+          | inr e ↦
+              let e1 = get_or-append_right xs [ y ] k i omega in
+              let z : i -ℕ length xs ≡ 0 = omega in
+              g ∙ ap some (e1 ∙ ap (λ m. get_or [ y ] m k) z ∙ ey)
+        ] in
+        subst (λ Z. get_elem? Z i ≡ some k) (sym ez) at)
+
+-- A copy loop's next step: the copy so far is the first i items, and item i goes on.
+pub take_step : {A : Type 0} (v c c' : List A) (i i' : ℕ) (e : A) → i <ℕ length v → i' ≡ i +ℕ 1
+    → c ≡ take i v → c' ≡ c ++ [ e ] → get_elem? v i ≡ some e → (i' ≤ℕ length v) × (c' ≡ take i' v)
+take_step v c c' i i' e lt ei ec ep ge =
+    let g : get_or v i e ≡ e = some-injective _ _ (sym (get_elem?-eq-get_or v e lt) ∙ ge) in
+    let s : take (suc i) v ≡ take i v ++ [ e ] = take-suc v i e lt ∙ ap (λ w. take i v ++ [ w ]) g in
+    let es : suc i ≡ i' = omega in
+    (omega, ep ∙ ap (λ z. z ++ [ e ]) ec ∙ sym s ∙ ap (λ m. take m v) es)
+
+-- A copy loop that reached the end copied everything.
+pub take_done : {A : Type 0} (v c : List A) (i : ℕ) → i ≤ℕ length v → length v ≤ℕ i → c ≡ take i v → c ≡ v
+take_done v c i le ge ec =
+    let e : i ≡ length v = omega in
+    ec ∙ ap (λ m. take m v) e ∙ take-length v
+
+-- Pushing stream s's list onto the s lists before it, each with its fact (facts in Type 1).
+pub push_with1 : (P : ℕ → List Float → Type 1) (out : List (List Float)) (v : List Float) (s : ℕ)
+    → length out ≡ s → ((t : ℕ) → t <ℕ s → P t (nth out t)) → P s v
+    → (length (out ++ [ v ]) ≡ s +ℕ 1) × ((t : ℕ) → t <ℕ s +ℕ 1 → P t (nth (out ++ [ v ]) t))
+push_with1 P out v s len done now =
+    let la = length-append out [ v ] in
+    (omega,
+      λ t ht.
+        let cases : (t <ℕ s) ⊎ (t ≡ s) = omega in
+        elim cases [
+          | inl lo ↦ subst (λ L. P t L) (sym (get_or-append out [ v ] [] t omega)) (done t lo)
+          | inr e ↦ subst (λ L. P t L) (sym (pushed_at out v t (len ∙ sym e))) (subst (λ k. P k v) (sym e) now)
+        ])
+
+-- A share's facts carry over to equal lists.
+pub share_eq : (x : List Float) (b : Block) (cache : List Float) (l pos t c d : ℕ)
+    (q k v : List Float) (s w : List (List Float)) (m p : List Float)
+    (q' k' v' : List Float) (s' w' : List (List Float)) (m' p' : List Float)
+    → q' ≡ q → k' ≡ k → v' ≡ v → s' ≡ s → w' ≡ w → m' ≡ m → p' ≡ p
+    → AttnShare x b cache l pos t c d q k v s w m p → AttnShare x b cache l pos t c d q' k' v' s' w' m' p'
+share_eq x b cache l pos t c d q k v s w m p q' k' v' s' w' m' p' eq ek ev es ew em ep sh =
+    let s1 = subst (λ z. AttnShare x b cache l pos t c d z k v s w m p) (sym eq) sh in
+    let s2 = subst (λ z. AttnShare x b cache l pos t c d q' z v s w m p) (sym ek) s1 in
+    let s3 = subst (λ z. AttnShare x b cache l pos t c d q' k' z s w m p) (sym ev) s2 in
+    let s4 = subst (λ z. AttnShare x b cache l pos t c d q' k' v' z w m p) (sym es) s3 in
+    let s5 = subst (λ z. AttnShare x b cache l pos t c d q' k' v' s' z m p) (sym ew) s4 in
+    let s6 = subst (λ z. AttnShare x b cache l pos t c d q' k' v' s' w' z p) (sym em) s5 in
+    subst (λ z. AttnShare x b cache l pos t c d q' k' v' s' w' m' z) (sym ep) s6

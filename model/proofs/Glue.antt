@@ -8,7 +8,7 @@ from std.Option use some, some-injective
 from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
 from Rattle.model.specs use
     AllRowsFit, CacheFits, PosFacts, PosLoop, PositionDone, StreamFits, joined_at, qkv_bound, row, stream_bound
-from Rattle.blocks.specs use BlockDone, OnlyRow, RowsFit
+from Rattle.blocks.specs use BlockDone, OnlyRow, RowsFit, PoolLayer, RowIs
 from Rattle.kernels.specs use
     AddFits, AllFinite, DotFits, FirstBest, IsFinite, NearAddAll, NearDot, at, dot_size, dot_upto, from, limit,
     mat, real, tol1, vec, zero
@@ -334,3 +334,35 @@ computed_push w prompt out next n cache x nonempty le (e, prefix, rows, after) =
       prefix_tokens (meaning w) (joined p k g) (joined p k g') n e
         (λ u hu. joined_agree p k g g' (length out) (λ j hj. pushed_below out next j hj) u omega) prefix,
       rows, after)
+
+-- ---- The pass-scoped pool
+
+-- Block l's row put into the cache after the pool ran the twelve blocks: the loop's facts move on to
+-- l + 1, and below pos the cache's floats are still those of cache0.
+pub pool_step : (w : Weights) (token pos l l' : ℕ) (cache0 c0 cache cache' x x' qkv : List Float) (b : Block)
+    → l < 12 → l' ≡ l + 1 → pos < 1024
+    → PosLoop w token pos cache0 l cache x
+    → ((k u j : ℕ) → k < 12 → u < pos → j < 2304
+        → get_or cache ((k * 1024 + u) * 2304 + j) zero ≡ get_or cache0 ((k * 1024 + u) * 2304 + j) zero)
+    → c0 ≡ cache0
+    → b ≡ get_or w.blocks l empty
+    → PoolLayer b c0 l pos qkv x x'
+    → RowsFit cache' l (pos + 1) × OnlyRow cache cache' l pos
+    → RowIs cache' l pos qkv
+    → PosLoop w token pos cache0 l' cache' x'
+      × ((k u j : ℕ) → k < 12 → u < pos → j < 2304
+          → get_or cache' ((k * 1024 + u) * 2304 + j) zero ≡ get_or cache0 ((k * 1024 + u) * 2304 + j) zero)
+pool_step w token pos l l' cache0 c0 cache cache' x x' qkv b hl next hp inv kept ec is lay put rowis =
+    let size : length cache ≡ 28311552 = inv.2.0 in
+    let kept' : (k u j : ℕ) → k < 12 → u < pos → j < 2304
+        → get_or cache' ((k * 1024 + u) * 2304 + j) zero ≡ get_or cache0 ((k * 1024 + u) * 2304 + j) zero =
+      λ k u j hk hu hj.
+        let inside : (k * 1024 + u) * 2304 + j < length cache = omega in
+        let away : ((k * 1024 + u) * 2304 + j < (l * 1024 + pos) * 2304)
+            ⊎ ((l * 1024 + pos) * 2304 + 2304 ≤ (k * 1024 + u) * 2304 + j) = omega in
+        put.1.1 ((k * 1024 + u) * 2304 + j) inside away ∙ kept k u j hk hu hj in
+    let below : (u j : ℕ) → u < pos → j < 2304
+        → get_or cache' ((l * 1024 + u) * 2304 + j) zero ≡ get_or c0 ((l * 1024 + u) * 2304 + j) zero =
+      λ u j hu hj. kept' l u j hl hu hj ∙ ap (λ c. get_or c ((l * 1024 + u) * 2304 + j) zero) (sym ec) in
+    let done : BlockDone b cache' l pos x x' = lay.2 cache' put.0 below rowis in
+    (pos_preserve w token pos l l' cache0 cache cache' x x' b hl next hp inv is put lay.1 done, kept')

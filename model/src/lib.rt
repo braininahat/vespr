@@ -6,7 +6,7 @@
 
 #![targets("x86_64-linux")]
 
-use blocks::{block, block2, block_n, dots_n};
+use blocks::{block2, block_n, blocks_pool, dots_n, put_row};
 use kernels::{add, dot, dots, first_best, put_rows, qrow, qrow2, row1};
 use std::num::MaybeNan;
 use std::num::casts::FloatCast;
@@ -38,9 +38,10 @@ where
 {
     let mut x = vec![0.0f32; 768];
     add(w.wte.as_slice(), token * 768, w.wpe.as_slice(), pos * 768, x.as_mut_slice());
+    let (rows, xs) = blocks_pool(w.blocks.as_slice(), cache.as_slice(), pos, &mut x);
     let mut l = 0;
     while l < 12 {
-        block(&w.blocks[l], cache.as_mut_slice(), l, pos, &mut x);
+        put_row(cache.as_mut_slice(), l, pos, rows[l].as_slice());
         l += 1;
     }
     x

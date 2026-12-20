@@ -23,7 +23,7 @@ pub from Rattle.kernels.specs use NearRowsIn, NearRowsAt, Near4, NearDot, DotFit
 pub from Rattle.kernels.specs use RowsFit as DotRowsFit
 from Rattle.gelu.specs use NearGeluAll
 from Rattle.layout.specs use block_meaning, meaning
-pub from Rattle.layout.specs use BlockShaped, Shaped
+pub from Rattle.layout.specs use BlockShaped, Shaped, empty
 from Rattle.layout.types use Block, Weights
 -- ---- Sizes
 
@@ -437,3 +437,24 @@ QkvIn b x D o = (normed : List Float) × NormedIn x b normed × NearDenseFrom no
 
 abbrev pub RowOf : (b : Block) (cache : List Float) (l pos : ℕ) (x : List Float) → Type 0
 RowOf b cache l pos x = (qkv : List Float) × QkvOf b x qkv × RowIs cache l pos qkv
+
+-- ---- All twelve blocks at a position on one pool
+
+-- Block l at pos from x to y on the pool: row is its row at pos, which no cache need hold yet,
+-- and its facts hold in every cache that has the rows below pos and that row at pos.
+abbrev pub PoolLayer : (b : Block) (cache : List Float) (l pos : ℕ) (row x y : List Float) → Type 1
+PoolLayer b cache l pos row x y =
+    RowFits row × StreamFits (l + 1) y
+      × ((C : List Float) → RowsFit C l (pos + 1)
+          → ((u j : ℕ) → u < pos → j < 2304
+              → get_or C ((l * 1024 + u) * 2304 + j) zero ≡ get_or cache ((l * 1024 + u) * 2304 + j) zero)
+          → RowIs C l pos row
+          → BlockDone b C l pos x y)
+
+-- The twelve blocks at pos took x to y: rows holds their rows at pos and xs the streams entering
+-- each block and after the last.
+abbrev pub PoolDone : (bs : List Block) (cache : List Float) (pos : ℕ) (x y : List Float)
+    (rows xs : List (List Float)) → Type 1
+PoolDone bs cache pos x y rows xs =
+    (length rows ≡ 12) × (length xs ≡ 13) × (nth xs 0 ≡ x) × (nth xs 12 ≡ y)
+      × ((l : ℕ) → l < 12 → PoolLayer (get_or bs l empty) cache l pos (nth rows l) (nth xs l) (nth xs (l + 1)))
