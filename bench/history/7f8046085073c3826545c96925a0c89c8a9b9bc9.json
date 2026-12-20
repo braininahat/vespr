@@ -1,0 +1,42 @@
+{
+ "commit": "7f8046085073c3826545c96925a0c89c8a9b9bc9",
+ "parent": "7e149a467741c096ce3e9dfa5ef7888382f58e15",
+ "subject": "blocks: wide passes write their qkv rows straight into the cache from all seven threads (qkv_window); kernels: register tiles for cols/segs (tile_cols2/1, tile_segs2/1, via cols_chunk/rows_chunk)",
+ "time_utc": "2026-12-20T03:05:02Z",
+ "tokens_per_second": 1202.052,
+ "first_token_seconds": 0.6836,
+ "threads": 7,
+ "tokens": 128,
+ "bench_raw": {
+  "threads": 7,
+  "runs": 5,
+  "tokens": 128,
+  "first_token_seconds": 0.6836,
+  "tokens_per_second": 1202.052,
+  "output_bytes": 550,
+  "pairs_base_candidate": [
+   [
+    1072.891,
+    1164.365
+   ],
+   [
+    835.337,
+    1239.739
+   ]
+  ]
+ },
+ "build_seconds": 2.904520295,
+ "open_goals": 0,
+ "axioms": [],
+ "proof_lines": 39502,
+ "proof_files": 177,
+ "code_lines": 7608,
+ "spec_hash": "9dda9f4ef9475c3cd06d64fde116d1fb1f3104ec",
+ "contract_hash": "1540032d42444d3a3219177ed20e881ca40bc4fec1f1b162ff7a7b0a0dd5901c",
+ "notes": [
+  "prompt 5: base 172.685, candidate 184.826 tok/s",
+  "prompt 10: base 246.832, candidate 252.849 tok/s"
+ ],
+ "binary_sha256": "c241d530a52e5e556416bd632ee579cca0049a731ebf37e3fc57987942f7cab6",
+ "gate_version": 2
+}
