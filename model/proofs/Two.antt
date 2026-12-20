@@ -11,7 +11,8 @@ from Rattle.lemmas.specs.Prelude use ◌≤◌ as ◌≤ℝ◌
 from Rattle.model.specs use
     AllRowsFit, Computed, Continues, InVocab, NextDone, PosFacts, PosLoop, Pos2Loop, PositionDone, Ready, StreamFits,
     joined_at, qkv_bound, row
-from Rattle.blocks.specs use BlockDone, OnlyRows, RowsFit
+from Rattle.blocks.specs use BlockDone, OnlyRows, RowsFit, OnlyRow, RowIs, PoolLayer, PoolLayerZ
+from Rattle.kernels.specs use zero
 from Rattle.kernels.specs use NearAddAll, from, mat, real, vec
 from Rattle.layout.specs use Shaped, block_meaning, empty, meaning
 from Rattle.layout.types use Block, Weights
@@ -173,3 +174,66 @@ pub gen_move : (w : Weights) (prompt : List ℕ) (n : ℕ) (out out' : List ℕ)
 gen_move w prompt n out out' i i' pos pos' C eo ei ep h =
     subst (λ q. GenInv w prompt n q i' pos' C) (sym eo)
       (subst (λ m. GenInv w prompt n out m pos' C) (sym ei) (subst (λ m. GenInv w prompt n out i m C) (sym ep) h))
+
+-- ---- position2 on the pool
+
+-- Block l's rows at pos and pos + 1 put into the cache after the pool ran the twelve blocks at both
+-- positions: the loop's facts move on to l + 1, and below pos the cache's floats are still those
+-- of cache0.
+pub pool2_step : (w : Weights) (token next pos l l' : ℕ)
+    (cache0 c0 cache cache1 cache2 x x' z z' qkv qkvz : List Float) (b : Block)
+    → l < 12 → l' ≡ l + 1 → pos + 1 < 1024
+    → Pos2Loop w token next pos cache0 l cache x z
+    → ((k u j : ℕ) → k < 12 → u < pos → j < 2304
+        → get_or cache ((k * 1024 + u) * 2304 + j) zero ≡ get_or cache0 ((k * 1024 + u) * 2304 + j) zero)
+    → c0 ≡ cache0
+    → b ≡ get_or w.blocks l empty
+    → PoolLayer b c0 l pos qkv x x'
+    → PoolLayerZ b c0 l pos qkv qkvz z z'
+    → RowsFit cache1 l (pos + 1) × OnlyRow cache cache1 l pos
+    → RowIs cache1 l pos qkv
+    → RowsFit cache2 l (pos + 1 + 1) × OnlyRow cache1 cache2 l (pos + 1)
+    → RowIs cache2 l (pos + 1) qkvz
+    → Pos2Loop w token next pos cache0 l' cache2 x' z'
+      × ((k u j : ℕ) → k < 12 → u < pos → j < 2304
+          → get_or cache2 ((k * 1024 + u) * 2304 + j) zero ≡ get_or cache0 ((k * 1024 + u) * 2304 + j) zero)
+pool2_step w token next pos l l' cache0 c0 cache cache1 cache2 x x' z z' qkv qkvz b hl nxt hp inv kept ec is lay layz
+    put1 row1 put2 row2 =
+    let size : length cache ≡ 28311552 = inv.0.2.0 in
+    let o1 = put1.1 in
+    let o2 = put2.1 in
+    let size1 : length cache1 ≡ 28311552 = o1.0 ∙ size in
+    let only : OnlyRows cache cache2 l pos 2 =
+      (o2.0 ∙ o1.0,
+        λ k hk away.
+          let hk1 : k < length cache1 = omega in
+          elim away [
+            | inl a ↦ o2.1 k hk1 (inl omega) ∙ o1.1 k hk (inl a)
+            | inr a ↦ o2.1 k hk1 (inr omega) ∙ o1.1 k hk (inr omega)
+          ]) in
+    let kept' : (k u j : ℕ) → k < 12 → u < pos → j < 2304
+        → get_or cache2 ((k * 1024 + u) * 2304 + j) zero ≡ get_or cache0 ((k * 1024 + u) * 2304 + j) zero =
+      λ k u j hk hu hj.
+        let inside : (k * 1024 + u) * 2304 + j < length cache = omega in
+        let inside1 : (k * 1024 + u) * 2304 + j < length cache1 = omega in
+        let away1 : ((k * 1024 + u) * 2304 + j < (l * 1024 + pos) * 2304)
+            ⊎ ((l * 1024 + pos) * 2304 + 2304 ≤ (k * 1024 + u) * 2304 + j) = omega in
+        let away2 : ((k * 1024 + u) * 2304 + j < (l * 1024 + (pos + 1)) * 2304)
+            ⊎ ((l * 1024 + (pos + 1)) * 2304 + 2304 ≤ (k * 1024 + u) * 2304 + j) = omega in
+        o2.1 ((k * 1024 + u) * 2304 + j) inside1 away2 ∙ o1.1 ((k * 1024 + u) * 2304 + j) inside away1
+          ∙ kept k u j hk hu hj in
+    let below : (u j : ℕ) → u < pos → j < 2304
+        → get_or cache2 ((l * 1024 + u) * 2304 + j) zero ≡ get_or c0 ((l * 1024 + u) * 2304 + j) zero =
+      λ u j hu hj. kept' l u j hl hu hj ∙ ap (λ c. get_or c ((l * 1024 + u) * 2304 + j) zero) (sym ec) in
+    let rowx : RowIs cache2 l pos qkv =
+      λ j hj.
+        let inside1 : (l * 1024 + pos) * 2304 + j < length cache1 = omega in
+        o2.1 ((l * 1024 + pos) * 2304 + j) inside1 (inl omega) ∙ row1 j hj in
+    let e22 : pos + 1 + 1 ≡ pos + 2 = omega in
+    let fit2 : RowsFit cache2 l (pos + 2) = subst (λ n. RowsFit cache2 l n) e22 put2.0 in
+    let fit1 : RowsFit cache2 l (pos + 1) = (put2.0.0, λ u j hu hj. put2.0.1 u j omega hj) in
+    let done : BlockDone b cache2 l pos x x' = lay.2 cache2 fit1 below rowx in
+    let donez : BlockDone b cache2 l (pos + 1) z z' = layz.2 cache2 fit2 below rowx row2 in
+    (pos2_preserve w token next pos l l' cache0 cache cache2 x x' z z' b hl nxt hp inv is (fit2, only) (lay.1, layz.1)
+      done donez,
+      kept')

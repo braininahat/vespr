@@ -96,13 +96,15 @@ mod _ where
         (tt, (linear (tail.0 & of_≡ zero_value) (reify atom), linear (tail.1 & of_≡ zero_value) (reify atom)))
 
   -- Within 10: q = v v, r = kf q, s = r v + v, b = cf s, h = ½ v, t = tanh b, y = h t + h.
+  -- Each of q, r, b, h and the fused s and y is its operation's float wherever that is a number,
+  -- as lanes of vectors are, whose NaNs may differ in their bits.
   pub one_main : (v q r s b h t y : Float) → IsFinite v
       → lt ten32 v ≡ false → lt v minus_ten32 ≡ false
-      → q ≡ mul binary32 v v
-      → r ≡ mul binary32 kf32 q
+      → (is_nan (mul binary32 v v) ≡ false → q ≡ mul binary32 v v)
+      → (is_nan (mul binary32 kf32 q) ≡ false → r ≡ mul binary32 kf32 q)
       → (is_nan (mul_add binary32 r v v) ≡ false → s ≡ mul_add binary32 r v v)
-      → b ≡ mul binary32 cf32 s
-      → h ≡ mul binary32 half32 v
+      → (is_nan (mul binary32 cf32 s) ≡ false → b ≡ mul binary32 cf32 s)
+      → (is_nan (mul binary32 half32 v) ≡ false → h ≡ mul binary32 half32 v)
       → Near32 (Elementary.tanh b) t
       → (is_nan (mul_add binary32 h t h) ≡ false → y ≡ mul_add binary32 h t h)
       → NearGeluOne v y
@@ -123,15 +125,18 @@ mod _ where
       let bA3 : A * A * A ≤ whole 1000 = linear (pA2 ✕ bA & bA2 & pA2) (reify atom) in
       let sizes = pA & bA & pA2 & bA2 & pA3 & bA3 in
       -- q
-      let rq : Rounds binary32 q (X * X) = subst (λ w. Rounds binary32 w (X * X)) (sym eq) (mul_rounds binary32 v v fv fv) in
       let X2 = hX ✕± hX in
+      let mq = mul_rounds binary32 v v fv fv in
+      let qe : q ≡ mul binary32 v v = eq (finite_not_nan _ (rounding_error mq (A * A) (X2, linear sizes (reify atom))).0) in
+      let rq : Rounds binary32 q (X * X) = subst (λ w. Rounds binary32 w (X * X)) (sym qe) mq in
       let (fq, hq) = rounding_error rq (A * A) (X2, linear sizes (reify atom)) in
       -- r
       let kv = multiple (real q) (of_≡ kf_value) in
-      let rr : Rounds binary32 r (real kf32 * real q) =
-        subst (λ w. Rounds binary32 w (real kf32 * real q)) (sym er) (mul_rounds binary32 kf32 q tt fq) in
       let sr : real kf32 * real q ≤± size_r A =
         (linear (kv & hq.0 & hq.1 & X2.0 & X2.1) (reify atom), linear (kv & hq.0 & hq.1 & X2.0 & X2.1) (reify atom)) in
+      let mr = mul_rounds binary32 kf32 q tt fq in
+      let re : r ≡ mul binary32 kf32 q = er (finite_not_nan _ (rounding_error mr (size_r A) (sr, linear sizes (reify atom))).0) in
+      let rr : Rounds binary32 r (real kf32 * real q) = subst (λ w. Rounds binary32 w (real kf32 * real q)) (sym re) mr in
       let (fr, hr0) = rounding_error rr (size_r A) (sr, linear sizes (reify atom)) in
       let hr : real r - kf * real q ≤± unit * (size_r A + tiny / 8) =
         (linear (hr0.0 & kv) (reify atom), linear (hr0.1 & kv) (reify atom)) in
@@ -146,10 +151,11 @@ mod _ where
         subst (λ w. real w - (real r * X + X) ≤± unit * (size_s A + tiny / 8)) (sym se) hs0 in
       -- b
       let cv = multiple (real s) (of_≡ cf_value) in
-      let rb : Rounds binary32 b (real cf32 * real s) =
-        subst (λ w. Rounds binary32 w (real cf32 * real s)) (sym eb) (mul_rounds binary32 cf32 s tt fs) in
       let sb : real cf32 * real s ≤± size_b A =
         (linear (cv & hs.0 & hs.1 & ss.0 & ss.1) (reify atom), linear (cv & hs.0 & hs.1 & ss.0 & ss.1) (reify atom)) in
+      let mb = mul_rounds binary32 cf32 s tt fs in
+      let be : b ≡ mul binary32 cf32 s = eb (finite_not_nan _ (rounding_error mb (size_b A) (sb, linear sizes (reify atom))).0) in
+      let rb : Rounds binary32 b (real cf32 * real s) = subst (λ w. Rounds binary32 w (real cf32 * real s)) (sym be) mb in
       let (fb, hb0) = rounding_error rb (size_b A) (sb, linear sizes (reify atom)) in
       let hb : real b - cf * real s ≤± unit * (size_b A + tiny / 8) =
         (linear (hb0.0 & cv) (reify atom), linear (hb0.1 & cv) (reify atom)) in
@@ -158,9 +164,11 @@ mod _ where
       let harg = arg_error X A (real q) (real r) (real s) (real b) c_exact (hX, pA, bA) (cb.1, cb.2) hq hr hs hb in
       -- h
       let hv = multiple X (of_≡ half_value) in
-      let rh : Rounds binary32 h (real half32 * X) =
-        subst (λ w. Rounds binary32 w (real half32 * X)) (sym eh) (mul_rounds binary32 half32 v tt fv) in
       let sh : real half32 * X ≤± rat (1 // 2) * A = (linear (hv & hX.0) (reify atom), linear (hv & hX.1) (reify atom)) in
+      let mh = mul_rounds binary32 half32 v tt fv in
+      let he : h ≡ mul binary32 half32 v =
+        eh (finite_not_nan _ (rounding_error mh (rat (1 // 2) * A) (sh, linear sizes (reify atom))).0) in
+      let rh : Rounds binary32 h (real half32 * X) = subst (λ w. Rounds binary32 w (real half32 * X)) (sym he) mh in
       let (fh, hh0) = rounding_error rh (rat (1 // 2) * A) (sh, linear sizes (reify atom)) in
       let hh : real h - rat (1 // 2) * X ≤± unit * (rat (1 // 2) * A + tiny / 8) =
         (linear (hh0.0 & hv) (reify atom), linear (hh0.1 & hv) (reify atom)) in

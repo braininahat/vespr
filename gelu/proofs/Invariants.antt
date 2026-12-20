@@ -1,17 +1,34 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
 from native.List use length
-from Rattle.gelu.crate.given use gelu-given
+from Rattle.gelu.crate.given use gelu-given, gelu_lanes-given, gelu8-given
 from Rattle.gelu.specs use NearGeluUpto
 from std.Path use ◌≡◌
 
--- After j trips, the first j outputs are done.
+-- After the eight-lane part and j more trips, the first j outputs are done.
 abbrev pub gelu {𝓁} : gelu-given {𝓁, _}
 gelu = record {
+  loop-j = λ now.
+    (now.j ≤ now.n) × (now.n ≡ length now.y-initial.old) × (now.n ≡ length now.x.now)
+      × NearGeluUpto now.x.now now.j now.y.old;
+  loop-j-measure = λ now. now.n - now.j;
+}
+
+-- After j / 8 trips, the first j outputs are done.
+abbrev pub gelu_lanes {𝓁} : gelu_lanes-given {𝓁, _}
+gelu_lanes = record {
   loop-j = λ now.
     (now.j ≤ now.n) × (now.n ≡ length now.args.y.old) × (now.n ≡ length now.x.now)
       × NearGeluUpto now.x.now now.j now.y.old;
   loop-j-measure = λ now. now.n - now.j;
+}
+
+-- After k lanes, the outputs before j + k are done.
+abbrev pub gelu8 {𝓁} : gelu8-given {𝓁, _}
+gelu8 = record {
+  loop-k = λ now.
+    (now.k ≤ 8) × (length now.args.y.old ≡ length now.x.now) × NearGeluUpto now.x.now (now.j + now.k) now.y.old;
+  loop-k-measure = λ now. 8 - now.k;
 }

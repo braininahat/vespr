@@ -26,12 +26,18 @@ const ROOM: usize = 1 << 20;
 /// bounded number of times on average.
 const LEAST_GROWTH: usize = 1 << 24;
 
-/// Reads the descriptor to its end. `None` if a read fails.
-pub fn read_rest(descriptor: u32) -> Option<Vec<u8>>
+/// A file's buffer starts this big. Zeroed buffers come in new pages, which take memory only once a
+/// read writes to them, so a file of up to 1 GiB (GPT-2's 500 MB of weights) goes straight into its
+/// place: no growth copies it, and no page is zeroed in advance.
+const FILE_ROOM: usize = 1 << 30;
+
+/// Reads the descriptor to its end, into a buffer that starts with `first` bytes. `None` if a read
+/// fails.
+pub fn read_rest(descriptor: u32, first: usize) -> Option<Vec<u8>>
     always io { Own (specs.Reading descriptor io.old) io.log }
     ensures io { specs.ReadRest descriptor io.old io.new result }
 {
-    let mut buffer = Vec::zeroed(2 * ROOM);
+    let mut buffer = Vec::zeroed(first);
     let mut filled = 0;
     loop {
         if buffer.len() - filled < ROOM {
@@ -54,7 +60,7 @@ pub fn read_input() -> Option<Vec<u8>>
     always io { Own (specs.Reading 0 io.old) io.log }
     ensures io { specs.ReadRest 0 io.old io.new result }
 {
-    read_rest(0)
+    read_rest(0, 2 * ROOM)
 }
 
 /// Whether Linux takes it as a path: no zero byte, and fewer than 4096 bytes.
@@ -91,7 +97,7 @@ pub fn read_file(path: &[u8]) -> Option<Vec<u8>>
         return None;
     }
     let descriptor = answer as u32;
-    let bytes = read_rest(descriptor);
+    let bytes = read_rest(descriptor, FILE_ROOM);
     unsafe { linux::close(descriptor) };
     bytes
 }

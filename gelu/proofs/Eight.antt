@@ -1,0 +1,137 @@
+-- gelu8, lane_pick and gelu_lanes: eight entries at a time, each lane as gelu_one.
+from RattleGenerated.Prelude use ThisTarget, inl, inr
+mod Eight ⦃this_target : ThisTarget⦄ where
+
+from Rattle.gelu.crate.needs use
+    lane_pick-returns-goal, gelu8-loop-k-init-goal, gelu8-lane_pick-y-requires-clause-unnamed-1-goal,
+    gelu8-lane_pick-y-requires-clause-lane-goal, gelu8-loop-k-preserved-goal, gelu8-returns-goal,
+    gelu8-returns-clause-done-goal, gelu_lanes-loop-j-init-goal, gelu_lanes-gelu8-requires-clause-unnamed-1-goal,
+    gelu_lanes-gelu8-requires-clause-fits-goal, gelu_lanes-gelu8-requires-clause-done-goal,
+    gelu_lanes-loop-j-preserved-goal, gelu_lanes-returns-goal, gelu_lanes-returns-clause-done-goal
+from Rattle.gelu.crate.proofs.Loop use entry, entry_finite, upto_next
+from Rattle.gelu.crate.proofs.One use one_big, one_small
+from Rattle.gelu.crate.proofs.Lanes use lane_gelu
+from Rattle.gelu.specs use LaneGelu, NearGeluOne, NearGeluUpto
+from Rattle.kernels.specs use zero as float_zero
+from native.List use get_or, length
+from std.Path use ap, subst, subst₂, sym, ◌∙◌, ◌≡◌
+from Prim.Native.Nat use ◌+◌, ◌<◌, ◌≤◌
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub lane_pick-returns {𝓁} : lane_pick-returns-goal {𝓁}
+lane_pick-returns known =
+    let fv = known.requires.unnamed-1 in
+    let v = known.args.v in
+    elim known.if-v-gt.branch
+      [ inl way ↦ one_big v known.if-v-gt.value fv way.if-v-gt.is way.value-is
+      | inr way ↦
+          elim way.if-v-lt.branch
+            [ inl low ↦ one_small v known.if-v-gt.value fv low.if-v-lt.is (way.value-is ∙ low.value-is)
+            | inr mid ↦
+                subst (λ w. NearGeluOne v w) (sym (way.value-is ∙ mid.value-is))
+                  (known.requires.lane way.if-v-gt.is mid.if-v-lt.is) ] ]
+
+-- ---- gelu8
+
+pub gelu8-loop-k-init {𝓁} : gelu8-loop-k-init-goal {𝓁}
+gelu8-loop-k-init known =
+    let p : known.args.j ≡ known.args.j + 0 = omega in
+    (omega, known.requires.unnamed-1.1,
+      subst (λ q. NearGeluUpto known.args.x.now q known.args.y.old) p known.requires.done)
+
+pub gelu8-lane_pick-y-requires-clause-unnamed-1 {𝓁} : gelu8-lane_pick-y-requires-clause-unnamed-1-goal {𝓁}
+gelu8-lane_pick-y-requires-clause-unnamed-1 known =
+    let x = known.args.x.now in
+    let ltk : known.loop-k.k < 8 = known.loop-k-test.is in
+    let room : known.args.j + 8 ≤ length x = known.requires.unnamed-1.0 in
+    let ltx : known.args.j + known.loop-k.k < length x = omega in
+    entry_finite x (known.args.j + known.loop-k.k) known.element-x.value known.requires.fits.0 ltx known.element-x.is
+
+pub gelu8-lane_pick-y-requires-clause-lane {𝓁} : gelu8-lane_pick-y-requires-clause-lane-goal {𝓁}
+gelu8-lane_pick-y-requires-clause-lane known =
+    let x = known.args.x.now in
+    let j = known.args.j in
+    let k = known.loop-k.k in
+    let ltk : k < 8 = known.loop-k-test.is in
+    let room : j + 8 ≤ length x = known.requires.unnamed-1.0 in
+    let lane = lane_gelu x j k known.index.result.now known.from_slice-v.result known.mul-q.result known.splat.result
+      known.mul-r.result known.mul_add-s.result known.splat-2.result known.mul-a.result known.splat-3.result
+      known.mul-h.result known.tanh-t.result known.mul_add-g.result
+      ltk room known.requires.fits.0 known.index.ensures.value known.from_slice-v.ensures.value
+      known.from_slice-v.range-length known.mul-q.range-length known.mul-r.range-length known.mul_add-s.range-length
+      known.mul-a.range-length known.mul-h.range-length known.tanh-t.range-length known.mul_add-g.range-length
+      known.splat.ensures.value known.splat-2.ensures.value known.splat-3.ensures.value
+      known.mul-q.ensures.value known.mul-r.ensures.value known.mul_add-s.ensures.value known.mul-a.ensures.value
+      known.mul-h.ensures.value known.tanh-t.ensures.near known.mul_add-g.ensures.value in
+    let ltx : j + k < length x = omega in
+    let ex : get_or x (j + k) float_zero ≡ known.element-x.value = entry x (j + k) known.element-x.value ltx known.element-x.is in
+    let lanes = known.to_array-lanes.result in
+    let eg : known.mul_add-g.result ≡ lanes = sym known.to_array-lanes.ensures.value in
+    let lg : length lanes ≡ 8 = ap length (sym eg) ∙ known.mul_add-g.range-length in
+    let ltl : k < length lanes = omega only (ltk, lg) in
+    let el : get_or lanes k float_zero ≡ known.element-lanes.value = entry lanes k known.element-lanes.value ltl known.element-lanes.is in
+    subst₂ (λ a b. LaneGelu a b) ex (ap (λ l. get_or l k float_zero) eg ∙ el) lane
+
+pub gelu8-loop-k-preserved {𝓁} : gelu8-loop-k-preserved-goal {𝓁}
+gelu8-loop-k-preserved known =
+    let inv = known.loop-k.invariant in
+    let x = known.args.x.now in
+    let j = known.args.j in
+    let k = known.loop-k.k in
+    let ltk : k < 8 = known.loop-k-test.is in
+    let room : j + 8 ≤ length x = known.requires.unnamed-1.0 in
+    let ltx : j + k < length x = omega in
+    let ly : length known.loop-k.y ≡ length x = known.loop-k.y-keeps_length ∙ inv.1 in
+    let lty : j + k < length known.loop-k.y = subst (λ L. j + k < L) (sym ly) ltx in
+    let kk : known.k.result ≡ k + 1 = known.k.is in
+    let jj : j + known.k.result ≡ j + k + 1 = omega in
+    (omega, inv.1,
+      upto_next x (j + k) known.element-x.value known.loop-k.y known.lane_pick-y.result (j + known.k.result) jj ltx
+        known.element-x.is lty inv.2 known.lane_pick-y.ensures.value)
+
+pub gelu8-returns {𝓁} : gelu8-returns-goal {𝓁}
+gelu8-returns known = ap length known.end-y ∙ known.loop-k.y-keeps_length
+
+pub gelu8-returns-clause-done {𝓁} : gelu8-returns-clause-done-goal {𝓁}
+gelu8-returns-clause-done known =
+    let inv = known.loop-k.invariant in
+    let hi : 8 ≤ known.loop-k.k = known.loop-k-test.is in
+    let kk : known.args.j + known.loop-k.k ≡ known.args.j + 8 = omega in
+    subst₂ (λ q w. NearGeluUpto known.args.x.now q w) kk (sym known.end-y) inv.2
+
+-- ---- gelu_lanes
+
+pub gelu_lanes-loop-j-init {𝓁} : gelu_lanes-loop-j-init-goal {𝓁}
+gelu_lanes-loop-j-init known =
+    let lx = known.len-n.ensures.value in
+    (omega, lx ∙ sym known.requires.unnamed-1, lx, λ k h. absurd omega)
+
+pub gelu_lanes-gelu8-requires-clause-unnamed-1 {𝓁} : gelu_lanes-gelu8-requires-clause-unnamed-1-goal {𝓁}
+gelu_lanes-gelu8-requires-clause-unnamed-1 known =
+    let inv = known.loop-j.invariant in
+    (subst (λ L. known.loop-j.j + 8 ≤ L) inv.2 known.loop-j-test.is,
+      known.loop-j.y-keeps_length ∙ sym inv.1 ∙ inv.2)
+
+pub gelu_lanes-gelu8-requires-clause-fits {𝓁} : gelu_lanes-gelu8-requires-clause-fits-goal {𝓁}
+gelu_lanes-gelu8-requires-clause-fits known = known.requires.fits
+
+pub gelu_lanes-gelu8-requires-clause-done {𝓁} : gelu_lanes-gelu8-requires-clause-done-goal {𝓁}
+gelu_lanes-gelu8-requires-clause-done known = known.loop-j.invariant.3
+
+pub gelu_lanes-loop-j-preserved {𝓁} : gelu_lanes-loop-j-preserved-goal {𝓁}
+gelu_lanes-loop-j-preserved known =
+    let inv = known.loop-j.invariant in
+    let t : known.loop-j.j + 8 ≤ known.len-n.result = known.loop-j-test.is in
+    let jj : known.j.result ≡ known.loop-j.j + 8 = known.j.is in
+    let step : known.j.result ≤ known.len-n.result = omega in
+    (step, inv.1, inv.2,
+      subst (λ q. NearGeluUpto known.args.x.now q known.borrow-gelu8.new) (sym jj) known.gelu8.ensures.done)
+
+pub gelu_lanes-returns {𝓁} : gelu_lanes-returns-goal {𝓁}
+gelu_lanes-returns known =
+    let inv = known.loop-j.invariant in
+    (ap length known.end-y ∙ known.loop-j.y-keeps_length, subst (λ L. known.loop-j.j ≤ L) inv.2 inv.0)
+
+pub gelu_lanes-returns-clause-done {𝓁} : gelu_lanes-returns-clause-done-goal {𝓁}
+gelu_lanes-returns-clause-done known =
+    subst (λ w. NearGeluUpto known.args.x.now known.loop-j.j w) (sym known.end-y) known.loop-j.invariant.3

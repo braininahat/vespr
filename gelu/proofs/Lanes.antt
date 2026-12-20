@@ -1,0 +1,120 @@
+-- gelu_one's arithmetic in eight lanes: in each lane whose entry lies within 10, the vectors' floats
+-- are the ones gelu_one computes for that entry (where they are numbers), so one_main applies.
+use Rattle.core.specs.Numbers.Elementary as Elementary
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from native.List use
+    get_elem?-eq-get_or, get_or, get_or-drop, get_or-map_same, get_or-replicate, get_or-take, length, replicate,
+    take, drop, length-replicate
+from std.List use List, map, zip_with
+from std.Option use some-injective
+from Rattle.core.specs.Lemmas.Numbers.Simd use get_or-zip_with, get_or-zip_with3
+from Rattle.core.specs.Numbers.Simd use zip_with3
+from Rattle.core.specs.Numbers.Elementary.Lanes use AllNear
+from Rattle.core.specs.Numbers.Elementary use Near32
+from Rattle.core.specs.Numbers.F64 use zero as f64_zero
+from RattleIeee.Compare use lt as lt_f
+from RattleIeee.Bits use of_bits
+from Rattle.lemmas.specs.Prelude use Float, binary32, false, ap, subst, sym, ◌∙◌, ◌≡◌
+from RattleIeee.Arithmetic use mul, mul_add
+from RattleIeee.Float use is_nan, canonicalize, nan, inf, fin
+from Rattle.kernels.specs use AllFinite, IsFinite, zero as float_zero
+from Rattle.gelu.specs use LaneGelu, NearGeluOne
+from Rattle.gelu.crate.proofs.One use one_main, kf32, cf32, half32
+
+-- In range, the default of get_or does not matter.
+pub get_or-any : (xs : List Float) (i : ℕ) (d e : Float) → i < length xs → get_or xs i d ≡ get_or xs i e
+get_or-any xs i d e lt = some-injective _ _ (sym (get_elem?-eq-get_or xs d lt) ∙ get_elem?-eq-get_or xs e lt)
+
+-- A lane that canonicalizes to a number is that number.
+pub canon_plain : (r m : Float) → canonicalize r ≡ m → is_nan m ≡ false → r ≡ m
+canon_plain (nan a b c) m e nn = absurd (cc only (ap is_nan e ∙ nn))
+canon_plain (inf s) m e nn = e
+canon_plain (fin s n d) m e nn = e
+
+-- Lane k of a product of vectors, when it is a number.
+pub lane_mul : (a b r : List Float) (k : ℕ)
+    → k < length a → k < length b → k < length r
+    → map canonicalize r ≡ zip_with (mul binary32) a b
+    → is_nan (mul binary32 (get_or a k float_zero) (get_or b k float_zero)) ≡ false
+    → get_or r k float_zero ≡ mul binary32 (get_or a k float_zero) (get_or b k float_zero)
+lane_mul a b r k la lb lr e nn =
+    canon_plain _ _
+      (sym (get_or-map_same r float_zero k canonicalize lr)
+        ∙ ap (λ l. get_or l k float_zero) e
+        ∙ get_or-zip_with (mul binary32) a b k float_zero float_zero float_zero la lb)
+      nn
+
+-- Lane k of a fused multiply-add of vectors, when it is a number.
+pub lane_fma : (a b c r : List Float) (k : ℕ)
+    → k < length a → k < length b → k < length c → k < length r
+    → map canonicalize r ≡ zip_with3 (mul_add binary32) a b c
+    → is_nan (mul_add binary32 (get_or a k float_zero) (get_or b k float_zero) (get_or c k float_zero)) ≡ false
+    → get_or r k float_zero ≡ mul_add binary32 (get_or a k float_zero) (get_or b k float_zero) (get_or c k float_zero)
+lane_fma a b c r k la lb lc lr e nn =
+    canon_plain _ _
+      (sym (get_or-map_same r float_zero k canonicalize lr)
+        ∙ ap (λ l. get_or l k float_zero) e
+        ∙ get_or-zip_with3 (mul_add binary32) a b c k float_zero la lb lc)
+      nn
+
+-- Lane k of a product by a splat of the constant m.
+pub lane_scale : (m : Float) (sp b r : List Float) (k : ℕ)
+    → k < 8 → k < length b → k < length r
+    → sp ≡ replicate 8 m
+    → map canonicalize r ≡ zip_with (mul binary32) sp b
+    → is_nan (mul binary32 m (get_or b k float_zero)) ≡ false
+    → get_or r k float_zero ≡ mul binary32 m (get_or b k float_zero)
+lane_scale m sp b r k lt lb lr es e nn =
+    let km : get_or sp k float_zero ≡ m = ap (λ l. get_or l k float_zero) es ∙ get_or-replicate m float_zero 8 lt in
+    let lr8 : length (replicate 8 m) ≡ 8 = length-replicate 8 m in
+    let ls : k < length sp = subst (λ l. k < length l) (sym es) (omega only (lt, lr8)) in
+    let nn2 = subst (λ c. is_nan (mul binary32 c (get_or b k float_zero)) ≡ false) (sym km) nn in
+    lane_mul sp b r k ls lb lr e nn2 ∙ ap (λ c. mul binary32 c (get_or b k float_zero)) km
+
+-- Lane k of gelu8's vectors, for entry j + k of xs.
+pub lane_gelu : (xs : List Float) (j k : ℕ) (part v q kv r s cv a hv h t g : List Float)
+    → k < 8 → j + 8 ≤ length xs → AllFinite xs
+    → part ≡ drop j xs → v ≡ take 8 part
+    → length v ≡ 8 → length q ≡ 8 → length r ≡ 8 → length s ≡ 8 → length a ≡ 8 → length h ≡ 8
+    → length t ≡ 8 → length g ≡ 8
+    → kv ≡ replicate 8 kf32 → cv ≡ replicate 8 cf32 → hv ≡ replicate 8 half32
+    → map canonicalize q ≡ zip_with (mul binary32) v v
+    → map canonicalize r ≡ zip_with (mul binary32) kv q
+    → map canonicalize s ≡ zip_with3 (mul_add binary32) r v v
+    → map canonicalize a ≡ zip_with (mul binary32) cv s
+    → map canonicalize h ≡ zip_with (mul binary32) hv v
+    → AllNear binary32 Elementary.tanh a t
+    → map canonicalize g ≡ zip_with3 (mul_add binary32) h t h
+    → LaneGelu (get_or xs (j + k) float_zero) (get_or g k float_zero)
+lane_gelu xs j k part v q kv r s cv a hv h t g lt room afin ep ev lv lq lr ls la lh lt8 lg ek ec eh mq mr ms ma mh nt mg gt lo =
+    let z = float_zero in
+    let V = get_or v k z in
+    let ve : V ≡ get_or xs (j + k) z =
+      ap (λ l. get_or l k z) ev ∙ get_or-take 8 part k z lt ∙ ap (λ l. get_or l k z) ep
+        ∙ get_or-drop j xs k z ∙ ap (λ i. get_or xs i z) {y = j + k} omega in
+    let fv : IsFinite V = subst IsFinite (sym ve) (afin (j + k) omega) in
+    let gt2 = subst (λ w. lt_f (of_bits binary32 1092616192) w ≡ false) (sym ve) gt in
+    let lo2 = subst (λ w. lt_f w (of_bits binary32 3240099840) ≡ false) (sym ve) lo in
+    let kV : k < length v = omega only (lt, lv) in
+    let kQ : k < length q = omega only (lt, lq) in
+    let kR : k < length r = omega only (lt, lr) in
+    let kS : k < length s = omega only (lt, ls) in
+    let kA : k < length a = omega only (lt, la) in
+    let kH : k < length h = omega only (lt, lh) in
+    let kT : k < length t = omega only (lt, lt8) in
+    let kG : k < length g = omega only (lt, lg) in
+    let et0 = nt.1 k kA in
+    let ea = get_or-any a k f64_zero z kA in
+    let et1 = get_or-any t k f64_zero z kT in
+    let et = subst (λ w. Near32 (Elementary.tanh (get_or a k z)) w) et1
+      (subst (λ w. Near32 (Elementary.tanh w) (get_or t k f64_zero)) ea et0) in
+    subst (λ w. NearGeluOne w (get_or g k z)) ve
+      (one_main V (get_or q k z) (get_or r k z) (get_or s k z) (get_or a k z) (get_or h k z) (get_or t k z)
+        (get_or g k z) fv gt2 lo2
+        (λ nn. lane_mul v v q k kV kV kQ mq nn)
+        (λ nn. lane_scale kf32 kv q r k lt kQ kR ek mr nn)
+        (λ nn. lane_fma r v v s k kR kV kV kS ms nn)
+        (λ nn. lane_scale cf32 cv s a k lt kS kA ec ma nn)
+        (λ nn. lane_scale half32 hv v h k lt kV kH eh mh nn)
+        et
+        (λ nn. lane_fma h t h g k kH kT kH kG mg nn))

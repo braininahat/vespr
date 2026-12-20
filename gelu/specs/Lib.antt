@@ -5,7 +5,10 @@ from reals.Field.CompleteField use abs
 from std.List use List
 from Rattle.kernels.specs use AllFinite, vec, zero
 pub from Rattle.kernels.specs use IsFinite, real
-from Rattle.lemmas.specs.Prelude use Float
+from Rattle.lemmas.specs.Prelude use Float, binary32, false
+from RattleIeee.Bits use of_bits
+from RattleIeee.Compare use lt
+from std.Path use ◌≡◌
 from vespr.Faithful use Near, NearGelu, tiny, unit
 from vespr.Ops use gelu
 from vespr.Real use whole, ℝ, ℝ_field, ◌*◌, ◌+◌, ◌≤◌
@@ -22,6 +25,10 @@ NearGeluAll xs ys = AllFinite ys × NearGelu (length xs) (vec xs) (vec ys)
 -- r is finite and within GELU's Stage tolerance of the exact GELU of v.
 abbrev pub NearGeluOne : (v r : Float) → Type 0
 NearGeluOne v r = IsFinite r × Near (whole 32 * unit * abs (real v) + tiny) (real r) (gelu (real v))
+
+-- g is what gelu_one's arithmetic gives for v, if v lies within 10: neither above 10 nor below −10.
+abbrev pub LaneGelu : (v g : Float) → Type 0
+LaneGelu v g = lt (of_bits binary32 1092616192) v ≡ false → lt v (of_bits binary32 3240099840) ≡ false → NearGeluOne v g
 
 -- The first k outputs are done.
 abbrev pub NearGeluUpto : (xs : List Float) (k : ℕ) (ys : List Float) → Type 0

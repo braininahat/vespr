@@ -7,7 +7,7 @@ from std.List use [], ◌++◌, ◌∷◌
 from std.Option use some, some-injective
 from native.List use get_or, get_elem?, get_elem?-eq-get_or, length, length-append, get_or-append, get_or-append_right
 from Rattle.layout.types use Block
-from Rattle.blocks.specs use AttnShare, nth
+from Rattle.blocks.specs use AttnShare, AttnShareZ, nth
 from Rattle.blocks.crate.proofs.Heads use pushed_at
 
 -- A cell pushed after n cells that hold key k, itself made from k: all n + 1 hold k.
@@ -78,3 +78,20 @@ share_eq x b cache l pos t c d q k v s w m p q' k' v' s' w' m' p' eq ek ev es ew
     let s5 = subst (λ z. AttnShare x b cache l pos t c d q' k' v' s' z m p) (sym ew) s4 in
     let s6 = subst (λ z. AttnShare x b cache l pos t c d q' k' v' s' w' z p) (sym em) s5 in
     subst (λ z. AttnShare x b cache l pos t c d q' k' v' s' w' m' z) (sym ep) s6
+
+-- The second stream's share facts carry over to equal lists.
+pub share_eq_z : (z : List Float) (b : Block) (cache : List Float) (l pos t c d : ℕ)
+    (kx vx q k v : List Float) (s w : List (List Float)) (m p : List Float)
+    (kx' vx' q' k' v' : List Float) (s' w' : List (List Float)) (m' p' : List Float)
+    → kx' ≡ kx → vx' ≡ vx → q' ≡ q → k' ≡ k → v' ≡ v → s' ≡ s → w' ≡ w → m' ≡ m → p' ≡ p
+    → AttnShareZ z b cache l pos t c d kx vx q k v s w m p → AttnShareZ z b cache l pos t c d kx' vx' q' k' v' s' w' m' p'
+share_eq_z z b cache l pos t c d kx vx q k v s w m p kx' vx' q' k' v' s' w' m' p' ekx evx eq ek ev es ew em ep sh =
+    let s0 = subst (λ y. AttnShareZ z b cache l pos t c d y vx q k v s w m p) (sym ekx) sh in
+    let s1 = subst (λ y. AttnShareZ z b cache l pos t c d kx' y q k v s w m p) (sym evx) s0 in
+    let s2 = subst (λ y. AttnShareZ z b cache l pos t c d kx' vx' y k v s w m p) (sym eq) s1 in
+    let s3 = subst (λ y. AttnShareZ z b cache l pos t c d kx' vx' q' y v s w m p) (sym ek) s2 in
+    let s4 = subst (λ y. AttnShareZ z b cache l pos t c d kx' vx' q' k' y s w m p) (sym ev) s3 in
+    let s5 = subst (λ y. AttnShareZ z b cache l pos t c d kx' vx' q' k' v' y w m p) (sym es) s4 in
+    let s6 = subst (λ y. AttnShareZ z b cache l pos t c d kx' vx' q' k' v' s' y m p) (sym ew) s5 in
+    let s7 = subst (λ y. AttnShareZ z b cache l pos t c d kx' vx' q' k' v' s' w' y p) (sym em) s6 in
+    subst (λ y. AttnShareZ z b cache l pos t c d kx' vx' q' k' v' s' w' m' y) (sym ep) s7

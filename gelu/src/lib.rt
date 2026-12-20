@@ -2,6 +2,10 @@
 
 #![targets("x86_64-linux")]
 
+use core::simd::Elementary;
+use core::simd::Simd;
+use core::simd::num::StdFloat;
+
 /// GELU of one finite input. Beyond 10 in size, GELU is x or 0 to well within an f32 unit.
 #[total]
 pub fn gelu_one<level l>(v: f32) -> f32
@@ -25,7 +29,75 @@ where
     }
 }
 
-/// GELU of every entry of x.
+/// `gelu_one` of v, given g, what its arithmetic within 10 gives for v.
+#[total]
+fn lane_pick<level l>(v: f32, g: f32) -> f32
+where
+    l >= 1,
+    logic l
+    requires { specs.IsFinite v }
+    requires lane { specs.LaneGelu v g }
+    ensures { specs.NearGeluOne v result }
+{
+    if v > 10.0f32 {
+        v
+    } else if v < -10.0f32 {
+        0.0f32
+    } else {
+        g
+    }
+}
+
+/// Entries j to j + 7 of y become the GELU of x's: `gelu_one`'s arithmetic in eight lanes at once,
+/// each lane's floats the ones `gelu_one` computes for its entry.
+#[total]
+fn gelu8<level l>(x: &[f32], y: &mut [f32], j: usize)
+where
+    l >= 1,
+    logic l
+    requires { j + 8 ≤ length x.now × length y.old ≡ length x.now }
+    requires fits { specs.GeluFits x.now }
+    requires done { specs.NearGeluUpto x.now j y.old }
+    ensures { length y.new ≡ length y.old }
+    ensures done { specs.NearGeluUpto x.now (j + 8) y.new }
+{
+    let v = Simd::<f32, 8>::from_slice(&x[j..]);
+    let q = v * v;
+    let r = Simd::<f32, 8>::splat(0.044715f32) * q;
+    let s = r.mul_add(v, v);
+    let a = Simd::<f32, 8>::splat(0.7978845608f32) * s;
+    let h = Simd::<f32, 8>::splat(0.5f32) * v;
+    let t = a.tanh();
+    let g = h.mul_add(t, h);
+    let lanes = g.to_array();
+    let mut k = 0;
+    while k < 8 {
+        y[j + k] = lane_pick(x[j + k], lanes[k]);
+        k += 1;
+    }
+}
+
+/// GELU of x's entries from 0, eight at a time while eight are left: the count done.
+#[total]
+fn gelu_lanes<level l>(x: &[f32], y: &mut [f32]) -> usize
+where
+    l >= 1,
+    logic l
+    requires { length y.old ≡ length x.now }
+    requires fits { specs.GeluFits x.now }
+    ensures { length y.new ≡ length y.old × result ≤ length x.now }
+    ensures done { specs.NearGeluUpto x.now result y.new }
+{
+    let n = x.len();
+    let mut j = 0;
+    while j + 8 <= n {
+        gelu8(x, y, j);
+        j += 8;
+    }
+    j
+}
+
+/// GELU of every entry of x: eight at a time by `gelu8`, then the rest by `gelu_one`.
 #[total]
 pub fn gelu<level l>(x: &[f32], y: &mut [f32])
 where
@@ -37,7 +109,7 @@ where
     ensures near { specs.NearGeluAll x.now y.new }
 {
     let n = x.len();
-    let mut j = 0;
+    let mut j = gelu_lanes(x, y);
     while j < n {
         y[j] = gelu_one(x[j]);
         j += 1;

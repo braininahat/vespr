@@ -7,6 +7,8 @@ pub mod Arg
 pub mod Combine
 pub mod Library
 pub mod One
+pub mod Lanes
+pub mod Eight
 
 from Rattle.gelu.crate.needs use
     gelu-loop-j-init-goal, gelu-gelu_one-y-requires-goal, gelu-loop-j-preserved-goal,
@@ -22,7 +24,10 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 pub gelu-loop-j-init {𝓁} : gelu-loop-j-init-goal {𝓁}
 gelu-loop-j-init known =
     let lx = known.len-n.ensures.value in
-    (omega, lx ∙ sym known.requires.unnamed-1, lx, λ k h. absurd omega)
+    let lanes = known.gelu_lanes-j.ensures.value in
+    let ly : length known.borrow-gelu_lanes.new ≡ length known.args.y.old = lanes.0 in
+    let jx : known.gelu_lanes-j.result ≤ length known.args.x.now = lanes.1 in
+    (omega only (lx, jx), lx ∙ sym known.requires.unnamed-1 ∙ sym ly, lx, known.gelu_lanes-j.ensures.done)
 
 pub gelu-gelu_one-y-requires {𝓁} : gelu-gelu_one-y-requires-goal {𝓁}
 gelu-gelu_one-y-requires known =
@@ -65,6 +70,6 @@ gelu_one-returns known =
             | inr mid ↦
                 subst (λ w. NearGeluOne v w) (sym (way.value-is ∙ mid.value-is))
                   (one_main v mid.q.result mid.r.result mid.mul_add-s.result mid.a.result mid.h.result
-                    mid.tanh.result mid.mul_add.result fv way.if-v-gt.is mid.if-v-lt.is mid.q.is mid.r.is
-                    mid.mul_add-s.ensures.number mid.a.is mid.h.is mid.tanh.ensures.near
+                    mid.tanh.result mid.mul_add.result fv way.if-v-gt.is mid.if-v-lt.is (λ _. mid.q.is) (λ _. mid.r.is)
+                    mid.mul_add-s.ensures.number (λ _. mid.a.is) (λ _. mid.h.is) mid.tanh.ensures.near
                     mid.mul_add.ensures.number) ] ]

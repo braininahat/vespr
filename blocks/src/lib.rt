@@ -1309,9 +1309,10 @@ const QKV_SHARE: usize = 384;
 /// many streams a share is bound by the cores' multiply-adds, not by memory, so a seventh pays.
 const WAYS_N: usize = 7;
 
-/// Rows in each share of that MLP but the last: 3072 / 7 rounded up to a multiple of eight, so the
-/// last share has 432.
-const SHARE_N: usize = 440;
+/// Rows in each share of that MLP but the last: a multiple of 48, so that every share's first layer
+/// goes by the register tiles of `cols_flat` (with 440 only the last share did); the last share has
+/// 480.
+const SHARE_N: usize = 432;
 
 /// The first layer norm of x.
 #[total]
@@ -1738,12 +1739,12 @@ fn mlp_join_n<level k>(xs: &[Vec<f32>], b: &Block, first: usize, count: usize, d
 where
     k >= 1,
     logic k
-    requires { db ≤ 8 × 440 < count × first + count ≤ 3072 }
+    requires { db ≤ 8 × 432 < count × first + count ≤ 3072 }
     requires sizes { (length lo ≡ length xs.now) × (length hi ≡ length xs.now) }
     requires shaped { specs.BlockShaped b.now }
-    requires near_lo { (s : ℕ) → s < length xs.now → specs.MlpSome (specs.nth xs.now s) b.now first 440 0 (specs.nth lo s) }
+    requires near_lo { (s : ℕ) → s < length xs.now → specs.MlpSome (specs.nth xs.now s) b.now first 432 0 (specs.nth lo s) }
     requires near_hi {
-        (s : ℕ) → s < length xs.now → specs.MlpSome (specs.nth xs.now s) b.now (first + 440) (count - 440) db (specs.nth hi s)
+        (s : ℕ) → s < length xs.now → specs.MlpSome (specs.nth xs.now s) b.now (first + 432) (count - 432) db (specs.nth hi s)
     }
     ensures { length result ≡ length xs.now }
     ensures facts { (s : ℕ) → s < length xs.now → specs.MlpSome (specs.nth xs.now s) b.now first count (db + 1) (specs.nth result s) }
@@ -1766,7 +1767,7 @@ fn mlp_span_some<level k>(xs: &[Vec<f32>], b: &Block, first: usize, count: usize
 where
     k >= 1,
     logic k
-    requires { 0 < ways × ways ≤ 8 × 440 * (ways - 1) < count × first + count ≤ 3072 }
+    requires { 0 < ways × ways ≤ 8 × 432 * (ways - 1) < count × first + count ≤ 3072 }
     requires few { 0 < length xs.now × length xs.now ≤ 128 }
     requires shaped { specs.BlockShaped b.now }
     requires input { (s : ℕ) → s < length xs.now → specs.NormedFits (specs.nth xs.now s) }
@@ -1783,26 +1784,26 @@ where
     let (lo, hi) = thread::join(
         ||
             requires {
-                first.now + 440 ≤ 3072 × 0 < length xs.now × length xs.now ≤ 128 × specs.BlockShaped b.now
+                first.now + 432 ≤ 3072 × 0 < length xs.now × length xs.now ≤ 128 × specs.BlockShaped b.now
                   × ((s : ℕ) → s < length xs.now → specs.NormedFits (specs.nth xs.now s))
             }
             ensures {
                 (length result ≡ length xs.now)
-                  × ((s : ℕ) → s < length xs.now → specs.MlpSome (specs.nth xs.now s) b.now first.now 440 0 (specs.nth result s))
+                  × ((s : ℕ) → s < length xs.now → specs.MlpSome (specs.nth xs.now s) b.now first.now 432 0 (specs.nth result s))
             }
             total_if { ⊤ }
             panics_only_if { ⊥ }
         { mlp_some_n(xs, b, first, SHARE_N) },
         ||
             requires {
-                1 < ways.now × ways.now ≤ 8 × 440 * (ways.now - 1) < count.now × first.now + count.now ≤ 3072
+                1 < ways.now × ways.now ≤ 8 × 432 * (ways.now - 1) < count.now × first.now + count.now ≤ 3072
                   × 0 < length xs.now × length xs.now ≤ 128 × specs.BlockShaped b.now
                   × ((s : ℕ) → s < length xs.now → specs.NormedFits (specs.nth xs.now s))
             }
             ensures {
                 (length result ≡ length xs.now)
                   × ((s : ℕ) → s < length xs.now
-                      → specs.MlpSome (specs.nth xs.now s) b.now (first.now + 440) (count.now - 440) (ways.now - 2)
+                      → specs.MlpSome (specs.nth xs.now s) b.now (first.now + 432) (count.now - 432) (ways.now - 2)
                           (specs.nth result s))
             }
             total_if { 2 < this-call.lock_limit }
@@ -1931,7 +1932,7 @@ fn mlp_seq_some<level k>(xs: &[Vec<f32>], b: &Block, first: usize, count: usize,
 where
     k >= 1,
     logic k
-    requires { 0 < ways × ways ≤ 8 × 440 * (ways - 1) < count × first + count ≤ 3072 }
+    requires { 0 < ways × ways ≤ 8 × 432 * (ways - 1) < count × first + count ≤ 3072 }
     requires few { 0 < length xs.now × length xs.now ≤ 128 }
     requires shaped { specs.BlockShaped b.now }
     requires input { (s : ℕ) → s < length xs.now → specs.NormedFits (specs.nth xs.now s) }
@@ -2895,4 +2896,810 @@ where
         l += 1;
     }
     pool_span(bs, cache, pos, 0, x, attns.as_slice(), mlps.as_slice())
+}
+
+// ---- The same pool for two positions at once: each job carries both streams, x at pos and z at
+// pos + 1, and every share reads its weights once for both. z's heads read x's keys and values at
+// pos from the share itself, so no cache need hold the rows at pos and pos + 1 until the pass ends.
+
+/// The inputs of a share of both streams' attention: the normed inputs x at pos and z at pos + 1,
+/// the block, the cache, l and pos.
+#[derive(Drop)]
+pub struct AttnKey2<'p> {
+    pub x: Vec<f32>,
+    pub z: Vec<f32>,
+    pub b: &'p Block,
+    pub cache: &'p [f32],
+    pub l: usize,
+    pub pos: usize,
+}
+
+/// Pair t's share of both streams' attention, as `attn_pair2` computes it: x's, then z's.
+#[derive(Drop)]
+pub struct AttnOut2 {
+    pub t: usize,
+    pub q: Vec<f32>,
+    pub kk: Vec<f32>,
+    pub vv: Vec<f32>,
+    pub scores: Vec<Vec<f32>>,
+    pub weights: Vec<Vec<f32>>,
+    pub mixed: Vec<f32>,
+    pub part: Vec<f32>,
+    pub q2: Vec<f32>,
+    pub kk2: Vec<f32>,
+    pub vv2: Vec<f32>,
+    pub scores2: Vec<Vec<f32>>,
+    pub weights2: Vec<Vec<f32>>,
+    pub mixed2: Vec<f32>,
+    pub part2: Vec<f32>,
+}
+
+impl<'p> Suits<AttnKey2<'p>> for AttnOut2 {
+    ghost suits = {
+        λ key it. specs.AttnShare key.x key.b.now key.cache.now key.l key.pos it.t 1 0 it.q it.kk it.vv it.scores
+          it.weights it.mixed it.part
+          × specs.AttnShareZ key.z key.b.now key.cache.now key.l key.pos it.t 1 0 it.kk it.vv it.q2 it.kk2 it.vv2
+              it.scores2 it.weights2 it.mixed2 it.part2
+    };
+}
+
+/// A block's attention at two positions for the workers: its inputs, and a cell for each worker's
+/// pair.
+#[derive(Drop)]
+pub struct AttnJob2<'p> {
+    pub key: AttnKey2<'p>,
+    pub outs: Vec<KeyedOnce<AttnKey2<'p>, AttnOut2>>,
+    ghost ok: {
+        key.l < 12 × key.pos + 1 < 1024 × specs.BlockShaped key.b.now × specs.NormedFits key.x
+          × specs.NormedFits key.z × specs.RowsFit key.cache.now key.l key.pos
+          × (length outs ≡ 5) × ((t : ℕ) → t < 5 → get_elem? outs t ≡ some key)
+    },
+}
+
+impl<'p> Suits<usize> for AttnJob2<'p> {
+    ghost suits = { λ key it. ⊤ };
+}
+
+/// The inputs of a share of both streams' MLP: the normed inputs and the block.
+#[derive(Drop)]
+pub struct MlpKey2<'p> {
+    pub x: Vec<f32>,
+    pub z: Vec<f32>,
+    pub b: &'p Block,
+}
+
+/// Share t of both streams' MLP, as `mlp_part2` computes it.
+#[derive(Drop)]
+pub struct MlpOut2 {
+    pub t: usize,
+    pub wid: Vec<f32>,
+    pub act: Vec<f32>,
+    pub part: Vec<f32>,
+    pub wid2: Vec<f32>,
+    pub act2: Vec<f32>,
+    pub part2: Vec<f32>,
+}
+
+impl<'p> Suits<MlpKey2<'p>> for MlpOut2 {
+    ghost suits = {
+        λ key it. (it.t < 5) × specs.MlpPart key.x key.b.now (it.t * 512) 512 0 it.wid it.act it.part
+          × specs.MlpPart key.z key.b.now (it.t * 512) 512 0 it.wid2 it.act2 it.part2
+    };
+}
+
+/// A block's MLP at two positions for the workers: its inputs, and a cell for each worker's share.
+#[derive(Drop)]
+pub struct MlpJob2<'p> {
+    pub key: MlpKey2<'p>,
+    pub outs: Vec<KeyedOnce<MlpKey2<'p>, MlpOut2>>,
+    ghost ok: {
+        specs.BlockShaped key.b.now × specs.NormedFits key.x × specs.NormedFits key.z
+          × (length outs ≡ 5) × ((t : ℕ) → t < 5 → get_elem? outs t ≡ some key)
+    },
+}
+
+impl<'p> Suits<usize> for MlpJob2<'p> {
+    ghost suits = { λ key it. ⊤ };
+}
+
+/// Worker t's pair of the job's heads for both streams, into its cell.
+#[total]
+fn attn_work2<level k>(t: usize, job: &AttnJob2<'_>)
+where
+    k >= 1,
+    logic k
+    requires { t < 5 }
+{
+    let (sx, sz) = attn_pair2(
+        job.key.x.as_slice(),
+        job.key.z.as_slice(),
+        job.key.b,
+        job.key.cache,
+        job.key.l,
+        job.key.pos,
+        t,
+    );
+    let (q, kk, vv, scores, weights, mixed, part) = sx;
+    let (q2, kk2, vv2, scores2, weights2, mixed2, part2) = sz;
+    let _ = job.outs[t].set(AttnOut2 {
+        t,
+        q,
+        kk,
+        vv,
+        scores,
+        weights,
+        mixed,
+        part,
+        q2,
+        kk2,
+        vv2,
+        scores2,
+        weights2,
+        mixed2,
+        part2,
+    });
+}
+
+/// Worker t's share of the job's MLP for both streams, into its cell.
+#[total]
+fn mlp_work2<level k>(t: usize, job: &MlpJob2<'_>)
+where
+    k >= 1,
+    logic k
+    requires { t < 5 }
+{
+    let (wid, act, part, wid2, act2, part2) = mlp_part2(job.key.x.as_slice(), job.key.z.as_slice(), job.key.b, t * SHARE, SHARE);
+    let _ = job.outs[t].set(MlpOut2 { t, wid, act, part, wid2, act2, part2 });
+}
+
+/// Waits for the attention job in cell and does worker t's pair of it; false if none came.
+#[total]
+fn attn_wait2<level k>(t: usize, cell: &KeyedOnce<usize, AttnJob2<'_>>) -> bool
+where
+    k >= 1,
+    logic k
+    requires { t < 5 }
+{
+    let mut spins = 0;
+    let mut done = false;
+    while !done && spins < SPIN {
+        match cell.get() {
+            Some(job) => {
+                attn_work2(t, job);
+                done = true;
+            }
+            None => {
+                pause(spins);
+                spins += 1;
+            }
+        }
+    }
+    done
+}
+
+/// Waits for the MLP job in cell and does worker t's share of it; false if none came.
+#[total]
+fn mlp_wait2<level k>(t: usize, cell: &KeyedOnce<usize, MlpJob2<'_>>) -> bool
+where
+    k >= 1,
+    logic k
+    requires { t < 5 }
+{
+    let mut spins = 0;
+    let mut done = false;
+    while !done && spins < SPIN {
+        match cell.get() {
+            Some(job) => {
+                mlp_work2(t, job);
+                done = true;
+            }
+            None => {
+                pause(spins);
+                spins += 1;
+            }
+        }
+    }
+    done
+}
+
+/// Worker t of the two-position pool: each block's attention, then its MLP, in turn, until one does
+/// not come.
+#[total]
+fn pool_worker2<level k>(t: usize, attns: &[KeyedOnce<usize, AttnJob2<'_>>], mlps: &[KeyedOnce<usize, MlpJob2<'_>>]) -> usize
+where
+    k >= 1,
+    logic k
+    requires { t < 5 × length attns.now ≡ 12 × length mlps.now ≡ 12 }
+{
+    let mut l = 0;
+    while l < 12 {
+        let a = attn_wait2(t, &attns[l]);
+        let m = if a { mlp_wait2(t, &mlps[l]) } else { false };
+        if m {
+            l += 1;
+        } else {
+            l = 12;
+        }
+    }
+    l
+}
+
+/// Pair t of the job's heads for both streams: from its worker's cell once filled, else computed
+/// here.
+#[total]
+fn attn_take2<level k>(
+    job: &AttnJob2<'_>,
+    t: usize,
+) -> (
+    (Vec<f32>, Vec<f32>, Vec<f32>, Vec<Vec<f32>>, Vec<Vec<f32>>, Vec<f32>, Vec<f32>),
+    (Vec<f32>, Vec<f32>, Vec<f32>, Vec<Vec<f32>>, Vec<Vec<f32>>, Vec<f32>, Vec<f32>),
+)
+where
+    k >= 1,
+    logic k
+    requires { t < 5 }
+    ensures {
+        specs.AttnShare job.now.key.x job.now.key.b.now job.now.key.cache.now job.now.key.l job.now.key.pos t 1 0
+          result.0.0 result.0.1 result.0.2 result.0.3 result.0.4 result.0.5 result.0.6
+    }
+    ensures share_z {
+        specs.AttnShareZ job.now.key.z job.now.key.b.now job.now.key.cache.now job.now.key.l job.now.key.pos t 1 0
+          result.0.1 result.0.2 result.1.0 result.1.1 result.1.2 result.1.3 result.1.4 result.1.5 result.1.6
+    }
+{
+    let cell = &job.outs[t];
+    let mut spins = 0;
+    let mut ready = false;
+    while !ready && spins < SPIN {
+        if cell.get().is_some() {
+            ready = true;
+        } else {
+            pause(spins);
+            spins += 1;
+        }
+    }
+    match cell.get() {
+        Some(a) => {
+            if a.t == t {
+                (
+                    (
+                        copy_f32s(a.q.as_slice()),
+                        copy_f32s(a.kk.as_slice()),
+                        copy_f32s(a.vv.as_slice()),
+                        copy_lists(a.scores.as_slice()),
+                        copy_lists(a.weights.as_slice()),
+                        copy_f32s(a.mixed.as_slice()),
+                        copy_f32s(a.part.as_slice()),
+                    ),
+                    (
+                        copy_f32s(a.q2.as_slice()),
+                        copy_f32s(a.kk2.as_slice()),
+                        copy_f32s(a.vv2.as_slice()),
+                        copy_lists(a.scores2.as_slice()),
+                        copy_lists(a.weights2.as_slice()),
+                        copy_f32s(a.mixed2.as_slice()),
+                        copy_f32s(a.part2.as_slice()),
+                    ),
+                )
+            } else {
+                attn_pair2(job.key.x.as_slice(), job.key.z.as_slice(), job.key.b, job.key.cache, job.key.l, job.key.pos, t)
+            }
+        }
+        None => attn_pair2(job.key.x.as_slice(), job.key.z.as_slice(), job.key.b, job.key.cache, job.key.l, job.key.pos, t),
+    }
+}
+
+/// Share t of the job's MLP for both streams: from its worker's cell once filled, else computed
+/// here.
+#[total]
+fn mlp_take2<level k>(job: &MlpJob2<'_>, t: usize) -> (Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>)
+where
+    k >= 1,
+    logic k
+    requires { t < 5 }
+    ensures { specs.MlpPart job.now.key.x job.now.key.b.now (t * 512) 512 0 result.0 result.1 result.2 }
+    ensures part_z { specs.MlpPart job.now.key.z job.now.key.b.now (t * 512) 512 0 result.3 result.4 result.5 }
+{
+    let cell = &job.outs[t];
+    let mut spins = 0;
+    let mut ready = false;
+    while !ready && spins < SPIN {
+        if cell.get().is_some() {
+            ready = true;
+        } else {
+            pause(spins);
+            spins += 1;
+        }
+    }
+    match cell.get() {
+        Some(m) => {
+            if m.t == t {
+                (
+                    copy_f32s(m.wid.as_slice()),
+                    copy_f32s(m.act.as_slice()),
+                    copy_f32s(m.part.as_slice()),
+                    copy_f32s(m.wid2.as_slice()),
+                    copy_f32s(m.act2.as_slice()),
+                    copy_f32s(m.part2.as_slice()),
+                )
+            } else {
+                mlp_part2(job.key.x.as_slice(), job.key.z.as_slice(), job.key.b, t * SHARE, SHARE)
+            }
+        }
+        None => mlp_part2(job.key.x.as_slice(), job.key.z.as_slice(), job.key.b, t * SHARE, SHARE),
+    }
+}
+
+/// Pairs t to 5 of the job's heads for both streams, glued: the last computed here, the others
+/// from the workers.
+fn attn_gather2<level k>(
+    x: &[f32],
+    z: &[f32],
+    b: &Block,
+    cache: &[f32],
+    l: usize,
+    pos: usize,
+    job: &AttnJob2<'_>,
+    t: usize,
+) -> (
+    (Vec<f32>, Vec<f32>, Vec<f32>, Vec<Vec<f32>>, Vec<Vec<f32>>, Vec<f32>, Vec<f32>),
+    (Vec<f32>, Vec<f32>, Vec<f32>, Vec<Vec<f32>>, Vec<Vec<f32>>, Vec<f32>, Vec<f32>),
+)
+where
+    k >= 1,
+    logic k
+    requires { l < 12 × pos + 1 < 1024 × t < 6 }
+    requires shaped { specs.BlockShaped b.now }
+    requires input { specs.NormedFits x.now }
+    requires input_z { specs.NormedFits z.now }
+    requires cache { specs.RowsFit cache.now l pos }
+    requires job {
+        (job.now.key.x ≡ x.now) × (job.now.key.z ≡ z.now) × (job.now.key.b.now ≡ b.now)
+          × (job.now.key.cache.now ≡ cache.now) × (job.now.key.l ≡ l) × (job.now.key.pos ≡ pos)
+    }
+    ensures {
+        specs.AttnShare x.now b.now cache.now l pos t (6 - t) (5 - t) result.0.0 result.0.1 result.0.2 result.0.3
+          result.0.4 result.0.5 result.0.6
+    }
+    ensures share_z {
+        specs.AttnShareZ z.now b.now cache.now l pos t (6 - t) (5 - t) result.0.1 result.0.2 result.1.0 result.1.1
+          result.1.2 result.1.3 result.1.4 result.1.5 result.1.6
+    }
+    total_if { ⊤ }
+    panics_only_if { ⊥ }
+{
+    if t + 1 == PAIRS {
+        return attn_pair2(x, z, b, cache, l, pos, t);
+    }
+    let hi = attn_gather2(x, z, b, cache, l, pos, job, t + 1);
+    let lo = attn_take2(job, t);
+    let (lx, lz) = lo;
+    let (hx, hz) = hi;
+    let gz = attn_glue_z(
+        z,
+        b,
+        cache,
+        l,
+        pos,
+        t,
+        lx.1.as_slice(),
+        lx.2.as_slice(),
+        hx.1.as_slice(),
+        hx.2.as_slice(),
+        lz,
+        hz,
+    );
+    let gx = attn_glue(x, b, cache, l, pos, t, lx, hx);
+    (gx, gz)
+}
+
+/// All six shares of the job's MLP for both streams: the last here, the others from the workers.
+#[total]
+fn mlp_gather2<level k>(x: &[f32], z: &[f32], b: &Block, job: &MlpJob2<'_>) -> (Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>)
+where
+    k >= 1,
+    logic k
+    requires shaped { specs.BlockShaped b.now }
+    requires input { specs.NormedFits x.now }
+    requires input_z { specs.NormedFits z.now }
+    requires job { (job.now.key.x ≡ x.now) × (job.now.key.z ≡ z.now) × (job.now.key.b.now ≡ b.now) }
+    ensures { specs.MlpPart x.now b.now 0 3072 5 result.0 result.1 result.2 }
+    ensures part_z { specs.MlpPart z.now b.now 0 3072 5 result.3 result.4 result.5 }
+{
+    let (w0, a0, p0, w1, a1, p1) = mlp_part2(x, z, b, 5 * SHARE, SHARE);
+    let mut accx = (w0, a0, p0);
+    let mut accz = (w1, a1, p1);
+    let mut t = 5;
+    while t > 0 {
+        t -= 1;
+        let (lwx, lax, lpx, lwz, laz, lpz) = mlp_take2(job, t);
+        accx = mlp_glue(x, b, t * SHARE, 0, 4 - t, (lwx, lax, lpx), accx);
+        accz = mlp_glue(z, b, t * SHARE, 0, 4 - t, (lwz, laz, lpz), accz);
+    }
+    let (wx, ax, px) = accx;
+    let (wz, az, pz) = accz;
+    (wx, ax, px, wz, az, pz)
+}
+
+/// `attention2`, with the pairs from the job's cells.
+fn attn_pool2<level k>(
+    x: &[f32],
+    z: &[f32],
+    b: &Block,
+    cache: &[f32],
+    l: usize,
+    pos: usize,
+    job: &AttnJob2<'_>,
+) -> (
+    (Vec<f32>, Vec<f32>, Vec<f32>, Vec<Vec<f32>>, Vec<Vec<f32>>),
+    (Vec<f32>, Vec<f32>, Vec<f32>, Vec<Vec<f32>>, Vec<Vec<f32>>),
+)
+where
+    k >= 1,
+    logic k
+    requires { l < 12 × pos + 1 < 1024 }
+    requires shaped { specs.BlockShaped b.now }
+    requires input { specs.NormedFits x.now }
+    requires input_z { specs.NormedFits z.now }
+    requires cache { specs.RowsFit cache.now l pos }
+    requires job {
+        (job.now.key.x ≡ x.now) × (job.now.key.z ≡ z.now) × (job.now.key.b.now ≡ b.now)
+          × (job.now.key.cache.now ≡ cache.now) × (job.now.key.l ≡ l) × (job.now.key.pos ≡ pos)
+    }
+    ensures {
+        specs.AttnDone x.now b.now cache.now l pos result.0.0 result.0.1 result.0.2 result.0.3 result.0.4
+    }
+    ensures done_z {
+        specs.AttnDoneZ z.now b.now cache.now l pos result.0.0 result.1.0 result.1.1 result.1.2 result.1.3
+          result.1.4
+    }
+    total_if { ⊤ }
+    panics_only_if { ⊥ }
+{
+    let (sx, sz) = attn_gather2(x, z, b, cache, l, pos, job, 0);
+    let (q, kk, vv, scores, weights, mixed, part) = sx;
+    let mut qkv = vec![0.0f32; 2304];
+    put_all(qkv.as_mut_slice(), 0, q.as_slice());
+    put_all(qkv.as_mut_slice(), 768, kk.as_slice());
+    put_all(qkv.as_mut_slice(), 1536, vv.as_slice());
+    let mut attended = vec![0.0f32; 768];
+    seg_finish(
+        mixed.as_slice(),
+        b.proj_w.as_slice(),
+        b.proj_b.as_slice(),
+        PAIRS - 1,
+        part.as_slice(),
+        attended.as_mut_slice(),
+    );
+    let (q2, k2, v2, scores2, weights2, mixed2, part2) = sz;
+    let mut qkv2 = vec![0.0f32; 2304];
+    put_all(qkv2.as_mut_slice(), 0, q2.as_slice());
+    put_all(qkv2.as_mut_slice(), 768, k2.as_slice());
+    put_all(qkv2.as_mut_slice(), 1536, v2.as_slice());
+    let mut attended2 = vec![0.0f32; 768];
+    seg_finish(
+        mixed2.as_slice(),
+        b.proj_w.as_slice(),
+        b.proj_b.as_slice(),
+        PAIRS - 1,
+        part2.as_slice(),
+        attended2.as_mut_slice(),
+    );
+    ((qkv, mixed, attended, scores, weights), (qkv2, mixed2, attended2, scores2, weights2))
+}
+
+/// `attention2` on the pool: the job goes into cell for the workers; if the cell already held
+/// one, on threads of its own.
+fn attn_dispatch2<'p, level k>(
+    x: &[f32],
+    z: &[f32],
+    b: &'p Block,
+    cache: &'p [f32],
+    l: usize,
+    pos: usize,
+    cell: &KeyedOnce<usize, AttnJob2<'p>>,
+) -> (
+    (Vec<f32>, Vec<f32>, Vec<f32>, Vec<Vec<f32>>, Vec<Vec<f32>>),
+    (Vec<f32>, Vec<f32>, Vec<f32>, Vec<Vec<f32>>, Vec<Vec<f32>>),
+)
+where
+    k >= 1,
+    logic k
+    requires { l < 12 × pos + 1 < 1024 }
+    requires shaped { specs.BlockShaped b.now }
+    requires input { specs.NormedFits x.now }
+    requires input_z { specs.NormedFits z.now }
+    requires cache { specs.RowsFit cache.now l pos }
+    ensures {
+        specs.AttnDone x.now b.now cache.now l pos result.0.0 result.0.1 result.0.2 result.0.3 result.0.4
+    }
+    ensures done_z {
+        specs.AttnDoneZ z.now b.now cache.now l pos result.0.0 result.1.0 result.1.1 result.1.2 result.1.3
+          result.1.4
+    }
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    let key = AttnKey2 { x: copy_f32s(x), z: copy_f32s(z), b, cache, l, pos };
+    let mut outs: Vec<KeyedOnce<AttnKey2<'p>, AttnOut2>> = Vec::new();
+    let mut t = 0;
+    while t < WORKERS {
+        outs.push(KeyedOnce::new(&key));
+        t += 1;
+    }
+    match cell.set(AttnJob2 { key, outs }) {
+        Ok(job) => attn_pool2(x, z, b, cache, l, pos, job),
+        Err(_) => attention2(x, z, b, cache, l, pos),
+    }
+}
+
+/// `mlp_span2` over all 3072 rows on the pool: the job goes into cell for the workers; if the cell
+/// already held one, on threads of its own.
+fn mlp_dispatch2<'p, level k>(
+    x: &[f32],
+    z: &[f32],
+    b: &'p Block,
+    cell: &KeyedOnce<usize, MlpJob2<'p>>,
+) -> (Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>)
+where
+    k >= 1,
+    logic k
+    requires shaped { specs.BlockShaped b.now }
+    requires input { specs.NormedFits x.now }
+    requires input_z { specs.NormedFits z.now }
+    ensures { specs.MlpPart x.now b.now 0 3072 5 result.0 result.1 result.2 }
+    ensures part_z { specs.MlpPart z.now b.now 0 3072 5 result.3 result.4 result.5 }
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    let key = MlpKey2 { x: copy_f32s(x), z: copy_f32s(z), b };
+    let mut outs: Vec<KeyedOnce<MlpKey2<'p>, MlpOut2>> = Vec::new();
+    let mut t = 0;
+    while t < WORKERS {
+        outs.push(KeyedOnce::new(&key));
+        t += 1;
+    }
+    match cell.set(MlpJob2 { key, outs }) {
+        Ok(job) => mlp_gather2(x, z, b, job),
+        Err(_) => mlp_span2(x, z, b, 0, 3072, THREADS),
+    }
+}
+
+/// `attn_half2` on the pool, without writing the cache: the rows at pos and pos + 1 are in the
+/// results, and the facts hold in every cache that has the rows below pos and those rows.
+fn attn_half2_pool<'p, level k>(
+    b: &'p Block,
+    cache: &'p [f32],
+    l: usize,
+    pos: usize,
+    x: &[f32],
+    z: &[f32],
+    cell: &KeyedOnce<usize, AttnJob2<'p>>,
+) -> (
+    (Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>, Vec<Vec<f32>>, Vec<Vec<f32>>),
+    (Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>, Vec<Vec<f32>>, Vec<Vec<f32>>),
+)
+where
+    k >= 1,
+    logic k
+    requires { l < 12 × pos + 1 < 1024 }
+    requires shaped { specs.BlockShaped b.now }
+    requires cache { specs.RowsFit cache.now l pos }
+    requires input { specs.StreamFits l x.now }
+    requires input_z { specs.StreamFits l z.now }
+    ensures facts {
+        specs.PoolHalf b.now cache.now l pos x.now result.0.0 result.0.1 result.0.2 result.0.3 result.0.4
+          result.0.5 result.0.6
+    }
+    ensures facts_z {
+        specs.PoolHalfZ b.now cache.now l pos result.0.1 z.now result.1.0 result.1.1 result.1.2 result.1.3
+          result.1.4 result.1.5 result.1.6
+    }
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    let mut nx = vec![0.0f32; 768];
+    layer_norm(x, b.ln_1_g.as_slice(), b.ln_1_b.as_slice(), nx.as_mut_slice());
+    let mut nz = vec![0.0f32; 768];
+    layer_norm(z, b.ln_1_g.as_slice(), b.ln_1_b.as_slice(), nz.as_mut_slice());
+    let (ax, az) = attn_dispatch2(nx.as_slice(), nz.as_slice(), b, cache, l, pos, cell);
+    let (qkv_x, mixed_x, att_x, scores_x, weights_x) = ax;
+    let (qkv_z, mixed_z, att_z, scores_z, weights_z) = az;
+    let mut mid_x = vec![0.0f32; 768];
+    add(x, 0, att_x.as_slice(), 0, mid_x.as_mut_slice());
+    let mut mid_z = vec![0.0f32; 768];
+    add(z, 0, att_z.as_slice(), 0, mid_z.as_mut_slice());
+    (
+        (nx, qkv_x, mixed_x, att_x, mid_x, scores_x, weights_x),
+        (nz, qkv_z, mixed_z, att_z, mid_z, scores_z, weights_z),
+    )
+}
+
+/// `mlp_half2` on the pool.
+fn mlp_half2_pool<'p, level k>(
+    b: &'p Block,
+    l: usize,
+    mx: &[f32],
+    mz: &[f32],
+    x: &mut Vec<f32>,
+    z: &mut Vec<f32>,
+    cell: &KeyedOnce<usize, MlpJob2<'p>>,
+) -> (Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>)
+where
+    k >= 1,
+    logic k
+    requires { l < 12 × length x.old ≡ 768 × length z.old ≡ 768 }
+    requires shaped { specs.BlockShaped b.now }
+    requires input { specs.MiddleFits l mx.now }
+    requires input_z { specs.MiddleFits l mz.now }
+    ensures { specs.MlpHalf b.now l mx.now result.0 result.1 result.2 result.3 x.new }
+    ensures facts_z { specs.MlpHalf b.now l mz.now result.4 result.5 result.6 result.7 z.new }
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    let mut n_x = vec![0.0f32; 768];
+    layer_norm(mx, b.ln_2_g.as_slice(), b.ln_2_b.as_slice(), n_x.as_mut_slice());
+    let mut n_z = vec![0.0f32; 768];
+    layer_norm(mz, b.ln_2_g.as_slice(), b.ln_2_b.as_slice(), n_z.as_mut_slice());
+    let (wx, ax, px, wz, az, pz) = mlp_dispatch2(n_x.as_slice(), n_z.as_slice(), b, cell);
+    let mut nar_x = vec![0.0f32; 768];
+    seg_finish(ax.as_slice(), b.out_w.as_slice(), b.out_b.as_slice(), THREADS - 1, px.as_slice(), nar_x.as_mut_slice());
+    let mut nar_z = vec![0.0f32; 768];
+    seg_finish(az.as_slice(), b.out_w.as_slice(), b.out_b.as_slice(), THREADS - 1, pz.as_slice(), nar_z.as_mut_slice());
+    add(mx, 0, nar_x.as_slice(), 0, x.as_mut_slice());
+    add(mz, 0, nar_z.as_slice(), 0, z.as_mut_slice());
+    (n_x, wx, ax, nar_x, n_z, wz, az, nar_z)
+}
+
+/// `block2` on the pool, without writing the cache: returns block l's rows at pos and pos + 1, and
+/// the block's facts hold in every cache that has the rows below pos and those rows.
+fn block_pooled2<'p, level k>(
+    b: &'p Block,
+    cache: &'p [f32],
+    l: usize,
+    pos: usize,
+    x: &mut Vec<f32>,
+    z: &mut Vec<f32>,
+    attn_cell: &KeyedOnce<usize, AttnJob2<'p>>,
+    mlp_cell: &KeyedOnce<usize, MlpJob2<'p>>,
+) -> (Vec<f32>, Vec<f32>)
+where
+    k >= 1,
+    logic k
+    requires { l < 12 × pos + 1 < 1024 }
+    requires shaped { specs.BlockShaped b.now }
+    requires cache { specs.RowsFit cache.now l pos }
+    requires input { specs.StreamFits l x.old }
+    requires input_z { specs.StreamFits l z.old }
+    ensures { specs.PoolLayer b.now cache.now l pos result.0 x.old x.new }
+    ensures facts_z { specs.PoolLayerZ b.now cache.now l pos result.0 result.1 z.old z.new }
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    let (hx, hz) = attn_half2_pool(b, cache, l, pos, x.as_slice(), z.as_slice(), attn_cell);
+    let m = mlp_half2_pool(b, l, hx.4.as_slice(), hz.4.as_slice(), x, z, mlp_cell);
+    let (_, qkv_x, _, _, _, _, _) = hx;
+    let (_, qkv_z, _, _, _, _, _) = hz;
+    (qkv_x, qkv_z)
+}
+
+/// The twelve blocks at pos and pos + 1 on this thread, their attention and MLP shared with the
+/// workers through the cells: the twelve rows at each, and the streams entering each block and
+/// after the last, for each.
+fn pool_main2<'p, level k>(
+    bs: &'p [Block],
+    cache: &'p [f32],
+    pos: usize,
+    x: &mut Vec<f32>,
+    z: &mut Vec<f32>,
+    attns: &[KeyedOnce<usize, AttnJob2<'p>>],
+    mlps: &[KeyedOnce<usize, MlpJob2<'p>>],
+) -> (Vec<Vec<f32>>, Vec<Vec<f32>>, Vec<Vec<f32>>, Vec<Vec<f32>>)
+where
+    k >= 1,
+    logic k
+    requires { length bs.now ≡ 12 × pos + 1 < 1024 × length attns.now ≡ 12 × length mlps.now ≡ 12 }
+    requires shaped { (l : ℕ) → l < 12 → specs.BlockShaped (get_or bs.now l specs.empty) }
+    requires cache { (l : ℕ) → l < 12 → specs.RowsFit cache.now l pos }
+    requires input { specs.StreamFits 0 x.old × specs.StreamFits 0 z.old }
+    ensures { specs.PoolDone2 bs.now cache.now pos x.old x.new z.old z.new result.0 result.1 result.2 result.3 }
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    let mut rows: Vec<Vec<f32>> = Vec::new();
+    let mut rowsz: Vec<Vec<f32>> = Vec::new();
+    let mut xs: Vec<Vec<f32>> = Vec::new();
+    let mut zs: Vec<Vec<f32>> = Vec::new();
+    xs.push(copy_f32s(x.as_slice()));
+    zs.push(copy_f32s(z.as_slice()));
+    let mut l = 0;
+    while l < 12 {
+        let (qx, qz) = block_pooled2(&bs[l], cache, l, pos, x, z, &attns[l], &mlps[l]);
+        rows.push(qx);
+        rowsz.push(qz);
+        xs.push(copy_f32s(x.as_slice()));
+        zs.push(copy_f32s(z.as_slice()));
+        l += 1;
+    }
+    (rows, rowsz, xs, zs)
+}
+
+/// Workers t to 4 of the two-position pool on threads of their own, and the blocks on this one.
+fn pool_span2<'p, level k>(
+    bs: &'p [Block],
+    cache: &'p [f32],
+    pos: usize,
+    t: usize,
+    x: &mut Vec<f32>,
+    z: &mut Vec<f32>,
+    attns: &[KeyedOnce<usize, AttnJob2<'p>>],
+    mlps: &[KeyedOnce<usize, MlpJob2<'p>>],
+) -> (Vec<Vec<f32>>, Vec<Vec<f32>>, Vec<Vec<f32>>, Vec<Vec<f32>>)
+where
+    k >= 1,
+    logic k
+    requires { length bs.now ≡ 12 × pos + 1 < 1024 × length attns.now ≡ 12 × length mlps.now ≡ 12 × t ≤ 5 }
+    requires shaped { (l : ℕ) → l < 12 → specs.BlockShaped (get_or bs.now l specs.empty) }
+    requires cache { (l : ℕ) → l < 12 → specs.RowsFit cache.now l pos }
+    requires input { specs.StreamFits 0 x.old × specs.StreamFits 0 z.old }
+    ensures { specs.PoolDone2 bs.now cache.now pos x.old x.new z.old z.new result.0 result.1 result.2 result.3 }
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    if t >= WORKERS {
+        return pool_main2(bs, cache, pos, x, z, attns, mlps);
+    }
+    let (_, done) = thread::join(
+        move ||
+            requires { t < 5 × length attns.now ≡ 12 × length mlps.now ≡ 12 }
+            ensures { ⊤ }
+            total_if { ⊤ }
+            panics_only_if { ⊥ }
+        { pool_worker2(t, attns, mlps) },
+        move ||
+            requires {
+                length bs.now ≡ 12 × pos + 1 < 1024 × length attns.now ≡ 12 × length mlps.now ≡ 12 × t < 5
+                  × ((l : ℕ) → l < 12 → specs.BlockShaped (get_or bs.now l specs.empty))
+                  × ((l : ℕ) → l < 12 → specs.RowsFit cache.now l pos)
+                  × specs.StreamFits 0 x.old × specs.StreamFits 0 z.old
+            }
+            ensures { specs.PoolDone2 bs.now cache.now pos x.old x.new z.old z.new result.0 result.1 result.2 result.3 }
+            total_if { 2 < this-call.lock_limit }
+            panics_only_if { ⊥ }
+        { pool_span2(bs, cache, pos, t + 1, x, z, attns, mlps) },
+    );
+    done
+}
+
+/// All twelve blocks at positions pos and pos + 1 on one pool of threads, reading the cache's rows
+/// below pos: x and z become the streams after the last block, and the result holds the twelve
+/// rows at pos and at pos + 1, which the cache does not hold yet, and the streams entering each
+/// block and after the last, for each.
+pub fn blocks_pool2<level k>(
+    bs: &[Block],
+    cache: &[f32],
+    pos: usize,
+    x: &mut Vec<f32>,
+    z: &mut Vec<f32>,
+) -> (Vec<Vec<f32>>, Vec<Vec<f32>>, Vec<Vec<f32>>, Vec<Vec<f32>>)
+where
+    k >= 1,
+    logic k
+    requires { length bs.now ≡ 12 × pos + 1 < 1024 }
+    requires shaped { (l : ℕ) → l < 12 → specs.BlockShaped (get_or bs.now l specs.empty) }
+    requires cache { (l : ℕ) → l < 12 → specs.RowsFit cache.now l pos }
+    requires input { specs.StreamFits 0 x.old × specs.StreamFits 0 z.old }
+    ensures { specs.PoolDone2 bs.now cache.now pos x.old x.new z.old z.new result.0 result.1 result.2 result.3 }
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    let mut attns: Vec<KeyedOnce<usize, AttnJob2<'_>>> = Vec::new();
+    let mut mlps: Vec<KeyedOnce<usize, MlpJob2<'_>>> = Vec::new();
+    let mut l = 0;
+    while l < 12 {
+        attns.push(KeyedOnce::new(&l));
+        mlps.push(KeyedOnce::new(&l));
+        l += 1;
+    }
+    pool_span2(bs, cache, pos, 0, x, z, attns.as_slice(), mlps.as_slice())
 }

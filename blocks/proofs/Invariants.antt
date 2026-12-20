@@ -35,6 +35,9 @@ from Rattle.layout.specs use empty
 from native.List use take as list_take, get_elem?
 from std.Option use some
 from std.Bool use cond
+from Rattle.blocks.crate.given use attn_wait2-given, mlp_wait2-given, pool_worker2-given, attn_take2-given, mlp_take2-given
+from Rattle.blocks.crate.given use mlp_gather2-given, attn_dispatch2-given, mlp_dispatch2-given, pool_main2-given, blocks_pool2-given
+from Rattle.blocks.specs use PoolLayerZ
 
 -- attn_span calls itself through its second closure with the next pair, so each call is smaller.
 abbrev pub attn_span-size {𝓁}
@@ -533,3 +536,92 @@ pool_span-size _ _ _ t _ _ _ = 2 * (5 - t) + 1
 
 abbrev pub pool_span-closure-2-FnOnce-call_once-size {𝓁} : given.pool_span-closure-2-FnOnce-call_once-size-type {𝓁}
 pool_span-closure-2-FnOnce-call_once-size _ it _ = 2 * (5 - it.t)
+
+-- ---- The pool for two positions
+
+abbrev pub attn_wait2 {𝓁} : attn_wait2-given {𝓁, _}
+attn_wait2 = record {
+  loop-done = λ now. now.spins ≤ 4194304;
+  loop-done-measure = λ now. 4194304 - now.spins + cond now.done 0 1;
+}
+
+abbrev pub mlp_wait2 {𝓁} : mlp_wait2-given {𝓁, _}
+mlp_wait2 = record {
+  loop-done = λ now. now.spins ≤ 4194304;
+  loop-done-measure = λ now. 4194304 - now.spins + cond now.done 0 1;
+}
+
+abbrev pub pool_worker2 {𝓁} : pool_worker2-given {𝓁, _}
+pool_worker2 = record {
+  loop-l = λ now. now.l ≤ 12;
+  loop-l-measure = λ now. 12 - now.l;
+}
+
+abbrev pub attn_take2 {𝓁} : attn_take2-given {𝓁, _}
+attn_take2 = record {
+  loop-ready = λ now. now.spins ≤ 4194304;
+  loop-ready-measure = λ now. 4194304 - now.spins + cond now.ready 0 1;
+}
+
+abbrev pub mlp_take2 {𝓁} : mlp_take2-given {𝓁, _}
+mlp_take2 = record {
+  loop-ready = λ now. now.spins ≤ 4194304;
+  loop-ready-measure = λ now. 4194304 - now.spins + cond now.ready 0 1;
+}
+
+-- attn_gather2 calls itself with the next pair, so each call is smaller.
+abbrev pub attn_gather2-size {𝓁} : given.attn_gather2-size-type {𝓁}
+attn_gather2-size _ _ _ _ _ _ _ t = 6 - t
+
+-- Loop t: shares t to 5 of both streams are glued in accx and accz.
+abbrev pub mlp_gather2 {𝓁} : mlp_gather2-given {𝓁, _}
+mlp_gather2 = record {
+  loop-t = λ now.
+    (now.t ≤ 5)
+      × MlpPart now.x.now now.b.now (now.t * 512) (3072 - now.t * 512) (5 - now.t) now.accx.0 now.accx.1 now.accx.2
+      × MlpPart now.z.now now.b.now (now.t * 512) (3072 - now.t * 512) (5 - now.t) now.accz.0 now.accz.1 now.accz.2;
+  loop-t-measure = λ now. now.t;
+}
+
+abbrev pub attn_dispatch2 {𝓁} : attn_dispatch2-given {𝓁, _}
+attn_dispatch2 = record {
+  loop-t = λ now. (now.t ≤ 5) × (length now.outs ≡ now.t) × ((i : ℕ) → i < now.t → get_elem? now.outs i ≡ some now.key);
+  loop-t-measure = λ now. 5 - now.t;
+}
+
+abbrev pub mlp_dispatch2 {𝓁} : mlp_dispatch2-given {𝓁, _}
+mlp_dispatch2 = record {
+  loop-t = λ now. (now.t ≤ 5) × (length now.outs ≡ now.t) × ((i : ℕ) → i < now.t → get_elem? now.outs i ≡ some now.key);
+  loop-t-measure = λ now. 5 - now.t;
+}
+
+-- Loop l: blocks 0 to l − 1 done at both positions, with their rows and the streams entering each
+-- and after the last.
+abbrev pub pool_main2 {𝓁} : pool_main2-given {𝓁, _}
+pool_main2 = record {
+  loop-l = λ now.
+    (now.l ≤ 12) × (length now.rows ≡ now.l) × (length now.rowsz ≡ now.l)
+      × (length now.xs ≡ now.l + 1) × (length now.zs ≡ now.l + 1)
+      × (nth now.xs 0 ≡ now.args.x.old) × (nth now.xs now.l ≡ now.x.old) × StreamFits now.l now.x.old
+      × (nth now.zs 0 ≡ now.args.z.old) × (nth now.zs now.l ≡ now.z.old) × StreamFits now.l now.z.old
+      × ((k : ℕ) → k < now.l
+          → PoolLayer (get_or now.bs.now k empty) now.cache.now k now.pos (nth now.rows k) (nth now.xs k)
+              (nth now.xs (k + 1)))
+      × ((k : ℕ) → k < now.l
+          → PoolLayerZ (get_or now.bs.now k empty) now.cache.now k now.pos (nth now.rows k) (nth now.rowsz k)
+              (nth now.zs k) (nth now.zs (k + 1)));
+  loop-l-measure = λ now. 12 - now.l;
+}
+
+abbrev pub blocks_pool2 {𝓁} : blocks_pool2-given {𝓁, _}
+blocks_pool2 = record {
+  loop-l = λ now. (now.l ≤ 12) × (length now.attns ≡ now.l) × (length now.mlps ≡ now.l);
+  loop-l-measure = λ now. 12 - now.l;
+}
+
+-- pool_span2 calls itself through its second closure with the next worker.
+abbrev pub pool_span2-size {𝓁} : given.pool_span2-size-type {𝓁}
+pool_span2-size _ _ _ t _ _ _ _ = 2 * (5 - t) + 1
+
+abbrev pub pool_span2-closure-2-FnOnce-call_once-size {𝓁} : given.pool_span2-closure-2-FnOnce-call_once-size-type {𝓁}
+pool_span2-closure-2-FnOnce-call_once-size _ it _ = 2 * (5 - it.t)

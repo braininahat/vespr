@@ -458,3 +458,43 @@ abbrev pub PoolDone : (bs : List Block) (cache : List Float) (pos : ℕ) (x y : 
 PoolDone bs cache pos x y rows xs =
     (length rows ≡ 12) × (length xs ≡ 13) × (nth xs 0 ≡ x) × (nth xs 12 ≡ y)
       × ((l : ℕ) → l < 12 → PoolLayer (get_or bs l empty) cache l pos (nth rows l) (nth xs l) (nth xs (l + 1)))
+
+-- ---- All twelve blocks at two positions on one pool
+
+-- Block l's attention for the stream x at pos on the pool: as AttnHalf, but for no cache's row at
+-- pos yet: AttnDone's facts hold in every cache that has the rows below pos and qkv at pos.
+abbrev pub PoolHalf : (b : Block) (cache : List Float) (l pos : ℕ)
+    (x normed qkv mixed attended middle : List Float) (scores weights : List (List Float)) → Type 0
+PoolHalf b cache l pos x normed qkv mixed attended middle scores weights =
+    (length normed ≡ 768) × NearNormAll x b.ln_1_g b.ln_1_b normed
+      × AttnDone normed b cache l pos qkv mixed attended scores weights
+      × RowFits qkv × NearAddAll x 0 attended 0 middle × MiddleFits l middle
+
+-- The same for the stream z at pos + 1, whose heads read qkvx, x's row at pos.
+abbrev pub PoolHalfZ : (b : Block) (cache : List Float) (l pos : ℕ) (qkvx : List Float)
+    (z normed qkv mixed attended middle : List Float) (scores weights : List (List Float)) → Type 0
+PoolHalfZ b cache l pos qkvx z normed qkv mixed attended middle scores weights =
+    (length normed ≡ 768) × NearNormAll z b.ln_1_g b.ln_1_b normed
+      × AttnDoneZ normed b cache l pos qkvx qkv mixed attended scores weights
+      × RowFits qkv × NearAddAll z 0 attended 0 middle × MiddleFits l middle
+
+-- Block l at pos + 1 from z to y on the pool: rowz is its row at pos + 1, and its facts hold in
+-- every cache that has the rows below pos, row at pos and rowz at pos + 1.
+abbrev pub PoolLayerZ : (b : Block) (cache : List Float) (l pos : ℕ) (row rowz z y : List Float) → Type 1
+PoolLayerZ b cache l pos row rowz z y =
+    RowFits rowz × StreamFits (l + 1) y
+      × ((C : List Float) → RowsFit C l (pos + 2)
+          → ((u j : ℕ) → u < pos → j < 2304
+              → get_or C ((l * 1024 + u) * 2304 + j) zero ≡ get_or cache ((l * 1024 + u) * 2304 + j) zero)
+          → RowIs C l pos row → RowIs C l (pos + 1) rowz
+          → BlockDone b C l (pos + 1) z y)
+
+-- The twelve blocks at pos took x to y and at pos + 1 took z to w: rows and rowsz hold their rows
+-- at pos and pos + 1, xs and zs the streams entering each block and after the last.
+abbrev pub PoolDone2 : (bs : List Block) (cache : List Float) (pos : ℕ) (x y z w : List Float)
+    (rows rowsz xs zs : List (List Float)) → Type 1
+PoolDone2 bs cache pos x y z w rows rowsz xs zs =
+    PoolDone bs cache pos x y rows xs
+      × (length rowsz ≡ 12) × (length zs ≡ 13) × (nth zs 0 ≡ z) × (nth zs 12 ≡ w)
+      × ((l : ℕ) → l < 12
+          → PoolLayerZ (get_or bs l empty) cache l pos (nth rows l) (nth rowsz l) (nth zs l) (nth zs (l + 1)))

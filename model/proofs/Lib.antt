@@ -109,12 +109,14 @@ from Rattle.model.specs use AllRowsFit, PosLoop, PositionDone
 from Rattle.layout.specs use BlockShaped, empty
 from Rattle.model.crate.needs use
     position2-add-requires-clause-fits-goal, position2-add-2-requires-clause-fits-goal, position2-loop-l-init-goal,
-    position2-block2-requires-clause-shaped-goal, position2-loop-l-preserved-goal, position2-returns-clause-facts-goal,
+    position2-blocks_pool2-rows-requires-clause-input-goal, position2-put_row-requires-clause-row-goal,
+    position2-put_row-2-requires-clause-row-goal, position2-loop-l-preserved-goal, position2-returns-clause-facts-goal,
     position2-returns-clause-facts_z-goal,
     generate-loop-pos-init-goal, generate-loop-pos-preserved-goal
 from Rattle.model.crate.proofs.Two use
-    gen_move, gen_pass, pos2_done, pos2_preserve, ready_of, ready_step, z_init
+    gen_move, gen_pass, pos2_done, pos2_preserve, ready_of, ready_step, z_init, pool2_step
 from Rattle.model.specs use Pos2Loop
+from Rattle.blocks.specs use OnlyRow, RowsFit as CacheRowsFit
 from Rattle.model.crate.proofs.Nway use
     drafts_push, push1, posn_preserve, posn_done, push0, push_tok, glue_in, glue_out,
     pass_one_n, pass_two_n, pass_many, false_true, gen_one, ready_kept
@@ -335,8 +337,8 @@ position2-add-2-requires-clause-fits known =
         (subst (λ q. AddFits q (known.args.next * 768) w.wpe ((known.args.pos + 1) * 768) 768)
           (sym known.as_slice-3.ensures.value) base))
 
-pub position2-loop-l-init {𝓁} : position2-loop-l-init-goal {𝓁}
-position2-loop-l-init known =
+pub position2-blocks_pool2-rows-requires-clause-input {𝓁} : position2-blocks_pool2-rows-requires-clause-input-goal {𝓁}
+position2-blocks_pool2-rows-requires-clause-input known =
     let r = known.requires.unnamed-1 in
     let r2 = r.2 in
     let hp : known.args.pos < 1024 = omega in
@@ -368,71 +370,166 @@ position2-loop-l-init known =
     let px = pos_init w known.args.token known.args.pos known.args.cache.old x r.0 hp known.requires.shaped
       known.requires.cache len near in
     let zi = z_init w known.args.next (known.args.pos + 1) known.args.cache.old z r.1 r.2 known.requires.shaped lenz nearz in
-    (px, zi.0, λ k j hk hj. absurd omega, zi.1)
+    (px.1, zi.0)
 
-pub position2-block2-requires-clause-shaped {𝓁} : position2-block2-requires-clause-shaped-goal {𝓁}
-position2-block2-requires-clause-shaped known =
-    let shaped = known.requires.shaped in
-    let l = known.loop-l.l in
+pub position2-loop-l-init {𝓁} : position2-loop-l-init-goal {𝓁}
+position2-loop-l-init known =
+    let r = known.requires.unnamed-1 in
+    let r2 = r.2 in
+    let hp : known.args.pos < 1024 = omega in
+    let w = known.args.w.now in
+    let C0 = known.args.cache.old in
+    let x = known.borrow-as_mut_slice.new in
+    let same : known.borrow.new ≡ x = sym (known.as_mut_slice.ensures.after ∙ known.end-value) in
+    let len : length x ≡ 768 =
+      ap length (sym same) ∙ known.borrow.length ∙ ap length known.as_mut_slice.ensures.before
+        ∙ known.vec!from_zero-x.ensures.len in
+    let near1 : NearAddAll w.wte (known.args.token * 768) w.wpe (known.args.pos * 768) known.borrow.new =
+      subst (λ q. NearAddAll w.wte (known.args.token * 768) q (known.args.pos * 768) known.borrow.new)
+        known.as_slice-2.ensures.value
+        (subst (λ q. NearAddAll q (known.args.token * 768) known.as_slice-2.result.now (known.args.pos * 768) known.borrow.new)
+          known.as_slice.ensures.value known.add.ensures.near) in
+    let near : NearAddAll w.wte (known.args.token * 768) w.wpe (known.args.pos * 768) x =
+      subst (λ q. NearAddAll w.wte (known.args.token * 768) w.wpe (known.args.pos * 768) q) same near1 in
+    let z = known.borrow-as_mut_slice-2.new in
+    let samez : known.borrow-2.new ≡ z = sym (known.as_mut_slice-2.ensures.after ∙ known.end-value-2) in
+    let lenz : length z ≡ 768 =
+      ap length (sym samez) ∙ known.borrow-2.length ∙ ap length known.as_mut_slice-2.ensures.before
+        ∙ known.vec!from_zero-z.ensures.len in
+    let nearz1 : NearAddAll w.wte (known.args.next * 768) w.wpe ((known.args.pos + 1) * 768) known.borrow-2.new =
+      subst (λ q. NearAddAll w.wte (known.args.next * 768) q ((known.args.pos + 1) * 768) known.borrow-2.new)
+        known.as_slice-4.ensures.value
+        (subst (λ q. NearAddAll q (known.args.next * 768) known.as_slice-4.result.now ((known.args.pos + 1) * 768) known.borrow-2.new)
+          known.as_slice-3.ensures.value known.add-2.ensures.near) in
+    let nearz : NearAddAll w.wte (known.args.next * 768) w.wpe ((known.args.pos + 1) * 768) z =
+      subst (λ q. NearAddAll w.wte (known.args.next * 768) w.wpe ((known.args.pos + 1) * 768) q) samez nearz1 in
+    let px = pos_init w known.args.token known.args.pos C0 x r.0 hp known.requires.shaped
+      known.requires.cache len near in
+    let zi = z_init w known.args.next (known.args.pos + 1) C0 z r.1 r.2 known.requires.shaped lenz nearz in
+    let pd = known.blocks_pool2-rows.ensures.value in
+    let xs = known.blocks_pool2-rows.result.2 in
+    let zs = known.blocks_pool2-rows.result.3 in
+    let e0 : nth xs 0 ≡ x = pd.0.2 in
+    let ez0 : nth zs 0 ≡ z = pd.3 in
+    let p0 : Pos2Loop w known.args.token known.args.next known.args.pos C0 0 C0 x z = (px, zi.0, λ k j hk hj. absurd omega, zi.1) in
+    (subst₂ (λ X Z. Pos2Loop w known.args.token known.args.next known.args.pos C0 0 C0 X Z) (sym e0) (sym ez0) p0,
+      λ k u j hk hu hj. refl)
+
+pub position2-put_row-requires-clause-row {𝓁} : position2-put_row-requires-clause-row-goal {𝓁}
+position2-put_row-requires-clause-row known =
+    let L = known.loop-l.l in
     let lt = known.loop-l-test.is in
-    let h : known.deref.result.now ≡ known.args.w.now.blocks = known.deref.ensures.value in
-    let found = subst (λ q. get_elem? q l ≡ some known.element-value.value) h known.element-value.is in
-    let len = shaped.2 in
-    let is : get_or known.args.w.now.blocks l empty ≡ known.element-value.value =
-      elem_is known.args.w.now.blocks l known.element-value.value empty omega found in
-    subst (λ b. BlockShaped b) is (shaped.3 l lt)
+    let pd = known.blocks_pool2-rows.ensures.value in
+    let rows = known.blocks_pool2-rows.result.0 in
+    let lr : length rows ≡ 12 = pd.0.0 in
+    let found = subst (λ q. get_elem? q L ≡ some known.element-value.value) known.deref.ensures.value known.element-value.is in
+    let ev : get_or rows L [] ≡ known.element-value.value = elem_is rows L known.element-value.value [] omega found in
+    let er : nth rows L ≡ known.as_slice-7.result.now = ev ∙ sym known.as_slice-7.ensures.value in
+    subst RowFits er (pd.0.4 L lt).0
+
+pub position2-put_row-2-requires-clause-row {𝓁} : position2-put_row-2-requires-clause-row-goal {𝓁}
+position2-put_row-2-requires-clause-row known =
+    let L = known.loop-l.l in
+    let lt = known.loop-l-test.is in
+    let pd = known.blocks_pool2-rows.ensures.value in
+    let rowsz = known.blocks_pool2-rows.result.1 in
+    let lr : length rowsz ≡ 12 = pd.1 in
+    let found = subst (λ q. get_elem? q L ≡ some known.element-value-2.value) known.deref-2.ensures.value
+      known.element-value-2.is in
+    let ev : get_or rowsz L [] ≡ known.element-value-2.value = elem_is rowsz L known.element-value-2.value [] omega found in
+    let er : nth rowsz L ≡ known.as_slice-8.result.now = ev ∙ sym known.as_slice-8.ensures.value in
+    subst RowFits er (pd.5 L lt).0
 
 pub position2-loop-l-preserved {𝓁} : position2-loop-l-preserved-goal {𝓁}
 position2-loop-l-preserved known =
-    let shaped = known.requires.shaped in
-    let w = known.args.w.now in
-    let l = known.loop-l.l in
-    let lt = known.loop-l-test.is in
-    let h : known.deref.result.now ≡ known.args.w.now.blocks = known.deref.ensures.value in
-    let found = subst (λ q. get_elem? q l ≡ some known.element-value.value) h known.element-value.is in
-    let len = shaped.2 in
-    let is : known.element-value.value ≡ get_or known.args.w.now.blocks l empty =
-      sym (elem_is known.args.w.now.blocks l known.element-value.value empty omega found) in
-    let old : known.as_mut_slice-3.result.old ≡ known.loop-l.cache = known.as_mut_slice-3.ensures.before in
-    let new : known.borrow-3.new ≡ known.borrow-as_mut_slice-3.new =
-      sym (known.as_mut_slice-3.ensures.after ∙ known.end-value-3) in
-    let inv : Pos2Loop w known.args.token known.args.next known.args.pos known.args.cache.old l
-        known.as_mut_slice-3.result.old known.loop-l.x known.loop-l.z =
-      subst (λ q. Pos2Loop w known.args.token known.args.next known.args.pos known.args.cache.old l q known.loop-l.x
-          known.loop-l.z) (sym old) known.loop-l.invariant in
     let pr = known.requires.unnamed-1 in
-    let done = pos2_preserve w known.args.token known.args.next known.args.pos l known.l.result known.args.cache.old
-      known.as_mut_slice-3.result.old known.borrow-3.new known.loop-l.x known.borrow-block2.new known.loop-l.z
-      known.borrow-block2-2.new known.element-value.value lt known.l.is pr.2 inv is known.block2.ensures.cache
-      known.block2.ensures.output known.block2.ensures.facts known.block2.ensures.facts_z in
-    subst (λ q. Pos2Loop w known.args.token known.args.next known.args.pos known.args.cache.old known.l.result q
-        known.borrow-block2.new known.borrow-block2-2.new) new done
+    let w = known.args.w.now in
+    let token = known.args.token in
+    let next = known.args.next in
+    let pos = known.args.pos in
+    let C0 = known.args.cache.old in
+    let L = known.loop-l.l in
+    let lt = known.loop-l-test.is in
+    let pd = known.blocks_pool2-rows.ensures.value in
+    let rows = known.blocks_pool2-rows.result.0 in
+    let rowsz = known.blocks_pool2-rows.result.1 in
+    let xs = known.blocks_pool2-rows.result.2 in
+    let zs = known.blocks_pool2-rows.result.3 in
+    let lr : length rows ≡ 12 = pd.0.0 in
+    let lrz : length rowsz ≡ 12 = pd.1 in
+    let found = subst (λ q. get_elem? q L ≡ some known.element-value.value) known.deref.ensures.value known.element-value.is in
+    let ev : get_or rows L [] ≡ known.element-value.value = elem_is rows L known.element-value.value [] omega found in
+    let er : known.as_slice-7.result.now ≡ nth rows L = known.as_slice-7.ensures.value ∙ sym ev in
+    let found2 = subst (λ q. get_elem? q L ≡ some known.element-value-2.value) known.deref-2.ensures.value
+      known.element-value-2.is in
+    let ev2 : get_or rowsz L [] ≡ known.element-value-2.value = elem_is rowsz L known.element-value-2.value [] omega found2 in
+    let er2 : known.as_slice-8.result.now ≡ nth rowsz L = known.as_slice-8.ensures.value ∙ sym ev2 in
+    let eb : get_or known.as_slice-5.result.now L empty ≡ get_or w.blocks L empty =
+      ap (λ q. get_or q L empty) known.as_slice-5.ensures.value in
+    let old : known.as_mut_slice-3.result.old ≡ known.loop-l.cache = known.as_mut_slice-3.ensures.before in
+    let c1 : known.as_mut_slice-4.result.old ≡ known.borrow-3.new =
+      known.as_mut_slice-4.ensures.before ∙ known.as_mut_slice-3.ensures.after ∙ known.end-value-3 in
+    let new : known.borrow-4.new ≡ known.borrow-as_mut_slice-4.new =
+      sym (known.as_mut_slice-4.ensures.after ∙ known.end-value-4) in
+    let inv = known.loop-l.invariant in
+    let pl : Pos2Loop w token next pos C0 L known.as_mut_slice-3.result.old (nth xs L) (nth zs L) =
+      subst (λ q. Pos2Loop w token next pos C0 L q (nth xs L) (nth zs L)) (sym old) inv.0 in
+    let kept : (k u j : ℕ) → k < 12 → u < pos → j < 2304
+        → get_or known.as_mut_slice-3.result.old ((k * 1024 + u) * 2304 + j) zero ≡ get_or C0 ((k * 1024 + u) * 2304 + j) zero =
+      λ k u j hk hu hj. ap (λ c. get_or c ((k * 1024 + u) * 2304 + j) zero) old ∙ inv.1 k u j hk hu hj in
+    let rowis : RowIs known.borrow-3.new L pos (nth rows L) =
+      subst (λ q. RowIs known.borrow-3.new L pos q) er known.put_row.ensures.row in
+    let rowis2 : RowIs known.borrow-4.new L (pos + 1) (nth rowsz L) =
+      subst (λ q. RowIs known.borrow-4.new L (pos + 1) q) er2 known.put_row-2.ensures.row in
+    let put2 = subst (λ c. CacheRowsFit known.borrow-4.new L (pos + 1 + 1) × OnlyRow c known.borrow-4.new L (pos + 1)) c1
+      known.put_row-2.ensures.cache in
+    let st = pool2_step w token next pos L known.l.result C0 known.as_slice-6.result.now known.as_mut_slice-3.result.old
+      known.borrow-3.new known.borrow-4.new (nth xs L) (nth xs (L + 1)) (nth zs L) (nth zs (L + 1)) (nth rows L)
+      (nth rowsz L) (get_or known.as_slice-5.result.now L empty)
+      lt known.l.is pr.2 pl kept known.as_slice-6.ensures.value eb (pd.0.4 L lt) (pd.5 L lt) known.put_row.ensures.cache
+      rowis put2 rowis2 in
+    subst₂ (λ q m. Pos2Loop w token next pos C0 known.l.result q (nth xs m) (nth zs m)
+        × ((k u j : ℕ) → k < 12 → u < pos → j < 2304
+            → get_or q ((k * 1024 + u) * 2304 + j) zero ≡ get_or C0 ((k * 1024 + u) * 2304 + j) zero))
+      new (sym known.l.is) st
 
 pub position2-returns-clause-facts {𝓁} : position2-returns-clause-facts-goal {𝓁}
 position2-returns-clause-facts known =
     let w = known.args.w.now in
+    let token = known.args.token in
+    let next = known.args.next in
+    let pos = known.args.pos in
+    let C0 = known.args.cache.old in
     let test = known.loop-l-test.is in
     let inv = known.loop-l.invariant in
-    let twelve : known.loop-l.l ≡ 12 = let le = inv.0.0 in omega in
-    let at12 = subst (λ m. Pos2Loop w known.args.token known.args.next known.args.pos known.args.cache.old m
-        known.loop-l.cache known.loop-l.x known.loop-l.z) twelve inv in
-    subst (λ q. PositionDone w known.args.cache.old q known.args.token known.args.pos known.loop-l.x)
+    let pd = known.blocks_pool2-rows.ensures.value in
+    let xs = known.blocks_pool2-rows.result.2 in
+    let zs = known.blocks_pool2-rows.result.3 in
+    let twelve : known.loop-l.l ≡ 12 = let le = inv.0.0.0 in omega in
+    let at12 = subst (λ m. Pos2Loop w token next pos C0 m known.loop-l.cache (nth xs m) (nth zs m)) twelve inv.0 in
+    let atx = subst₂ (λ X Z. Pos2Loop w token next pos C0 12 known.loop-l.cache X Z) pd.0.3 pd.4 at12 in
+    subst (λ q. PositionDone w C0 q token pos known.borrow-blocks_pool2.new)
       (sym known.end-cache)
-      (pos2_done w known.args.token known.args.next known.args.pos known.args.cache.old known.loop-l.cache
-        known.loop-l.x known.loop-l.z at12).0
+      (pos2_done w token next pos C0 known.loop-l.cache known.borrow-blocks_pool2.new known.borrow-blocks_pool2-2.new atx).0
 
 pub position2-returns-clause-facts_z {𝓁} : position2-returns-clause-facts_z-goal {𝓁}
 position2-returns-clause-facts_z known =
     let w = known.args.w.now in
+    let token = known.args.token in
+    let next = known.args.next in
+    let pos = known.args.pos in
+    let C0 = known.args.cache.old in
     let test = known.loop-l-test.is in
     let inv = known.loop-l.invariant in
-    let twelve : known.loop-l.l ≡ 12 = let le = inv.0.0 in omega in
-    let at12 = subst (λ m. Pos2Loop w known.args.token known.args.next known.args.pos known.args.cache.old m
-        known.loop-l.cache known.loop-l.x known.loop-l.z) twelve inv in
-    subst (λ q. PositionDone w q q known.args.next (known.args.pos + 1) known.loop-l.z)
+    let pd = known.blocks_pool2-rows.ensures.value in
+    let xs = known.blocks_pool2-rows.result.2 in
+    let zs = known.blocks_pool2-rows.result.3 in
+    let twelve : known.loop-l.l ≡ 12 = let le = inv.0.0.0 in omega in
+    let at12 = subst (λ m. Pos2Loop w token next pos C0 m known.loop-l.cache (nth xs m) (nth zs m)) twelve inv.0 in
+    let atx = subst₂ (λ X Z. Pos2Loop w token next pos C0 12 known.loop-l.cache X Z) pd.0.3 pd.4 at12 in
+    subst (λ q. PositionDone w q q next (pos + 1) known.borrow-blocks_pool2-2.new)
       (sym known.end-cache)
-      (pos2_done w known.args.token known.args.next known.args.pos known.args.cache.old known.loop-l.cache
-        known.loop-l.x known.loop-l.z at12).1
+      (pos2_done w token next pos C0 known.loop-l.cache known.borrow-blocks_pool2.new known.borrow-blocks_pool2-2.new atx).1
 
 -- ---- generate
 
