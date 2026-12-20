@@ -1260,6 +1260,376 @@ where
     }
 }
 
+// ---- Tiles: 48 outputs in six vectors per input, for r rows of w at a time
+
+/// Row i of w, which has m columns, in eight lanes: lane q of v, output f + q's bias and first i
+/// terms, gains x[i] · w[i·m + f + q] by one fused multiply-add, as `dense_cols` adds it. The
+/// caller loads x[i] into every lane of xv and w[i·m + f] to w[i·m + f + 7] into wv.
+#[total]
+#[inline]
+pub fn col8<level l>(x: &[f32], w: &[f32], b: &[f32], m: usize, f: usize, i: usize, xv: Simd<f32, 8>, wv: Simd<f32, 8>, v: Simd<f32, 8>) -> Simd<f32, 8>
+where
+    l >= 1,
+    logic l
+    requires { i < length x.now × f + 8 ≤ m × length w.now ≡ length x.now * m }
+    requires fits { (q : ℕ) → q < 8 → specs.DenseFits x.now w.now b.now m (f + q) }
+    requires load { specs.Splat xv x.now i × specs.Loaded w.now (i * m + f) wv }
+    requires acc { specs.AccLanes x.now w.now b.now m f i v }
+    ensures acc { specs.AccLanes x.now w.now b.now m f (i + 1) result }
+{
+    xv.mul_add(wv, v)
+}
+
+/// Row s + i of w in eight lanes: lane q of v, output f + q's terms from rows s to s + i − 1,
+/// gains x[i] · w[(s + i)·m + f + q], as `dense_rows` adds it.
+#[total]
+#[inline]
+pub fn seg8<level l>(x: &[f32], w: &[f32], m: usize, s: usize, f: usize, i: usize, xv: Simd<f32, 8>, wv: Simd<f32, 8>, v: Simd<f32, 8>) -> Simd<f32, 8>
+where
+    l >= 1,
+    logic l
+    requires { i < length x.now × f + 8 ≤ m }
+    requires fits { specs.SegFits x.now w.now m s }
+    requires load { specs.Splat xv x.now i × specs.Loaded w.now ((s + i) * m + f) wv }
+    requires acc { specs.SegLanes x.now w.now m s f i v }
+    ensures acc { specs.SegLanes x.now w.now m s f (i + 1) result }
+{
+    xv.mul_add(wv, v)
+}
+
+/// Entries at to at + 7 of ys become the lanes of v; the others stay as they were.
+#[total]
+#[inline]
+pub fn put8<level l>(ys: &mut [f32], at: usize, v: Simd<f32, 8>)
+where
+    l >= 1,
+    logic l
+    requires { at + 8 ≤ length ys.old }
+    ensures put { specs.Put8 ys.old ys.new v at }
+{
+    let a = v.to_array();
+    let mut q = 0;
+    while q < 8 {
+        ys[at + q] = a[q];
+        q += 1;
+    }
+}
+
+/// Rows i to i + r − 1 of w against x and z for the 48 outputs f to f + 47: entries o to o + 47
+/// of ys gain x's terms and p to p + 47 z's, by the fused multiply-adds of `dense_cols` in its
+/// order. The 96 sums stay in twelve vectors for all r rows, and each eight floats of a row of w
+/// are loaded once for both inputs.
+#[total]
+pub fn tile_cols2<level l>(x: &[f32], z: &[f32], w: &[f32], b: &[f32], m: usize, f: usize, i: usize, r: usize, ys: &mut [f32], o: usize, p: usize)
+where
+    l >= 1,
+    logic l
+    requires { i + r ≤ length x.now × length z.now ≡ length x.now × f + 48 ≤ m × length w.now ≡ length x.now * m × o + 48 ≤ p × p + 48 ≤ length ys.old }
+    requires fits { (q : ℕ) → q < 48 → specs.DenseFits x.now w.now b.now m (f + q) }
+    requires fits_z { (q : ℕ) → q < 48 → specs.DenseFits z.now w.now b.now m (f + q) }
+    requires acc { specs.AccsAt x.now w.now b.now m f 48 i ys.old o }
+    requires acc_z { specs.AccsAt z.now w.now b.now m f 48 i ys.old p }
+    ensures pair { specs.TwoAccs x.now z.now w.now b.now m f 48 (i + r) ys.old ys.new o p }
+{
+    let mut a0 = Simd::<f32, 8>::from_slice(&ys[o..]);
+    let mut a1 = Simd::<f32, 8>::from_slice(&ys[o + 8..]);
+    let mut a2 = Simd::<f32, 8>::from_slice(&ys[o + 16..]);
+    let mut a3 = Simd::<f32, 8>::from_slice(&ys[o + 24..]);
+    let mut a4 = Simd::<f32, 8>::from_slice(&ys[o + 32..]);
+    let mut a5 = Simd::<f32, 8>::from_slice(&ys[o + 40..]);
+    let mut c0 = Simd::<f32, 8>::from_slice(&ys[p..]);
+    let mut c1 = Simd::<f32, 8>::from_slice(&ys[p + 8..]);
+    let mut c2 = Simd::<f32, 8>::from_slice(&ys[p + 16..]);
+    let mut c3 = Simd::<f32, 8>::from_slice(&ys[p + 24..]);
+    let mut c4 = Simd::<f32, 8>::from_slice(&ys[p + 32..]);
+    let mut c5 = Simd::<f32, 8>::from_slice(&ys[p + 40..]);
+    let mut e = 0;
+    while e < r {
+        let ie = i + e;
+        let row = ie * m + f;
+        let t0 = &w[row..];
+        let t = &t0[..48];
+        let xv = Simd::<f32, 8>::splat(x[ie]);
+        let zv = Simd::<f32, 8>::splat(z[ie]);
+        let w0 = Simd::<f32, 8>::from_slice(&t[0..]);
+        a0 = col8(x, w, b, m, f, ie, xv, w0, a0);
+        c0 = col8(z, w, b, m, f, ie, zv, w0, c0);
+        let w1 = Simd::<f32, 8>::from_slice(&t[8..]);
+        a1 = col8(x, w, b, m, f + 8, ie, xv, w1, a1);
+        c1 = col8(z, w, b, m, f + 8, ie, zv, w1, c1);
+        let w2 = Simd::<f32, 8>::from_slice(&t[16..]);
+        a2 = col8(x, w, b, m, f + 16, ie, xv, w2, a2);
+        c2 = col8(z, w, b, m, f + 16, ie, zv, w2, c2);
+        let w3 = Simd::<f32, 8>::from_slice(&t[24..]);
+        a3 = col8(x, w, b, m, f + 24, ie, xv, w3, a3);
+        c3 = col8(z, w, b, m, f + 24, ie, zv, w3, c3);
+        let w4 = Simd::<f32, 8>::from_slice(&t[32..]);
+        a4 = col8(x, w, b, m, f + 32, ie, xv, w4, a4);
+        c4 = col8(z, w, b, m, f + 32, ie, zv, w4, c4);
+        let w5 = Simd::<f32, 8>::from_slice(&t[40..]);
+        a5 = col8(x, w, b, m, f + 40, ie, xv, w5, a5);
+        c5 = col8(z, w, b, m, f + 40, ie, zv, w5, c5);
+        e += 1;
+    }
+    put8(ys, o, a0);
+    put8(ys, o + 8, a1);
+    put8(ys, o + 16, a2);
+    put8(ys, o + 24, a3);
+    put8(ys, o + 32, a4);
+    put8(ys, o + 40, a5);
+    put8(ys, p, c0);
+    put8(ys, p + 8, c1);
+    put8(ys, p + 16, c2);
+    put8(ys, p + 24, c3);
+    put8(ys, p + 32, c4);
+    put8(ys, p + 40, c5);
+}
+
+/// `tile_cols2` for x alone.
+#[total]
+pub fn tile_cols1<level l>(x: &[f32], w: &[f32], b: &[f32], m: usize, f: usize, i: usize, r: usize, ys: &mut [f32], o: usize)
+where
+    l >= 1,
+    logic l
+    requires { i + r ≤ length x.now × f + 48 ≤ m × length w.now ≡ length x.now * m × o + 48 ≤ length ys.old }
+    requires fits { (q : ℕ) → q < 48 → specs.DenseFits x.now w.now b.now m (f + q) }
+    requires acc { specs.AccsAt x.now w.now b.now m f 48 i ys.old o }
+    ensures acc { specs.AccsAt x.now w.now b.now m f 48 (i + r) ys.new o }
+    ensures kept { specs.SameOut ys.old ys.new o 48 }
+{
+    let mut a0 = Simd::<f32, 8>::from_slice(&ys[o..]);
+    let mut a1 = Simd::<f32, 8>::from_slice(&ys[o + 8..]);
+    let mut a2 = Simd::<f32, 8>::from_slice(&ys[o + 16..]);
+    let mut a3 = Simd::<f32, 8>::from_slice(&ys[o + 24..]);
+    let mut a4 = Simd::<f32, 8>::from_slice(&ys[o + 32..]);
+    let mut a5 = Simd::<f32, 8>::from_slice(&ys[o + 40..]);
+    let mut e = 0;
+    while e < r {
+        let ie = i + e;
+        let row = ie * m + f;
+        let t0 = &w[row..];
+        let t = &t0[..48];
+        let xv = Simd::<f32, 8>::splat(x[ie]);
+        let w0 = Simd::<f32, 8>::from_slice(&t[0..]);
+        a0 = col8(x, w, b, m, f, ie, xv, w0, a0);
+        let w1 = Simd::<f32, 8>::from_slice(&t[8..]);
+        a1 = col8(x, w, b, m, f + 8, ie, xv, w1, a1);
+        let w2 = Simd::<f32, 8>::from_slice(&t[16..]);
+        a2 = col8(x, w, b, m, f + 16, ie, xv, w2, a2);
+        let w3 = Simd::<f32, 8>::from_slice(&t[24..]);
+        a3 = col8(x, w, b, m, f + 24, ie, xv, w3, a3);
+        let w4 = Simd::<f32, 8>::from_slice(&t[32..]);
+        a4 = col8(x, w, b, m, f + 32, ie, xv, w4, a4);
+        let w5 = Simd::<f32, 8>::from_slice(&t[40..]);
+        a5 = col8(x, w, b, m, f + 40, ie, xv, w5, a5);
+        e += 1;
+    }
+    put8(ys, o, a0);
+    put8(ys, o + 8, a1);
+    put8(ys, o + 16, a2);
+    put8(ys, o + 24, a3);
+    put8(ys, o + 32, a4);
+    put8(ys, o + 40, a5);
+}
+
+/// `tile_cols2` across the outputs f to f + 48g − 1, 48 at a time.
+#[total]
+pub fn cols_tiles2<level l>(x: &[f32], z: &[f32], w: &[f32], b: &[f32], m: usize, f: usize, g: usize, i: usize, r: usize, ys: &mut [f32], o: usize, p: usize)
+where
+    l >= 1,
+    logic l
+    requires { i + r ≤ length x.now × length z.now ≡ length x.now × f + 48 * g ≤ m × length w.now ≡ length x.now * m × o + 48 * g ≤ p × p + 48 * g ≤ length ys.old }
+    requires fits { (q : ℕ) → q < 48 * g → specs.DenseFits x.now w.now b.now m (f + q) }
+    requires fits_z { (q : ℕ) → q < 48 * g → specs.DenseFits z.now w.now b.now m (f + q) }
+    requires acc { specs.AccsAt x.now w.now b.now m f (48 * g) i ys.old o }
+    requires acc_z { specs.AccsAt z.now w.now b.now m f (48 * g) i ys.old p }
+    ensures pair { specs.TwoAccs x.now z.now w.now b.now m f (48 * g) (i + r) ys.old ys.new o p }
+{
+    let mut j = 0;
+    while j < g {
+        let t = 48 * j;
+        tile_cols2(x, z, w, b, m, f + t, i, r, ys, o + t, p + t);
+        j += 1;
+    }
+}
+
+/// `cols_tiles2` for x alone.
+#[total]
+pub fn cols_tiles1<level l>(x: &[f32], w: &[f32], b: &[f32], m: usize, f: usize, g: usize, i: usize, r: usize, ys: &mut [f32], o: usize)
+where
+    l >= 1,
+    logic l
+    requires { i + r ≤ length x.now × f + 48 * g ≤ m × length w.now ≡ length x.now * m × o + 48 * g ≤ length ys.old }
+    requires fits { (q : ℕ) → q < 48 * g → specs.DenseFits x.now w.now b.now m (f + q) }
+    requires acc { specs.AccsAt x.now w.now b.now m f (48 * g) i ys.old o }
+    ensures acc { specs.AccsAt x.now w.now b.now m f (48 * g) (i + r) ys.new o }
+    ensures kept { specs.SameOut ys.old ys.new o (48 * g) }
+{
+    let mut j = 0;
+    while j < g {
+        let t = 48 * j;
+        tile_cols1(x, w, b, m, f + t, i, r, ys, o + t);
+        j += 1;
+    }
+}
+
+/// Rows s + i to s + i + r − 1 of w against x and z for the 48 outputs f to f + 47: their terms
+/// go into entries o to o + 47 of ys for x and p to p + 47 for z, by the fused multiply-adds of
+/// `dense_rows` in its order, the sums in vectors as in `tile_cols2`.
+#[total]
+pub fn tile_segs2<level l>(x: &[f32], z: &[f32], w: &[f32], m: usize, s: usize, f: usize, i: usize, r: usize, ys: &mut [f32], o: usize, p: usize)
+where
+    l >= 1,
+    logic l
+    requires { i + r ≤ length x.now × length z.now ≡ length x.now × f + 48 ≤ m × o + 48 ≤ p × p + 48 ≤ length ys.old }
+    requires fits { specs.SegFits x.now w.now m s }
+    requires fits_z { specs.SegFits z.now w.now m s }
+    requires acc { specs.SegsIn x.now w.now m s f 48 i ys.old o }
+    requires acc_z { specs.SegsIn z.now w.now m s f 48 i ys.old p }
+    ensures pair { specs.TwoSegsIn x.now z.now w.now m s f 48 (i + r) ys.old ys.new o p }
+{
+    let mut a0 = Simd::<f32, 8>::from_slice(&ys[o..]);
+    let mut a1 = Simd::<f32, 8>::from_slice(&ys[o + 8..]);
+    let mut a2 = Simd::<f32, 8>::from_slice(&ys[o + 16..]);
+    let mut a3 = Simd::<f32, 8>::from_slice(&ys[o + 24..]);
+    let mut a4 = Simd::<f32, 8>::from_slice(&ys[o + 32..]);
+    let mut a5 = Simd::<f32, 8>::from_slice(&ys[o + 40..]);
+    let mut c0 = Simd::<f32, 8>::from_slice(&ys[p..]);
+    let mut c1 = Simd::<f32, 8>::from_slice(&ys[p + 8..]);
+    let mut c2 = Simd::<f32, 8>::from_slice(&ys[p + 16..]);
+    let mut c3 = Simd::<f32, 8>::from_slice(&ys[p + 24..]);
+    let mut c4 = Simd::<f32, 8>::from_slice(&ys[p + 32..]);
+    let mut c5 = Simd::<f32, 8>::from_slice(&ys[p + 40..]);
+    let mut e = 0;
+    while e < r {
+        let ie = i + e;
+        let row = (s + ie) * m + f;
+        let t0 = &w[row..];
+        let t = &t0[..48];
+        let xv = Simd::<f32, 8>::splat(x[ie]);
+        let zv = Simd::<f32, 8>::splat(z[ie]);
+        let w0 = Simd::<f32, 8>::from_slice(&t[0..]);
+        a0 = seg8(x, w, m, s, f, ie, xv, w0, a0);
+        c0 = seg8(z, w, m, s, f, ie, zv, w0, c0);
+        let w1 = Simd::<f32, 8>::from_slice(&t[8..]);
+        a1 = seg8(x, w, m, s, f + 8, ie, xv, w1, a1);
+        c1 = seg8(z, w, m, s, f + 8, ie, zv, w1, c1);
+        let w2 = Simd::<f32, 8>::from_slice(&t[16..]);
+        a2 = seg8(x, w, m, s, f + 16, ie, xv, w2, a2);
+        c2 = seg8(z, w, m, s, f + 16, ie, zv, w2, c2);
+        let w3 = Simd::<f32, 8>::from_slice(&t[24..]);
+        a3 = seg8(x, w, m, s, f + 24, ie, xv, w3, a3);
+        c3 = seg8(z, w, m, s, f + 24, ie, zv, w3, c3);
+        let w4 = Simd::<f32, 8>::from_slice(&t[32..]);
+        a4 = seg8(x, w, m, s, f + 32, ie, xv, w4, a4);
+        c4 = seg8(z, w, m, s, f + 32, ie, zv, w4, c4);
+        let w5 = Simd::<f32, 8>::from_slice(&t[40..]);
+        a5 = seg8(x, w, m, s, f + 40, ie, xv, w5, a5);
+        c5 = seg8(z, w, m, s, f + 40, ie, zv, w5, c5);
+        e += 1;
+    }
+    put8(ys, o, a0);
+    put8(ys, o + 8, a1);
+    put8(ys, o + 16, a2);
+    put8(ys, o + 24, a3);
+    put8(ys, o + 32, a4);
+    put8(ys, o + 40, a5);
+    put8(ys, p, c0);
+    put8(ys, p + 8, c1);
+    put8(ys, p + 16, c2);
+    put8(ys, p + 24, c3);
+    put8(ys, p + 32, c4);
+    put8(ys, p + 40, c5);
+}
+
+/// `tile_segs2` for x alone.
+#[total]
+pub fn tile_segs1<level l>(x: &[f32], w: &[f32], m: usize, s: usize, f: usize, i: usize, r: usize, ys: &mut [f32], o: usize)
+where
+    l >= 1,
+    logic l
+    requires { i + r ≤ length x.now × f + 48 ≤ m × o + 48 ≤ length ys.old }
+    requires fits { specs.SegFits x.now w.now m s }
+    requires acc { specs.SegsIn x.now w.now m s f 48 i ys.old o }
+    ensures acc { specs.SegsIn x.now w.now m s f 48 (i + r) ys.new o }
+    ensures kept { specs.SameOut ys.old ys.new o 48 }
+{
+    let mut a0 = Simd::<f32, 8>::from_slice(&ys[o..]);
+    let mut a1 = Simd::<f32, 8>::from_slice(&ys[o + 8..]);
+    let mut a2 = Simd::<f32, 8>::from_slice(&ys[o + 16..]);
+    let mut a3 = Simd::<f32, 8>::from_slice(&ys[o + 24..]);
+    let mut a4 = Simd::<f32, 8>::from_slice(&ys[o + 32..]);
+    let mut a5 = Simd::<f32, 8>::from_slice(&ys[o + 40..]);
+    let mut e = 0;
+    while e < r {
+        let ie = i + e;
+        let row = (s + ie) * m + f;
+        let t0 = &w[row..];
+        let t = &t0[..48];
+        let xv = Simd::<f32, 8>::splat(x[ie]);
+        let w0 = Simd::<f32, 8>::from_slice(&t[0..]);
+        a0 = seg8(x, w, m, s, f, ie, xv, w0, a0);
+        let w1 = Simd::<f32, 8>::from_slice(&t[8..]);
+        a1 = seg8(x, w, m, s, f + 8, ie, xv, w1, a1);
+        let w2 = Simd::<f32, 8>::from_slice(&t[16..]);
+        a2 = seg8(x, w, m, s, f + 16, ie, xv, w2, a2);
+        let w3 = Simd::<f32, 8>::from_slice(&t[24..]);
+        a3 = seg8(x, w, m, s, f + 24, ie, xv, w3, a3);
+        let w4 = Simd::<f32, 8>::from_slice(&t[32..]);
+        a4 = seg8(x, w, m, s, f + 32, ie, xv, w4, a4);
+        let w5 = Simd::<f32, 8>::from_slice(&t[40..]);
+        a5 = seg8(x, w, m, s, f + 40, ie, xv, w5, a5);
+        e += 1;
+    }
+    put8(ys, o, a0);
+    put8(ys, o + 8, a1);
+    put8(ys, o + 16, a2);
+    put8(ys, o + 24, a3);
+    put8(ys, o + 32, a4);
+    put8(ys, o + 40, a5);
+}
+
+/// `tile_segs2` across all m = 48g outputs, 48 at a time.
+#[total]
+pub fn segs_tiles2<level l>(x: &[f32], z: &[f32], w: &[f32], m: usize, s: usize, g: usize, i: usize, r: usize, ys: &mut [f32], o: usize, p: usize)
+where
+    l >= 1,
+    logic l
+    requires { i + r ≤ length x.now × length z.now ≡ length x.now × m ≡ 48 * g × o + m ≤ p × p + m ≤ length ys.old }
+    requires fits { specs.SegFits x.now w.now m s }
+    requires fits_z { specs.SegFits z.now w.now m s }
+    requires acc { specs.SegsAt x.now w.now m s i ys.old o }
+    requires acc_z { specs.SegsAt z.now w.now m s i ys.old p }
+    ensures pair { specs.TwoSegs x.now z.now w.now m s (i + r) ys.old ys.new o p }
+{
+    let mut j = 0;
+    while j < g {
+        let t = 48 * j;
+        tile_segs2(x, z, w, m, s, t, i, r, ys, o + t, p + t);
+        j += 1;
+    }
+}
+
+/// `segs_tiles2` for x alone.
+#[total]
+pub fn segs_tiles1<level l>(x: &[f32], w: &[f32], m: usize, s: usize, g: usize, i: usize, r: usize, ys: &mut [f32], o: usize)
+where
+    l >= 1,
+    logic l
+    requires { i + r ≤ length x.now × m ≡ 48 * g × o + m ≤ length ys.old }
+    requires fits { specs.SegFits x.now w.now m s }
+    requires acc { specs.SegsAt x.now w.now m s i ys.old o }
+    ensures acc { specs.SegsAt x.now w.now m s (i + r) ys.new o }
+    ensures kept { specs.SameOut ys.old ys.new o m }
+{
+    let mut j = 0;
+    while j < g {
+        let t = 48 * j;
+        tile_segs1(x, w, m, s, t, i, r, ys, o + t);
+        j += 1;
+    }
+}
+
 // ---- Exact integer dots of int8 rows, for bounding the logits from above
 
 /// Σᵢ x[i] · q[o + i] over i < 768, exactly: x's integers are at most 2¹⁴ in size and q's are

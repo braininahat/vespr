@@ -8,7 +8,8 @@
 use gelu::gelu;
 use kernels::{
     add, cols1, cols8, dense_cols, dense_cols2, dense_rows, dense_rows2, dot, dot_cols, dots_from, put_all, put_bias, rows4, rows4x2,
-    put_zero, seg_finish, seg_join, segs1, segs8, add_parts, cols8x2, segs8x2,
+    put_zero, seg_finish, seg_join, segs1, segs8, add_parts, cols8x2, segs8x2, cols_tiles1, cols_tiles2,
+    segs_tiles1, segs_tiles2, tile_cols1, tile_cols2, tile_segs1, tile_segs2,
 };
 use layout::Block;
 use norm::layer_norm;
@@ -1024,6 +1025,87 @@ where
 // layer together: each thread reads its share of a weight matrix from memory once, for the
 // first stream, and from its core's cache for the others.
 
+/// Rows taken at a time by `cols_chunk` and `rows_chunk`: 32 rows of a 48-output tile are 6 KB of
+/// weights, read for every stream pair while the pair's 96 sums stay in vectors.
+const TILE_ROWS: usize = 32;
+
+/// Streams from which the tiles pay: with fewer, each weight is read from memory for too few.
+const TILE_MIN: usize = 3;
+
+/// Rows i to i + r − 1 of w for every input of xs, outputs first to first + c − 1 in c / 48 tiles
+/// of 48: entry s·c + q of ys gains xs[s]'s terms of output first + q from those rows, by the
+/// fused multiply-adds of `dense_cols` in its order. Two streams go at a time.
+#[total]
+fn cols_chunk<level k>(xs: &[Vec<f32>], w: &[f32], b: &[f32], m: usize, first: usize, c: usize, g: usize, i: usize, r: usize, ys: &mut [f32])
+where
+    k >= 1,
+    logic k
+    requires {
+        0 < length xs.now × first + c ≤ length b.now × m ≡ length b.now × length ys.old ≡ length xs.now * c
+          × c ≡ 48 * g × i + r ≤ length (specs.nth xs.now 0)
+    }
+    requires sizes {
+        (length w.now ≡ length (specs.nth xs.now 0) * length b.now)
+          × ((s : ℕ) → s < length xs.now → length (specs.nth xs.now s) ≡ length (specs.nth xs.now 0))
+    }
+    requires fits { (s : ℕ) → s < length xs.now → specs.DenseFitsAll (specs.nth xs.now s) w.now b.now (length b.now) }
+    requires acc { (t : ℕ) → t < length xs.now → specs.AccsAt (specs.nth xs.now t) w.now b.now m first c i ys.old (t * c) }
+    ensures { length ys.new ≡ length ys.old }
+    ensures acc {
+        (t : ℕ) → t < length xs.now → specs.AccsAt (specs.nth xs.now t) w.now b.now m first c (i + r) ys.new (t * c)
+    }
+{
+    let ns = xs.len();
+    let mut j = 0;
+    while j < g {
+        let t = 48 * j;
+        let mut s = 0;
+        while s < ns {
+            if s + 1 < ns {
+                tile_cols2(xs[s].as_slice(), xs[s + 1].as_slice(), w, b, m, first + t, i, r, ys, s * c + t, (s + 1) * c + t);
+                s += 2;
+            } else {
+                tile_cols1(xs[s].as_slice(), w, b, m, first + t, i, r, ys, s * c + t);
+                s += 1;
+            }
+        }
+        j += 1;
+    }
+}
+
+/// Rows r + i to r + i + rr − 1 of w, which has m = 48g columns, against entries i to i + rr − 1
+/// of every input of xs: entry s·m + q of ys gains xs[s]'s terms of output q from those rows, by
+/// the fused multiply-adds of `dense_rows` in its order, in tiles of 48 outputs.
+#[total]
+fn rows_chunk<level k>(xs: &[Vec<f32>], w: &[f32], r: usize, m: usize, g: usize, i: usize, rr: usize, ys: &mut [f32])
+where
+    k >= 1,
+    logic k
+    requires { 0 < length xs.now × length ys.old ≡ length xs.now * m × m ≡ 48 * g × i + rr ≤ length (specs.nth xs.now 0) }
+    requires sizes { (s : ℕ) → s < length xs.now → length (specs.nth xs.now s) ≡ length (specs.nth xs.now 0) }
+    requires fits { (s : ℕ) → s < length xs.now → specs.SegFits (specs.nth xs.now s) w.now m r }
+    requires acc { (t : ℕ) → t < length xs.now → specs.SegsAt (specs.nth xs.now t) w.now m r i ys.old (t * m) }
+    ensures { length ys.new ≡ length ys.old }
+    ensures acc { (t : ℕ) → t < length xs.now → specs.SegsAt (specs.nth xs.now t) w.now m r (i + rr) ys.new (t * m) }
+{
+    let ns = xs.len();
+    let mut j = 0;
+    while j < g {
+        let t = 48 * j;
+        let mut s = 0;
+        while s < ns {
+            if s + 1 < ns {
+                tile_segs2(xs[s].as_slice(), xs[s + 1].as_slice(), w, m, r, t, i, rr, ys, s * m + t, (s + 1) * m + t);
+                s += 2;
+            } else {
+                tile_segs1(xs[s].as_slice(), w, m, r, t, i, rr, ys, s * m + t);
+                s += 1;
+            }
+        }
+        j += 1;
+    }
+}
+
 /// Outputs first to first + c − 1 of a dense layer for every input of xs: entry s·c + q of ys
 /// becomes output first + q for xs[s], with the fused multiply-adds of `dense_cols`.
 #[total]
@@ -1051,19 +1133,26 @@ where
         s += 1;
     }
     let n = xs[0].len();
+    let g = c / 48;
+    let tiled = 48 * g == c && ns >= TILE_MIN;
     let mut i = 0;
     while i + 8 <= n {
-        let mut s = 0;
-        while s < ns {
-            if s + 1 < ns {
-                cols8x2(xs[s].as_slice(), xs[s + 1].as_slice(), w, b, m, first, i, ys, s * c, (s + 1) * c, c);
-                s += 2;
-            } else {
-                cols8(xs[s].as_slice(), w, b, m, first, i, ys, s * c, c);
-                s += 1;
+        if tiled && i + TILE_ROWS <= n {
+            cols_chunk(xs, w, b, m, first, c, g, i, TILE_ROWS, ys);
+            i += TILE_ROWS;
+        } else {
+            let mut s = 0;
+            while s < ns {
+                if s + 1 < ns {
+                    cols8x2(xs[s].as_slice(), xs[s + 1].as_slice(), w, b, m, first, i, ys, s * c, (s + 1) * c, c);
+                    s += 2;
+                } else {
+                    cols8(xs[s].as_slice(), w, b, m, first, i, ys, s * c, c);
+                    s += 1;
+                }
             }
+            i += 8;
         }
-        i += 8;
     }
     while i < n {
         let mut s = 0;
@@ -1099,19 +1188,26 @@ where
         s += 1;
     }
     let n = xs[0].len();
+    let g = m / 48;
+    let tiled = 48 * g == m && ns >= TILE_MIN;
     let mut i = 0;
     while i + 8 <= n {
-        let mut s = 0;
-        while s < ns {
-            if s + 1 < ns {
-                segs8x2(xs[s].as_slice(), xs[s + 1].as_slice(), w, m, r, i, ys, s * m, (s + 1) * m);
-                s += 2;
-            } else {
-                segs8(xs[s].as_slice(), w, m, r, i, ys, s * m);
-                s += 1;
+        if tiled && i + TILE_ROWS <= n {
+            rows_chunk(xs, w, r, m, g, i, TILE_ROWS, ys);
+            i += TILE_ROWS;
+        } else {
+            let mut s = 0;
+            while s < ns {
+                if s + 1 < ns {
+                    segs8x2(xs[s].as_slice(), xs[s + 1].as_slice(), w, m, r, i, ys, s * m, (s + 1) * m);
+                    s += 2;
+                } else {
+                    segs8(xs[s].as_slice(), w, m, r, i, ys, s * m);
+                    s += 1;
+                }
             }
+            i += 8;
         }
-        i += 8;
     }
     while i < n {
         let mut s = 0;
@@ -1851,21 +1947,19 @@ where
     mlp_join_n(xs, b, first, count, ways - 2, lo, hi)
 }
 
-/// Block l's rows for streams a to a + n − 1 of xs, on this thread: each one's first layer norm
-/// through attention's first dense layer.
+/// Block l's rows for streams a to a + n − 1 of xs, on this thread, straight into dst: entries
+/// s·2304 to s·2304 + 2303 of dst become stream a + s's first layer norm through attention's
+/// first dense layer. dst is the run of the cache that holds those positions' rows.
 #[total]
-fn qkv_chunk<level k>(b: &Block, l: usize, xs: &[Vec<f32>], a: usize, n: usize) -> Vec<Vec<f32>>
+fn qkv_chunk<level k>(b: &Block, l: usize, xs: &[Vec<f32>], a: usize, n: usize, dst: &mut [f32])
 where
     k >= 1,
     logic k
-    requires { l < 12 × 0 < n × a + n ≤ length xs.now × length xs.now ≤ 128 }
+    requires { l < 12 × 0 < n × a + n ≤ length xs.now × length xs.now ≤ 128 × length dst.old ≡ n * 2304 }
     requires shaped { specs.BlockShaped b.now }
     requires input { (s : ℕ) → s < length xs.now → specs.StreamFits l (specs.nth xs.now s) }
-    ensures { length result ≡ n }
-    ensures facts {
-        (s : ℕ) → s < n
-        → (length (specs.nth result s) ≡ 2304) × specs.QkvOf b.now (specs.nth xs.now (a + s)) (specs.nth result s)
-    }
+    ensures { length dst.new ≡ n * 2304 }
+    ensures facts { (s : ℕ) → s < n → specs.QkvIn b.now (specs.nth xs.now (a + s)) dst.new (s * 2304) }
 {
     let mut normed: Vec<Vec<f32>> = Vec::new();
     let mut s = 0;
@@ -1873,64 +1967,84 @@ where
         normed.push(norm_first(xs[a + s].as_slice(), b, l));
         s += 1;
     }
-    cols_n(normed.as_slice(), b.attn_w.as_slice(), b.attn_b.as_slice(), 0, 2304)
+    cols_flat(normed.as_slice(), b.attn_w.as_slice(), b.attn_b.as_slice(), 0, 2304, dst);
 }
 
 /// `qkv_chunk` for streams a to a + n − 1 on up to `ways` threads, `share` streams to each but
-/// this one, which takes the rest.
-fn qkv_streams<level k>(b: &Block, l: usize, xs: &[Vec<f32>], a: usize, n: usize, share: usize, ways: usize) -> Vec<Vec<f32>>
+/// this one, which takes the rest: dst splits into each thread's run of rows, so every thread
+/// writes its own rows.
+fn qkv_streams<level k>(b: &Block, l: usize, xs: &[Vec<f32>], a: usize, n: usize, share: usize, ways: usize, dst: &mut [f32])
 where
     k >= 1,
     logic k
-    requires { l < 12 × 0 < n × a + n ≤ length xs.now × length xs.now ≤ 128 × 0 < share × 0 < ways }
+    requires {
+        l < 12 × 0 < n × a + n ≤ length xs.now × length xs.now ≤ 128 × 0 < share × 0 < ways × length dst.old ≡ n * 2304
+    }
     requires shaped { specs.BlockShaped b.now }
     requires input { (s : ℕ) → s < length xs.now → specs.StreamFits l (specs.nth xs.now s) }
-    ensures { length result ≡ n }
-    ensures facts {
-        (s : ℕ) → s < n
-        → (length (specs.nth result s) ≡ 2304) × specs.QkvOf b.now (specs.nth xs.now (a + s)) (specs.nth result s)
-    }
+    ensures { length dst.new ≡ n * 2304 }
+    ensures facts { (s : ℕ) → s < n → specs.QkvIn b.now (specs.nth xs.now (a + s)) dst.new (s * 2304) }
     total_if { 2 < this-call.lock_limit }
     panics_only_if { ⊥ }
 {
     if ways == 1 || n <= share {
-        return qkv_chunk(b, l, xs, a, n);
+        qkv_chunk(b, l, xs, a, n, dst);
+        return;
     }
-    let (lo, hi) = thread::join(
+    let (lo, hi) = dst.split_at_mut(share * 2304);
+    thread::join(
         ||
             requires {
                 l.now < 12 × 0 < share.now × a.now + share.now ≤ length xs.now × length xs.now ≤ 128 × specs.BlockShaped b.now
                   × ((s : ℕ) → s < length xs.now → specs.StreamFits l.now (specs.nth xs.now s))
+                  × (length lo.old ≡ share.now * 2304)
             }
             ensures {
-                (length result ≡ share.now)
-                  × ((s : ℕ) → s < share.now
-                      → (length (specs.nth result s) ≡ 2304)
-                        × specs.QkvOf b.now (specs.nth xs.now (a.now + s)) (specs.nth result s))
+                (length lo.new ≡ share.now * 2304)
+                  × ((s : ℕ) → s < share.now → specs.QkvIn b.now (specs.nth xs.now (a.now + s)) lo.new (s * 2304))
             }
             total_if { ⊤ }
             panics_only_if { ⊥ }
-        { qkv_chunk(b, l, xs, a, share) },
+        { qkv_chunk(b, l, xs, a, share, lo) },
         ||
             requires {
                 l.now < 12 × share.now < n.now × a.now + n.now ≤ length xs.now × length xs.now ≤ 128 × 0 < share.now
                   × 1 < ways.now × specs.BlockShaped b.now
                   × ((s : ℕ) → s < length xs.now → specs.StreamFits l.now (specs.nth xs.now s))
+                  × (length hi.old ≡ (n.now - share.now) * 2304)
             }
             ensures {
-                (length result ≡ n.now - share.now)
+                (length hi.new ≡ (n.now - share.now) * 2304)
                   × ((s : ℕ) → s < n.now - share.now
-                      → (length (specs.nth result s) ≡ 2304)
-                        × specs.QkvOf b.now (specs.nth xs.now (a.now + share.now + s)) (specs.nth result s))
+                      → specs.QkvIn b.now (specs.nth xs.now (a.now + share.now + s)) hi.new (s * 2304))
             }
             total_if { 2 < this-call.lock_limit }
             panics_only_if { ⊥ }
-        { qkv_streams(b, l, xs, a + share, n - share, share, ways - 1) },
+        { qkv_streams(b, l, xs, a + share, n - share, share, ways - 1, hi) },
     );
-    let mut out = lo;
-    let mut rest = hi;
-    out.append(&mut rest);
-    out
+}
+
+/// Block l's rows at positions pos to pos + length xs − 1 for the streams xs, put in the cache by
+/// `qkv_streams` on WAYS_N threads, each writing its own streams' rows.
+fn qkv_window<level k>(b: &Block, cache: &mut [f32], l: usize, pos: usize, xs: &[Vec<f32>], share: usize)
+where
+    k >= 1,
+    logic k
+    requires { l < 12 × 0 < length xs.now × length xs.now ≤ 128 × pos + length xs.now ≤ 1024 × 0 < share }
+    requires shaped { specs.BlockShaped b.now }
+    requires cache { specs.RowsFit cache.old l pos }
+    requires input { (s : ℕ) → s < length xs.now → specs.StreamFits l (specs.nth xs.now s) }
+    ensures cache {
+        specs.RowsFit cache.new l (pos + length xs.now) × specs.OnlyRows cache.old cache.new l pos (length xs.now)
+    }
+    ensures rows { (s : ℕ) → s < length xs.now → specs.RowOf b.now cache.new l (pos + s) (specs.nth xs.now s) }
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    let ns = xs.len();
+    let (_front, after) = cache.split_at_mut((l * 1024 + pos) * 2304);
+    let (dst, _back) = after.split_at_mut(ns * 2304);
+    qkv_streams(b, l, xs, 0, ns, share, WAYS_N, dst);
 }
 
 /// Block l after its rows, for streams a to a + n − 1 of xs, stream a + s at position pos + a + s,
@@ -2063,8 +2177,8 @@ where
     out
 }
 
-/// `block_n` with the streams split across WAYS_N threads: each computes its streams' rows, this
-/// thread puts them all in the cache, then each takes its streams through the rest of the block.
+/// `block_n` with the streams split across WAYS_N threads: each computes its streams' rows into
+/// the cache, then each takes its streams through the rest of the block.
 fn block_split<level k>(b: &Block, cache: &mut [f32], l: usize, pos: usize, xs: &[Vec<f32>]) -> Vec<Vec<f32>>
 where
     k >= 1,
@@ -2087,12 +2201,7 @@ where
 {
     let ns = xs.len();
     let share = ns / WAYS_N + 1;
-    let qkv = qkv_streams(b, l, xs, 0, ns, share, WAYS_N);
-    let mut s = 0;
-    while s < ns {
-        put_row(cache, l, pos + s, qkv[s].as_slice());
-        s += 1;
-    }
+    qkv_window(b, cache, l, pos, xs, share);
     rest_streams(b, cache, l, pos, xs, 0, ns, share, WAYS_N)
 }
 

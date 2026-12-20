@@ -8,12 +8,14 @@ from Rattle.kernels.crate.given use
     dense_rows-given, seg_join-given, seg_finish-given, put_all-given,
     dense_cols2-given, dense_rows2-given, dots2-given,
     cols8-given, cols1-given, segs8-given, segs1-given, rows4-given, row1-given, rows4x2-given, put_bias-given, put_zero-given,
-    sum8-given, sum_into-given, cols8x2-given, segs8x2-given, qrow-given, qrow2-given
+    sum8-given, sum_into-given, cols8x2-given, segs8x2-given, qrow-given, qrow2-given,
+    put8-given, tile_cols2-given, tile_cols1-given, cols_tiles2-given, cols_tiles1-given,
+    tile_segs2-given, tile_segs1-given, segs_tiles2-given, segs_tiles1-given
 from Rattle.kernels.crate.proofs.Pair use Out2
 from Rattle.kernels.specs use SumsAre
 from Rattle.kernels.specs use DenseAcc, SameOut, PartAcc
 from Rattle.kernels.specs use ColAcc, DotAcc, NearRowsFrom, NearRowsAt, RowAcc, PartialAt, NearDenseAt, tol1, BestUpto, IsFinite, NearAddUpto, NearDenseUpto, dot_size, dot_upto, real, size_upto, tol, value_upto
-from Rattle.kernels.specs use SegAt, SegOne, zero, LanesAt, IDotUpto
+from Rattle.kernels.specs use SegAt, SegOne, zero, LanesAt, IDotUpto, AccLanes, SegLanes
 from native.List use get_or
 from std.Path use ◌≡◌
 from Rattle.lemmas.specs.Prelude use ℝ_field, ◌-◌ as ◌-ℝ◌, ◌≤±◌
@@ -491,4 +493,126 @@ abbrev pub qrow2 {𝓁} : qrow2-given {𝓁, _}
 qrow2 = record {
   loop-i = λ now. (now.i ≤ 768) × IDotUpto now.x.now now.q.now now.o now.i now.s × IDotUpto now.z.now now.q.now now.o now.i now.t;
   loop-i-measure = λ now. 768 - now.i;
+}
+
+-- ---- Tiles
+
+-- After q stores, entries at to at + q − 1 are lanes 0 to q − 1 of v; nothing outside at to at + 7
+-- changed.
+abbrev pub put8 {𝓁} : put8-given {𝓁, _}
+put8 = record {
+  loop-q = λ now.
+    (now.q ≤ 8) × SameOut now.args.ys.old now.ys.old now.at 8
+      × ((j : ℕ) → j < now.q → get_or now.ys.old (now.at + j) zero ≡ get_or now.v j zero);
+  loop-q-measure = λ now. 8 - now.q;
+}
+
+-- After e rows, vector k of each input holds its outputs f + 8k to f + 8k + 7 with i + e terms.
+abbrev pub tile_cols2 {𝓁} : tile_cols2-given {𝓁, _}
+tile_cols2 = record {
+  loop-e = λ now.
+    (now.e ≤ now.r)
+      × AccLanes now.x.now now.w.now now.b.now now.m now.f (now.i + now.e) now.a0
+      × AccLanes now.x.now now.w.now now.b.now now.m (now.f + 8) (now.i + now.e) now.a1
+      × AccLanes now.x.now now.w.now now.b.now now.m (now.f + 16) (now.i + now.e) now.a2
+      × AccLanes now.x.now now.w.now now.b.now now.m (now.f + 24) (now.i + now.e) now.a3
+      × AccLanes now.x.now now.w.now now.b.now now.m (now.f + 32) (now.i + now.e) now.a4
+      × AccLanes now.x.now now.w.now now.b.now now.m (now.f + 40) (now.i + now.e) now.a5
+      × AccLanes now.z.now now.w.now now.b.now now.m now.f (now.i + now.e) now.c0
+      × AccLanes now.z.now now.w.now now.b.now now.m (now.f + 8) (now.i + now.e) now.c1
+      × AccLanes now.z.now now.w.now now.b.now now.m (now.f + 16) (now.i + now.e) now.c2
+      × AccLanes now.z.now now.w.now now.b.now now.m (now.f + 24) (now.i + now.e) now.c3
+      × AccLanes now.z.now now.w.now now.b.now now.m (now.f + 32) (now.i + now.e) now.c4
+      × AccLanes now.z.now now.w.now now.b.now now.m (now.f + 40) (now.i + now.e) now.c5;
+  loop-e-measure = λ now. now.r - now.e;
+}
+
+abbrev pub tile_cols1 {𝓁} : tile_cols1-given {𝓁, _}
+tile_cols1 = record {
+  loop-e = λ now.
+    (now.e ≤ now.r)
+      × AccLanes now.x.now now.w.now now.b.now now.m now.f (now.i + now.e) now.a0
+      × AccLanes now.x.now now.w.now now.b.now now.m (now.f + 8) (now.i + now.e) now.a1
+      × AccLanes now.x.now now.w.now now.b.now now.m (now.f + 16) (now.i + now.e) now.a2
+      × AccLanes now.x.now now.w.now now.b.now now.m (now.f + 24) (now.i + now.e) now.a3
+      × AccLanes now.x.now now.w.now now.b.now now.m (now.f + 32) (now.i + now.e) now.a4
+      × AccLanes now.x.now now.w.now now.b.now now.m (now.f + 40) (now.i + now.e) now.a5;
+  loop-e-measure = λ now. now.r - now.e;
+}
+
+-- After j tiles, the outputs below 48j hold i + r terms, the others still i.
+abbrev pub cols_tiles2 {𝓁} : cols_tiles2-given {𝓁, _}
+cols_tiles2 = record {
+  loop-j = λ now.
+    (now.j ≤ now.g)
+      × ((q : ℕ) → q < 48 * now.j → DenseAcc now.x.now now.w.now now.b.now now.m (now.f + q) (now.i + now.r) (get_or now.ys.old (now.o + q) zero))
+      × ((q : ℕ) → 48 * now.j ≤ q → q < (48 * now.g) → DenseAcc now.x.now now.w.now now.b.now now.m (now.f + q) now.i (get_or now.ys.old (now.o + q) zero))
+      × ((q : ℕ) → q < 48 * now.j → DenseAcc now.z.now now.w.now now.b.now now.m (now.f + q) (now.i + now.r) (get_or now.ys.old (now.p + q) zero))
+      × ((q : ℕ) → 48 * now.j ≤ q → q < (48 * now.g) → DenseAcc now.z.now now.w.now now.b.now now.m (now.f + q) now.i (get_or now.ys.old (now.p + q) zero))
+      × Out2 now.args.ys.old now.ys.old now.o now.p (48 * now.g);
+  loop-j-measure = λ now. now.g - now.j;
+}
+
+abbrev pub cols_tiles1 {𝓁} : cols_tiles1-given {𝓁, _}
+cols_tiles1 = record {
+  loop-j = λ now.
+    (now.j ≤ now.g)
+      × ((q : ℕ) → q < 48 * now.j → DenseAcc now.x.now now.w.now now.b.now now.m (now.f + q) (now.i + now.r) (get_or now.ys.old (now.o + q) zero))
+      × ((q : ℕ) → 48 * now.j ≤ q → q < (48 * now.g) → DenseAcc now.x.now now.w.now now.b.now now.m (now.f + q) now.i (get_or now.ys.old (now.o + q) zero))
+      × SameOut now.args.ys.old now.ys.old now.o (48 * now.g);
+  loop-j-measure = λ now. now.g - now.j;
+}
+
+abbrev pub tile_segs2 {𝓁} : tile_segs2-given {𝓁, _}
+tile_segs2 = record {
+  loop-e = λ now.
+    (now.e ≤ now.r)
+      × SegLanes now.x.now now.w.now now.m now.s now.f (now.i + now.e) now.a0
+      × SegLanes now.x.now now.w.now now.m now.s (now.f + 8) (now.i + now.e) now.a1
+      × SegLanes now.x.now now.w.now now.m now.s (now.f + 16) (now.i + now.e) now.a2
+      × SegLanes now.x.now now.w.now now.m now.s (now.f + 24) (now.i + now.e) now.a3
+      × SegLanes now.x.now now.w.now now.m now.s (now.f + 32) (now.i + now.e) now.a4
+      × SegLanes now.x.now now.w.now now.m now.s (now.f + 40) (now.i + now.e) now.a5
+      × SegLanes now.z.now now.w.now now.m now.s now.f (now.i + now.e) now.c0
+      × SegLanes now.z.now now.w.now now.m now.s (now.f + 8) (now.i + now.e) now.c1
+      × SegLanes now.z.now now.w.now now.m now.s (now.f + 16) (now.i + now.e) now.c2
+      × SegLanes now.z.now now.w.now now.m now.s (now.f + 24) (now.i + now.e) now.c3
+      × SegLanes now.z.now now.w.now now.m now.s (now.f + 32) (now.i + now.e) now.c4
+      × SegLanes now.z.now now.w.now now.m now.s (now.f + 40) (now.i + now.e) now.c5;
+  loop-e-measure = λ now. now.r - now.e;
+}
+
+abbrev pub tile_segs1 {𝓁} : tile_segs1-given {𝓁, _}
+tile_segs1 = record {
+  loop-e = λ now.
+    (now.e ≤ now.r)
+      × SegLanes now.x.now now.w.now now.m now.s now.f (now.i + now.e) now.a0
+      × SegLanes now.x.now now.w.now now.m now.s (now.f + 8) (now.i + now.e) now.a1
+      × SegLanes now.x.now now.w.now now.m now.s (now.f + 16) (now.i + now.e) now.a2
+      × SegLanes now.x.now now.w.now now.m now.s (now.f + 24) (now.i + now.e) now.a3
+      × SegLanes now.x.now now.w.now now.m now.s (now.f + 32) (now.i + now.e) now.a4
+      × SegLanes now.x.now now.w.now now.m now.s (now.f + 40) (now.i + now.e) now.a5;
+  loop-e-measure = λ now. now.r - now.e;
+}
+
+abbrev pub segs_tiles2 {𝓁} : segs_tiles2-given {𝓁, _}
+segs_tiles2 = record {
+  loop-j = λ now.
+    (now.j ≤ now.g)
+      × ((q : ℕ) → q < 48 * now.j → SegOne now.x.now now.w.now now.m now.s q (now.i + now.r) 0 (get_or now.ys.old (now.o + q) zero))
+      × ((q : ℕ) → 48 * now.j ≤ q → q < now.m → SegOne now.x.now now.w.now now.m now.s q now.i 0 (get_or now.ys.old (now.o + q) zero))
+      × ((q : ℕ) → q < 48 * now.j → SegOne now.z.now now.w.now now.m now.s q (now.i + now.r) 0 (get_or now.ys.old (now.p + q) zero))
+      × ((q : ℕ) → 48 * now.j ≤ q → q < now.m → SegOne now.z.now now.w.now now.m now.s q now.i 0 (get_or now.ys.old (now.p + q) zero))
+      × Out2 now.args.ys.old now.ys.old now.o now.p now.m;
+  loop-j-measure = λ now. now.g - now.j;
+}
+
+abbrev pub segs_tiles1 {𝓁} : segs_tiles1-given {𝓁, _}
+segs_tiles1 = record {
+  loop-j = λ now.
+    (now.j ≤ now.g)
+      × ((q : ℕ) → q < 48 * now.j → SegOne now.x.now now.w.now now.m now.s q (now.i + now.r) 0 (get_or now.ys.old (now.o + q) zero))
+      × ((q : ℕ) → 48 * now.j ≤ q → q < now.m → SegOne now.x.now now.w.now now.m now.s q now.i 0 (get_or now.ys.old (now.o + q) zero))
+      × SameOut now.args.ys.old now.ys.old now.o now.m;
+  loop-j-measure = λ now. now.g - now.j;
 }

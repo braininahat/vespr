@@ -394,3 +394,36 @@ IDot x c o S = (zr S ≡ idot x c o 768) × (magnitude S ≤ℕ 1610612736)
 -- The first i terms of that dot, exactly, and at most i · 2²¹ in size.
 abbrev pub IDotUpto : (x c : List ℤ) (o i : ℕ) (S : ℤ) → Type 1
 IDotUpto x c o i S = (zr S ≡ idot x c o i) × (magnitude S ≤ℕ i * 2097152)
+
+-- ---- Tiles: outputs held in the eight lanes of vectors
+
+-- v has eight lanes, and lane q holds what P says of output f + q.
+abbrev pub Lanes8 : (P : ℕ → Float → Type 0) (f : ℕ) (v : List Float) → Type 0
+Lanes8 P f v = (length v ≡ 8) × ((q : ℕ) → q < 8 → P (f + q) (get_or v q zero))
+
+-- Lane q holds output f + q's bias and first i terms.
+abbrev pub AccLanes : (xs ws bs : List Float) (m f i : ℕ) (v : List Float) → Type 0
+AccLanes xs ws bs m f i v = Lanes8 (λ j a. DenseAcc xs ws bs m j i a) f v
+
+-- Lane q holds output f + q's terms from rows r to r + i − 1.
+abbrev pub SegLanes : (xs ws : List Float) (m r f i : ℕ) (v : List Float) → Type 0
+SegLanes xs ws m r f i v = Lanes8 (λ j a. SegOne xs ws m r j i 0 a) f v
+
+-- Every lane of v is entry i of xs.
+abbrev pub Splat : (v xs : List Float) (i : ℕ) → Type 0
+Splat v xs i = (length v ≡ 8) × ((q : ℕ) → q < 8 → get_or v q zero ≡ get_or xs i zero)
+
+-- new is old with entries at to at + 7 the lanes of v.
+abbrev pub Put8 : (old new v : List Float) (at : ℕ) → Type 0
+Put8 old new v at = SameOut old new at 8 × ((q : ℕ) → q < 8 → get_or new (at + q) zero ≡ get_or v q zero)
+
+-- Entries o to o + c − 1 of ys hold outputs f to f + c − 1's terms from rows r to r + i − 1.
+abbrev pub SegsIn : (xs ws : List Float) (m r f c i : ℕ) (ys : List Float) (o : ℕ) → Type 0
+SegsIn xs ws m r f c i ys o = (u : ℕ) → u < c → SegOne xs ws m r (f + u) i 0 (get_or ys (o + u) zero)
+
+-- The same for xs into entries o on and zs into p on, and only those changed: first xs's, giving
+-- mid, then zs's.
+abbrev pub TwoSegsIn : (xs zs ws : List Float) (m r f c i : ℕ) (old new : List Float) (o p : ℕ) → Type 0
+TwoSegsIn xs zs ws m r f c i old new o p =
+    (mid : List Float) × SameOut old mid o c × SegsIn xs ws m r f c i mid o × SameOut mid new p c
+      × SegsIn zs ws m r f c i new p

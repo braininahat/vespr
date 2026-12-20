@@ -431,5 +431,9 @@ abbrev pub QkvOf : (b : Block) (x qkv : List Float) → Type 0
 QkvOf b x qkv = (normed : List Float) × NormedIn x b normed × NearDenseAt normed b.attn_w b.attn_b 2304 0 2304 qkv
 
 -- The cache holds block l's row at pos for the stream x.
+-- Entries o to o + 2303 of D are block b's row of queries, keys and values for the stream x.
+abbrev pub QkvIn : (b : Block) (x D : List Float) (o : ℕ) → Type 0
+QkvIn b x D o = (normed : List Float) × NormedIn x b normed × NearDenseFrom normed b.attn_w b.attn_b 2304 0 2304 D o
+
 abbrev pub RowOf : (b : Block) (cache : List Float) (l pos : ℕ) (x : List Float) → Type 0
 RowOf b cache l pos x = (qkv : List Float) × QkvOf b x qkv × RowIs cache l pos qkv

@@ -15,6 +15,7 @@ pub mod Four
 pub mod Slice
 pub mod Pair
 pub mod Ints
+pub mod Tile
 
 from Rattle.kernels.crate.needs use
     qrow-loop-i-init-goal, qrow-overflow_mul-s-goal, qrow-overflow_add-s-goal, qrow-loop-i-preserved-goal,
@@ -163,6 +164,41 @@ from Rattle.kernels.crate.needs use
     segs8x2-in_bounds-w-5-goal, segs8x2-in_bounds-w-6-goal, segs8x2-in_bounds-w-7-goal, segs8x2-in_bounds-w-8-goal
 from Rattle.kernels.crate.proofs.Pair use put_in2, two_end
 from Rattle.kernels.specs use TwoAccs, TwoSegs
+
+-- ---- Tiles
+
+from Rattle.kernels.crate.needs use
+    col8-returns-clause-acc-goal, seg8-returns-clause-acc-goal, put8-loop-q-preserved-goal,
+    tile_cols2-loop-e-init-goal, tile_cols2-from_slice-w3-allowed-goal, tile_cols2-from_slice-w4-allowed-goal,
+    tile_cols2-from_slice-w5-allowed-goal, tile_cols2-col8-a0-requires-clause-load-goal, tile_cols2-col8-a1-requires-clause-fits-goal,
+    tile_cols2-col8-a1-requires-clause-load-goal, tile_cols2-col8-a2-requires-clause-fits-goal, tile_cols2-col8-a2-requires-clause-load-goal,
+    tile_cols2-col8-a3-requires-clause-fits-goal, tile_cols2-col8-a3-requires-clause-load-goal, tile_cols2-col8-a4-requires-clause-fits-goal,
+    tile_cols2-col8-a4-requires-clause-load-goal, tile_cols2-col8-a5-requires-clause-fits-goal, tile_cols2-col8-a5-requires-clause-load-goal,
+    tile_cols2-col8-c0-requires-clause-load-goal, tile_cols2-col8-c1-requires-clause-fits-goal, tile_cols2-col8-c1-requires-clause-load-goal,
+    tile_cols2-col8-c2-requires-clause-fits-goal, tile_cols2-col8-c2-requires-clause-load-goal, tile_cols2-col8-c3-requires-clause-fits-goal,
+    tile_cols2-col8-c3-requires-clause-load-goal, tile_cols2-col8-c4-requires-clause-fits-goal, tile_cols2-col8-c4-requires-clause-load-goal,
+    tile_cols2-col8-c5-requires-clause-fits-goal, tile_cols2-col8-c5-requires-clause-load-goal, tile_cols2-returns-clause-pair-goal,
+    tile_cols1-loop-e-init-goal, tile_cols1-col8-a0-requires-clause-load-goal, tile_cols1-col8-a1-requires-clause-fits-goal,
+    tile_cols1-col8-a1-requires-clause-load-goal, tile_cols1-col8-a2-requires-clause-fits-goal, tile_cols1-col8-a2-requires-clause-load-goal,
+    tile_cols1-col8-a3-requires-clause-fits-goal, tile_cols1-col8-a3-requires-clause-load-goal, tile_cols1-col8-a4-requires-clause-fits-goal,
+    tile_cols1-col8-a4-requires-clause-load-goal, tile_cols1-col8-a5-requires-clause-fits-goal, tile_cols1-col8-a5-requires-clause-load-goal,
+    tile_cols1-returns-clause-acc-goal, cols_tiles2-tile_cols2-requires-clause-fits-goal, cols_tiles2-tile_cols2-requires-clause-fits_z-goal,
+    cols_tiles2-tile_cols2-requires-clause-acc-goal, cols_tiles2-tile_cols2-requires-clause-acc_z-goal, cols_tiles2-loop-j-preserved-goal,
+    cols_tiles2-returns-clause-pair-goal, cols_tiles1-tile_cols1-requires-clause-fits-goal, cols_tiles1-tile_cols1-requires-clause-acc-goal,
+    cols_tiles1-loop-j-preserved-goal, tile_segs2-loop-e-init-goal, tile_segs2-from_slice-w3-allowed-goal,
+    tile_segs2-seg8-a0-requires-clause-load-goal, tile_segs2-seg8-a1-requires-clause-load-goal, tile_segs2-seg8-a2-requires-clause-load-goal,
+    tile_segs2-seg8-a3-requires-clause-load-goal, tile_segs2-seg8-a4-requires-clause-load-goal, tile_segs2-seg8-a5-requires-clause-load-goal,
+    tile_segs2-seg8-c0-requires-clause-load-goal, tile_segs2-seg8-c1-requires-clause-load-goal, tile_segs2-seg8-c2-requires-clause-load-goal,
+    tile_segs2-seg8-c3-requires-clause-load-goal, tile_segs2-seg8-c4-requires-clause-load-goal, tile_segs2-seg8-c5-requires-clause-load-goal,
+    tile_segs2-returns-clause-pair-goal, tile_segs1-loop-e-init-goal, tile_segs1-seg8-a0-requires-clause-load-goal,
+    tile_segs1-seg8-a1-requires-clause-load-goal, tile_segs1-seg8-a2-requires-clause-load-goal, tile_segs1-seg8-a3-requires-clause-load-goal,
+    tile_segs1-seg8-a4-requires-clause-load-goal, tile_segs1-seg8-a5-requires-clause-load-goal, tile_segs1-returns-clause-acc-goal,
+    segs_tiles2-tile_segs2-requires-clause-acc-goal, segs_tiles2-tile_segs2-requires-clause-acc_z-goal, segs_tiles2-loop-j-preserved-goal,
+    segs_tiles2-returns-clause-pair-goal, segs_tiles1-tile_segs1-requires-clause-acc-goal, segs_tiles1-loop-j-preserved-goal
+from Rattle.kernels.crate.proofs.Tile use
+    col_lanes, seg_lanes, splat_at, tile_load, tile_long, col_room, seg_room48, lanes_in, six_puts, put8_step,
+    tile_step2, tile_step1
+from Rattle.kernels.specs use AccLanes, SegLanes, AccsAt, SegsIn, TwoSegsIn
 
 pub dense_one-loop-i-init {𝓁} : dense_one-loop-i-init-goal {𝓁}
 dense_one-loop-i-init known =
@@ -3174,3 +3210,1998 @@ row1-returns known =
     let n = known.len-n.result in
     let d0 = racc_done x w o n known.loop-i.i known.loop-i.a0 inv.0 known.loop-i-test.is inv.2 in
     subst (λ L. NearDot x 0 1 w o 1 L known.loop-i.a0) inv.1 d0
+
+-- ---- Tiles: answers
+
+pub col8-returns-clause-acc {𝓁} : col8-returns-clause-acc-goal {𝓁}
+col8-returns-clause-acc known =
+    let req = known.requires.unnamed-1 in
+    col_lanes known.args.x.now known.args.w.now known.args.b.now known.args.m known.args.f known.args.i
+      known.args.xv known.args.wv known.args.v known.mul_add.result req.0 req.1 req.2 known.requires.fits
+      known.requires.load.0 known.requires.load.1 known.requires.acc known.mul_add.range-length
+      known.mul_add.ensures.value
+
+pub seg8-returns-clause-acc {𝓁} : seg8-returns-clause-acc-goal {𝓁}
+seg8-returns-clause-acc known =
+    let req = known.requires.unnamed-1 in
+    seg_lanes known.args.x.now known.args.w.now known.args.m known.args.s known.args.f known.args.i
+      known.args.xv known.args.wv known.args.v known.mul_add.result req.0 req.1 known.requires.fits
+      known.requires.load.0 known.requires.load.1 known.requires.acc known.mul_add.range-length
+      known.mul_add.ensures.value
+
+pub put8-loop-q-preserved {𝓁} : put8-loop-q-preserved-goal {𝓁}
+put8-loop-q-preserved known =
+    put8_step known.args.ys.old known.loop-q.ys known.to_array-a.result known.args.v known.args.at
+      known.loop-q.q known.q.result known.element-a.value known.q.is known.loop-q-test.is
+      known.requires known.to_array-a.ensures.value known.to_array-a.range-length
+      known.element-a.is known.loop-q.invariant
+
+pub tile_cols2-loop-e-init {𝓁} : tile_cols2-loop-e-init-goal {𝓁}
+tile_cols2-loop-e-init known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let e0 : i ≡ i + 0 = omega in
+    (omega,
+      subst (λ n. AccLanes x w b m f n known.from_slice-a0.result) e0
+        (lanes_in (λ j a. DenseAcc x w b m j i a) f f o o 0 48 known.args.ys.old known.index.result.now
+          known.from_slice-a0.result known.requires.acc known.index.ensures.value
+          known.from_slice-a0.ensures.value known.from_slice-a0.range-length omega omega omega),
+      subst (λ n. AccLanes x w b m (f + 8) n known.from_slice-a1.result) e0
+        (lanes_in (λ j a. DenseAcc x w b m j i a) f (f + 8) o (o + 8) 8 48 known.args.ys.old known.index-2.result.now
+          known.from_slice-a1.result known.requires.acc known.index-2.ensures.value
+          known.from_slice-a1.ensures.value known.from_slice-a1.range-length omega omega omega),
+      subst (λ n. AccLanes x w b m (f + 16) n known.from_slice-a2.result) e0
+        (lanes_in (λ j a. DenseAcc x w b m j i a) f (f + 16) o (o + 16) 16 48 known.args.ys.old known.index-3.result.now
+          known.from_slice-a2.result known.requires.acc known.index-3.ensures.value
+          known.from_slice-a2.ensures.value known.from_slice-a2.range-length omega omega omega),
+      subst (λ n. AccLanes x w b m (f + 24) n known.from_slice-a3.result) e0
+        (lanes_in (λ j a. DenseAcc x w b m j i a) f (f + 24) o (o + 24) 24 48 known.args.ys.old known.index-4.result.now
+          known.from_slice-a3.result known.requires.acc known.index-4.ensures.value
+          known.from_slice-a3.ensures.value known.from_slice-a3.range-length omega omega omega),
+      subst (λ n. AccLanes x w b m (f + 32) n known.from_slice-a4.result) e0
+        (lanes_in (λ j a. DenseAcc x w b m j i a) f (f + 32) o (o + 32) 32 48 known.args.ys.old known.index-5.result.now
+          known.from_slice-a4.result known.requires.acc known.index-5.ensures.value
+          known.from_slice-a4.ensures.value known.from_slice-a4.range-length omega omega omega),
+      subst (λ n. AccLanes x w b m (f + 40) n known.from_slice-a5.result) e0
+        (lanes_in (λ j a. DenseAcc x w b m j i a) f (f + 40) o (o + 40) 40 48 known.args.ys.old known.index-6.result.now
+          known.from_slice-a5.result known.requires.acc known.index-6.ensures.value
+          known.from_slice-a5.ensures.value known.from_slice-a5.range-length omega omega omega),
+      subst (λ n. AccLanes z w b m f n known.from_slice-c0.result) e0
+        (lanes_in (λ j a. DenseAcc z w b m j i a) f f p p 0 48 known.args.ys.old known.index-7.result.now
+          known.from_slice-c0.result known.requires.acc_z known.index-7.ensures.value
+          known.from_slice-c0.ensures.value known.from_slice-c0.range-length omega omega omega),
+      subst (λ n. AccLanes z w b m (f + 8) n known.from_slice-c1.result) e0
+        (lanes_in (λ j a. DenseAcc z w b m j i a) f (f + 8) p (p + 8) 8 48 known.args.ys.old known.index-8.result.now
+          known.from_slice-c1.result known.requires.acc_z known.index-8.ensures.value
+          known.from_slice-c1.ensures.value known.from_slice-c1.range-length omega omega omega),
+      subst (λ n. AccLanes z w b m (f + 16) n known.from_slice-c2.result) e0
+        (lanes_in (λ j a. DenseAcc z w b m j i a) f (f + 16) p (p + 16) 16 48 known.args.ys.old known.index-9.result.now
+          known.from_slice-c2.result known.requires.acc_z known.index-9.ensures.value
+          known.from_slice-c2.ensures.value known.from_slice-c2.range-length omega omega omega),
+      subst (λ n. AccLanes z w b m (f + 24) n known.from_slice-c3.result) e0
+        (lanes_in (λ j a. DenseAcc z w b m j i a) f (f + 24) p (p + 24) 24 48 known.args.ys.old known.index-10.result.now
+          known.from_slice-c3.result known.requires.acc_z known.index-10.ensures.value
+          known.from_slice-c3.ensures.value known.from_slice-c3.range-length omega omega omega),
+      subst (λ n. AccLanes z w b m (f + 32) n known.from_slice-c4.result) e0
+        (lanes_in (λ j a. DenseAcc z w b m j i a) f (f + 32) p (p + 32) 32 48 known.args.ys.old known.index-11.result.now
+          known.from_slice-c4.result known.requires.acc_z known.index-11.ensures.value
+          known.from_slice-c4.ensures.value known.from_slice-c4.range-length omega omega omega),
+      subst (λ n. AccLanes z w b m (f + 40) n known.from_slice-c5.result) e0
+        (lanes_in (λ j a. DenseAcc z w b m j i a) f (f + 40) p (p + 40) 40 48 known.args.ys.old known.index-12.result.now
+          known.from_slice-c5.result known.requires.acc_z known.index-12.ensures.value
+          known.from_slice-c5.ensures.value known.from_slice-c5.range-length omega omega omega))
+
+pub tile_cols2-from_slice-w3-allowed {𝓁} : tile_cols2-from_slice-w3-allowed-goal {𝓁}
+tile_cols2-from_slice-w3-allowed known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let req = known.requires.unnamed-1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length x = omega in
+    let lw = req.3 in
+    let fm = req.2 in
+    let cr = col_room known.ie.result (length x) m f (length w) lw li fm in
+    let rw : known.row.result + 48 ≤ length w = omega in
+    let ll = tile_long w known.index-t0.result.now known.index-t.result.now known.index-16.result.now
+      known.row.result 24 known.index-t0.ensures.value known.index-t.ensures.value
+      known.index-16.ensures.value rw omega in
+    λ short. absurd omega
+
+pub tile_cols2-from_slice-w4-allowed {𝓁} : tile_cols2-from_slice-w4-allowed-goal {𝓁}
+tile_cols2-from_slice-w4-allowed known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let req = known.requires.unnamed-1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length x = omega in
+    let lw = req.3 in
+    let fm = req.2 in
+    let cr = col_room known.ie.result (length x) m f (length w) lw li fm in
+    let rw : known.row.result + 48 ≤ length w = omega in
+    let ll = tile_long w known.index-t0.result.now known.index-t.result.now known.index-17.result.now
+      known.row.result 32 known.index-t0.ensures.value known.index-t.ensures.value
+      known.index-17.ensures.value rw omega in
+    λ short. absurd omega
+
+pub tile_cols2-from_slice-w5-allowed {𝓁} : tile_cols2-from_slice-w5-allowed-goal {𝓁}
+tile_cols2-from_slice-w5-allowed known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let req = known.requires.unnamed-1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length x = omega in
+    let lw = req.3 in
+    let fm = req.2 in
+    let cr = col_room known.ie.result (length x) m f (length w) lw li fm in
+    let rw : known.row.result + 48 ≤ length w = omega in
+    let ll = tile_long w known.index-t0.result.now known.index-t.result.now known.index-18.result.now
+      known.row.result 40 known.index-t0.ensures.value known.index-t.ensures.value
+      known.index-18.ensures.value rw omega in
+    λ short. absurd omega
+
+pub tile_cols2-col8-a0-requires-clause-load {𝓁} : tile_cols2-col8-a0-requires-clause-load-goal {𝓁}
+tile_cols2-col8-a0-requires-clause-load known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let req = known.requires.unnamed-1 in
+    let zl = req.1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length x = omega in
+    (splat_at known.splat-xv.result x known.ie.result known.element-x.value li known.element-x.is
+       known.splat-xv.ensures.value,
+     tile_load w known.index-t0.result.now known.index-t.result.now known.index-13.result.now
+       known.from_slice-w0.result known.row.result 0 (known.ie.result * m + f) known.index-t0.ensures.value
+       known.index-t.ensures.value known.index-13.ensures.value known.from_slice-w0.ensures.value
+       known.from_slice-w0.range-length omega omega)
+
+pub tile_cols2-col8-a1-requires-clause-fits {𝓁} : tile_cols2-col8-a1-requires-clause-fits-goal {𝓁}
+tile_cols2-col8-a1-requires-clause-fits known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    λ q lt.
+      let e : f + (8 + q) ≡ f + 8 + q = omega in
+      subst (λ j. DenseFits x w b m j) e (known.requires.fits (8 + q) (let h : 8 + q < 48 = omega in h))
+
+pub tile_cols2-col8-a1-requires-clause-load {𝓁} : tile_cols2-col8-a1-requires-clause-load-goal {𝓁}
+tile_cols2-col8-a1-requires-clause-load known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let req = known.requires.unnamed-1 in
+    let zl = req.1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length x = omega in
+    (splat_at known.splat-xv.result x known.ie.result known.element-x.value li known.element-x.is
+       known.splat-xv.ensures.value,
+     tile_load w known.index-t0.result.now known.index-t.result.now known.index-14.result.now
+       known.from_slice-w1.result known.row.result 8 (known.ie.result * m + (f + 8)) known.index-t0.ensures.value
+       known.index-t.ensures.value known.index-14.ensures.value known.from_slice-w1.ensures.value
+       known.from_slice-w1.range-length omega omega)
+
+pub tile_cols2-col8-a2-requires-clause-fits {𝓁} : tile_cols2-col8-a2-requires-clause-fits-goal {𝓁}
+tile_cols2-col8-a2-requires-clause-fits known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    λ q lt.
+      let e : f + (16 + q) ≡ f + 16 + q = omega in
+      subst (λ j. DenseFits x w b m j) e (known.requires.fits (16 + q) (let h : 16 + q < 48 = omega in h))
+
+pub tile_cols2-col8-a2-requires-clause-load {𝓁} : tile_cols2-col8-a2-requires-clause-load-goal {𝓁}
+tile_cols2-col8-a2-requires-clause-load known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let req = known.requires.unnamed-1 in
+    let zl = req.1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length x = omega in
+    (splat_at known.splat-xv.result x known.ie.result known.element-x.value li known.element-x.is
+       known.splat-xv.ensures.value,
+     tile_load w known.index-t0.result.now known.index-t.result.now known.index-15.result.now
+       known.from_slice-w2.result known.row.result 16 (known.ie.result * m + (f + 16)) known.index-t0.ensures.value
+       known.index-t.ensures.value known.index-15.ensures.value known.from_slice-w2.ensures.value
+       known.from_slice-w2.range-length omega omega)
+
+pub tile_cols2-col8-a3-requires-clause-fits {𝓁} : tile_cols2-col8-a3-requires-clause-fits-goal {𝓁}
+tile_cols2-col8-a3-requires-clause-fits known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    λ q lt.
+      let e : f + (24 + q) ≡ f + 24 + q = omega in
+      subst (λ j. DenseFits x w b m j) e (known.requires.fits (24 + q) (let h : 24 + q < 48 = omega in h))
+
+pub tile_cols2-col8-a3-requires-clause-load {𝓁} : tile_cols2-col8-a3-requires-clause-load-goal {𝓁}
+tile_cols2-col8-a3-requires-clause-load known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let req = known.requires.unnamed-1 in
+    let zl = req.1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length x = omega in
+    (splat_at known.splat-xv.result x known.ie.result known.element-x.value li known.element-x.is
+       known.splat-xv.ensures.value,
+     tile_load w known.index-t0.result.now known.index-t.result.now known.index-16.result.now
+       known.from_slice-w3.result known.row.result 24 (known.ie.result * m + (f + 24)) known.index-t0.ensures.value
+       known.index-t.ensures.value known.index-16.ensures.value known.from_slice-w3.ensures.value
+       known.from_slice-w3.range-length omega omega)
+
+pub tile_cols2-col8-a4-requires-clause-fits {𝓁} : tile_cols2-col8-a4-requires-clause-fits-goal {𝓁}
+tile_cols2-col8-a4-requires-clause-fits known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    λ q lt.
+      let e : f + (32 + q) ≡ f + 32 + q = omega in
+      subst (λ j. DenseFits x w b m j) e (known.requires.fits (32 + q) (let h : 32 + q < 48 = omega in h))
+
+pub tile_cols2-col8-a4-requires-clause-load {𝓁} : tile_cols2-col8-a4-requires-clause-load-goal {𝓁}
+tile_cols2-col8-a4-requires-clause-load known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let req = known.requires.unnamed-1 in
+    let zl = req.1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length x = omega in
+    (splat_at known.splat-xv.result x known.ie.result known.element-x.value li known.element-x.is
+       known.splat-xv.ensures.value,
+     tile_load w known.index-t0.result.now known.index-t.result.now known.index-17.result.now
+       known.from_slice-w4.result known.row.result 32 (known.ie.result * m + (f + 32)) known.index-t0.ensures.value
+       known.index-t.ensures.value known.index-17.ensures.value known.from_slice-w4.ensures.value
+       known.from_slice-w4.range-length omega omega)
+
+pub tile_cols2-col8-a5-requires-clause-fits {𝓁} : tile_cols2-col8-a5-requires-clause-fits-goal {𝓁}
+tile_cols2-col8-a5-requires-clause-fits known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    λ q lt.
+      let e : f + (40 + q) ≡ f + 40 + q = omega in
+      subst (λ j. DenseFits x w b m j) e (known.requires.fits (40 + q) (let h : 40 + q < 48 = omega in h))
+
+pub tile_cols2-col8-a5-requires-clause-load {𝓁} : tile_cols2-col8-a5-requires-clause-load-goal {𝓁}
+tile_cols2-col8-a5-requires-clause-load known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let req = known.requires.unnamed-1 in
+    let zl = req.1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length x = omega in
+    (splat_at known.splat-xv.result x known.ie.result known.element-x.value li known.element-x.is
+       known.splat-xv.ensures.value,
+     tile_load w known.index-t0.result.now known.index-t.result.now known.index-18.result.now
+       known.from_slice-w5.result known.row.result 40 (known.ie.result * m + (f + 40)) known.index-t0.ensures.value
+       known.index-t.ensures.value known.index-18.ensures.value known.from_slice-w5.ensures.value
+       known.from_slice-w5.range-length omega omega)
+
+pub tile_cols2-col8-c0-requires-clause-load {𝓁} : tile_cols2-col8-c0-requires-clause-load-goal {𝓁}
+tile_cols2-col8-c0-requires-clause-load known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let req = known.requires.unnamed-1 in
+    let zl = req.1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length z = omega in
+    (splat_at known.splat-zv.result z known.ie.result known.element-z.value li known.element-z.is
+       known.splat-zv.ensures.value,
+     tile_load w known.index-t0.result.now known.index-t.result.now known.index-13.result.now
+       known.from_slice-w0.result known.row.result 0 (known.ie.result * m + f) known.index-t0.ensures.value
+       known.index-t.ensures.value known.index-13.ensures.value known.from_slice-w0.ensures.value
+       known.from_slice-w0.range-length omega omega)
+
+pub tile_cols2-col8-c1-requires-clause-fits {𝓁} : tile_cols2-col8-c1-requires-clause-fits-goal {𝓁}
+tile_cols2-col8-c1-requires-clause-fits known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    λ q lt.
+      let e : f + (8 + q) ≡ f + 8 + q = omega in
+      subst (λ j. DenseFits z w b m j) e (known.requires.fits_z (8 + q) (let h : 8 + q < 48 = omega in h))
+
+pub tile_cols2-col8-c1-requires-clause-load {𝓁} : tile_cols2-col8-c1-requires-clause-load-goal {𝓁}
+tile_cols2-col8-c1-requires-clause-load known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let req = known.requires.unnamed-1 in
+    let zl = req.1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length z = omega in
+    (splat_at known.splat-zv.result z known.ie.result known.element-z.value li known.element-z.is
+       known.splat-zv.ensures.value,
+     tile_load w known.index-t0.result.now known.index-t.result.now known.index-14.result.now
+       known.from_slice-w1.result known.row.result 8 (known.ie.result * m + (f + 8)) known.index-t0.ensures.value
+       known.index-t.ensures.value known.index-14.ensures.value known.from_slice-w1.ensures.value
+       known.from_slice-w1.range-length omega omega)
+
+pub tile_cols2-col8-c2-requires-clause-fits {𝓁} : tile_cols2-col8-c2-requires-clause-fits-goal {𝓁}
+tile_cols2-col8-c2-requires-clause-fits known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    λ q lt.
+      let e : f + (16 + q) ≡ f + 16 + q = omega in
+      subst (λ j. DenseFits z w b m j) e (known.requires.fits_z (16 + q) (let h : 16 + q < 48 = omega in h))
+
+pub tile_cols2-col8-c2-requires-clause-load {𝓁} : tile_cols2-col8-c2-requires-clause-load-goal {𝓁}
+tile_cols2-col8-c2-requires-clause-load known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let req = known.requires.unnamed-1 in
+    let zl = req.1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length z = omega in
+    (splat_at known.splat-zv.result z known.ie.result known.element-z.value li known.element-z.is
+       known.splat-zv.ensures.value,
+     tile_load w known.index-t0.result.now known.index-t.result.now known.index-15.result.now
+       known.from_slice-w2.result known.row.result 16 (known.ie.result * m + (f + 16)) known.index-t0.ensures.value
+       known.index-t.ensures.value known.index-15.ensures.value known.from_slice-w2.ensures.value
+       known.from_slice-w2.range-length omega omega)
+
+pub tile_cols2-col8-c3-requires-clause-fits {𝓁} : tile_cols2-col8-c3-requires-clause-fits-goal {𝓁}
+tile_cols2-col8-c3-requires-clause-fits known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    λ q lt.
+      let e : f + (24 + q) ≡ f + 24 + q = omega in
+      subst (λ j. DenseFits z w b m j) e (known.requires.fits_z (24 + q) (let h : 24 + q < 48 = omega in h))
+
+pub tile_cols2-col8-c3-requires-clause-load {𝓁} : tile_cols2-col8-c3-requires-clause-load-goal {𝓁}
+tile_cols2-col8-c3-requires-clause-load known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let req = known.requires.unnamed-1 in
+    let zl = req.1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length z = omega in
+    (splat_at known.splat-zv.result z known.ie.result known.element-z.value li known.element-z.is
+       known.splat-zv.ensures.value,
+     tile_load w known.index-t0.result.now known.index-t.result.now known.index-16.result.now
+       known.from_slice-w3.result known.row.result 24 (known.ie.result * m + (f + 24)) known.index-t0.ensures.value
+       known.index-t.ensures.value known.index-16.ensures.value known.from_slice-w3.ensures.value
+       known.from_slice-w3.range-length omega omega)
+
+pub tile_cols2-col8-c4-requires-clause-fits {𝓁} : tile_cols2-col8-c4-requires-clause-fits-goal {𝓁}
+tile_cols2-col8-c4-requires-clause-fits known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    λ q lt.
+      let e : f + (32 + q) ≡ f + 32 + q = omega in
+      subst (λ j. DenseFits z w b m j) e (known.requires.fits_z (32 + q) (let h : 32 + q < 48 = omega in h))
+
+pub tile_cols2-col8-c4-requires-clause-load {𝓁} : tile_cols2-col8-c4-requires-clause-load-goal {𝓁}
+tile_cols2-col8-c4-requires-clause-load known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let req = known.requires.unnamed-1 in
+    let zl = req.1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length z = omega in
+    (splat_at known.splat-zv.result z known.ie.result known.element-z.value li known.element-z.is
+       known.splat-zv.ensures.value,
+     tile_load w known.index-t0.result.now known.index-t.result.now known.index-17.result.now
+       known.from_slice-w4.result known.row.result 32 (known.ie.result * m + (f + 32)) known.index-t0.ensures.value
+       known.index-t.ensures.value known.index-17.ensures.value known.from_slice-w4.ensures.value
+       known.from_slice-w4.range-length omega omega)
+
+pub tile_cols2-col8-c5-requires-clause-fits {𝓁} : tile_cols2-col8-c5-requires-clause-fits-goal {𝓁}
+tile_cols2-col8-c5-requires-clause-fits known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    λ q lt.
+      let e : f + (40 + q) ≡ f + 40 + q = omega in
+      subst (λ j. DenseFits z w b m j) e (known.requires.fits_z (40 + q) (let h : 40 + q < 48 = omega in h))
+
+pub tile_cols2-col8-c5-requires-clause-load {𝓁} : tile_cols2-col8-c5-requires-clause-load-goal {𝓁}
+tile_cols2-col8-c5-requires-clause-load known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let req = known.requires.unnamed-1 in
+    let zl = req.1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length z = omega in
+    (splat_at known.splat-zv.result z known.ie.result known.element-z.value li known.element-z.is
+       known.splat-zv.ensures.value,
+     tile_load w known.index-t0.result.now known.index-t.result.now known.index-18.result.now
+       known.from_slice-w5.result known.row.result 40 (known.ie.result * m + (f + 40)) known.index-t0.ensures.value
+       known.index-t.ensures.value known.index-18.ensures.value known.from_slice-w5.ensures.value
+       known.from_slice-w5.range-length omega omega)
+
+pub tile_cols2-returns-clause-pair {𝓁} : tile_cols2-returns-clause-pair-goal {𝓁}
+tile_cols2-returns-clause-pair known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let req = known.requires.unnamed-1 in
+    let inv = known.loop-e.invariant in
+    let ge = known.loop-e-test.is in
+    let le = inv.0 in
+    let er : i + known.loop-e.e ≡ i + r = omega in
+    let l1 = known.borrow-put8.length in
+    let l2 = known.borrow-put8-2.length in
+    let l3 = known.borrow-put8-3.length in
+    let l4 = known.borrow-put8-4.length in
+    let l5 = known.borrow-put8-5.length in
+    let l6 = known.borrow-put8-6.length in
+    let l7 = known.borrow-put8-7.length in
+    let l8 = known.borrow-put8-8.length in
+    let l9 = known.borrow-put8-9.length in
+    let l10 = known.borrow-put8-10.length in
+    let l11 = known.borrow-put8-11.length in
+    let l12 = known.borrow-put8-12.length in
+    let rq1 = req.4 in
+    let rq2 = req.5 in
+    let sa = six_puts (λ j a. DenseAcc x w b m j (i + r) a) f o known.args.ys.old known.borrow-put8.new known.borrow-put8-2.new known.borrow-put8-3.new known.borrow-put8-4.new known.borrow-put8-5.new known.borrow-put8-6.new known.loop-e.a0 known.loop-e.a1 known.loop-e.a2 known.loop-e.a3 known.loop-e.a4 known.loop-e.a5 omega
+      known.put8.ensures.put known.put8-2.ensures.put known.put8-3.ensures.put known.put8-4.ensures.put known.put8-5.ensures.put known.put8-6.ensures.put
+      (subst (λ n. AccLanes x w b m f n known.loop-e.a0) er inv.1) (subst (λ n. AccLanes x w b m (f + 8) n known.loop-e.a1) er inv.2) (subst (λ n. AccLanes x w b m (f + 16) n known.loop-e.a2) er inv.3) (subst (λ n. AccLanes x w b m (f + 24) n known.loop-e.a3) er inv.4) (subst (λ n. AccLanes x w b m (f + 32) n known.loop-e.a4) er inv.5) (subst (λ n. AccLanes x w b m (f + 40) n known.loop-e.a5) er inv.6) in
+    let sc = six_puts (λ j a. DenseAcc z w b m j (i + r) a) f p known.borrow-put8-6.new known.borrow-put8-7.new known.borrow-put8-8.new known.borrow-put8-9.new known.borrow-put8-10.new known.borrow-put8-11.new known.borrow-put8-12.new known.loop-e.c0 known.loop-e.c1 known.loop-e.c2 known.loop-e.c3 known.loop-e.c4 known.loop-e.c5 omega
+      known.put8-7.ensures.put known.put8-8.ensures.put known.put8-9.ensures.put known.put8-10.ensures.put known.put8-11.ensures.put known.put8-12.ensures.put
+      (subst (λ n. AccLanes z w b m f n known.loop-e.c0) er inv.7) (subst (λ n. AccLanes z w b m (f + 8) n known.loop-e.c1) er inv.8) (subst (λ n. AccLanes z w b m (f + 16) n known.loop-e.c2) er inv.9) (subst (λ n. AccLanes z w b m (f + 24) n known.loop-e.c3) er inv.10) (subst (λ n. AccLanes z w b m (f + 32) n known.loop-e.c4) er inv.11) (subst (λ n. AccLanes z w b m (f + 40) n known.loop-e.c5) er inv.12) in
+    subst (λ Z. TwoAccs x z w b m f 48 (i + r) known.args.ys.old Z o p) (sym known.end-ys) (known.borrow-put8-6.new, sa.0, sa.1, sc.0, sc.1)
+
+pub tile_cols1-loop-e-init {𝓁} : tile_cols1-loop-e-init-goal {𝓁}
+tile_cols1-loop-e-init known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let e0 : i ≡ i + 0 = omega in
+    (omega,
+      subst (λ n. AccLanes x w b m f n known.from_slice-a0.result) e0
+        (lanes_in (λ j a. DenseAcc x w b m j i a) f f o o 0 48 known.args.ys.old known.index.result.now
+          known.from_slice-a0.result known.requires.acc known.index.ensures.value
+          known.from_slice-a0.ensures.value known.from_slice-a0.range-length omega omega omega),
+      subst (λ n. AccLanes x w b m (f + 8) n known.from_slice-a1.result) e0
+        (lanes_in (λ j a. DenseAcc x w b m j i a) f (f + 8) o (o + 8) 8 48 known.args.ys.old known.index-2.result.now
+          known.from_slice-a1.result known.requires.acc known.index-2.ensures.value
+          known.from_slice-a1.ensures.value known.from_slice-a1.range-length omega omega omega),
+      subst (λ n. AccLanes x w b m (f + 16) n known.from_slice-a2.result) e0
+        (lanes_in (λ j a. DenseAcc x w b m j i a) f (f + 16) o (o + 16) 16 48 known.args.ys.old known.index-3.result.now
+          known.from_slice-a2.result known.requires.acc known.index-3.ensures.value
+          known.from_slice-a2.ensures.value known.from_slice-a2.range-length omega omega omega),
+      subst (λ n. AccLanes x w b m (f + 24) n known.from_slice-a3.result) e0
+        (lanes_in (λ j a. DenseAcc x w b m j i a) f (f + 24) o (o + 24) 24 48 known.args.ys.old known.index-4.result.now
+          known.from_slice-a3.result known.requires.acc known.index-4.ensures.value
+          known.from_slice-a3.ensures.value known.from_slice-a3.range-length omega omega omega),
+      subst (λ n. AccLanes x w b m (f + 32) n known.from_slice-a4.result) e0
+        (lanes_in (λ j a. DenseAcc x w b m j i a) f (f + 32) o (o + 32) 32 48 known.args.ys.old known.index-5.result.now
+          known.from_slice-a4.result known.requires.acc known.index-5.ensures.value
+          known.from_slice-a4.ensures.value known.from_slice-a4.range-length omega omega omega),
+      subst (λ n. AccLanes x w b m (f + 40) n known.from_slice-a5.result) e0
+        (lanes_in (λ j a. DenseAcc x w b m j i a) f (f + 40) o (o + 40) 40 48 known.args.ys.old known.index-6.result.now
+          known.from_slice-a5.result known.requires.acc known.index-6.ensures.value
+          known.from_slice-a5.ensures.value known.from_slice-a5.range-length omega omega omega))
+
+pub tile_cols1-col8-a0-requires-clause-load {𝓁} : tile_cols1-col8-a0-requires-clause-load-goal {𝓁}
+tile_cols1-col8-a0-requires-clause-load known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let req = known.requires.unnamed-1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length x = omega in
+    (splat_at known.splat-xv.result x known.ie.result known.element-x.value li known.element-x.is
+       known.splat-xv.ensures.value,
+     tile_load w known.index-t0.result.now known.index-t.result.now known.index-7.result.now
+       known.from_slice-w0.result known.row.result 0 (known.ie.result * m + f) known.index-t0.ensures.value
+       known.index-t.ensures.value known.index-7.ensures.value known.from_slice-w0.ensures.value
+       known.from_slice-w0.range-length omega omega)
+
+pub tile_cols1-col8-a1-requires-clause-fits {𝓁} : tile_cols1-col8-a1-requires-clause-fits-goal {𝓁}
+tile_cols1-col8-a1-requires-clause-fits known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    λ q lt.
+      let e : f + (8 + q) ≡ f + 8 + q = omega in
+      subst (λ j. DenseFits x w b m j) e (known.requires.fits (8 + q) (let h : 8 + q < 48 = omega in h))
+
+pub tile_cols1-col8-a1-requires-clause-load {𝓁} : tile_cols1-col8-a1-requires-clause-load-goal {𝓁}
+tile_cols1-col8-a1-requires-clause-load known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let req = known.requires.unnamed-1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length x = omega in
+    (splat_at known.splat-xv.result x known.ie.result known.element-x.value li known.element-x.is
+       known.splat-xv.ensures.value,
+     tile_load w known.index-t0.result.now known.index-t.result.now known.index-8.result.now
+       known.from_slice-w1.result known.row.result 8 (known.ie.result * m + (f + 8)) known.index-t0.ensures.value
+       known.index-t.ensures.value known.index-8.ensures.value known.from_slice-w1.ensures.value
+       known.from_slice-w1.range-length omega omega)
+
+pub tile_cols1-col8-a2-requires-clause-fits {𝓁} : tile_cols1-col8-a2-requires-clause-fits-goal {𝓁}
+tile_cols1-col8-a2-requires-clause-fits known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    λ q lt.
+      let e : f + (16 + q) ≡ f + 16 + q = omega in
+      subst (λ j. DenseFits x w b m j) e (known.requires.fits (16 + q) (let h : 16 + q < 48 = omega in h))
+
+pub tile_cols1-col8-a2-requires-clause-load {𝓁} : tile_cols1-col8-a2-requires-clause-load-goal {𝓁}
+tile_cols1-col8-a2-requires-clause-load known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let req = known.requires.unnamed-1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length x = omega in
+    (splat_at known.splat-xv.result x known.ie.result known.element-x.value li known.element-x.is
+       known.splat-xv.ensures.value,
+     tile_load w known.index-t0.result.now known.index-t.result.now known.index-9.result.now
+       known.from_slice-w2.result known.row.result 16 (known.ie.result * m + (f + 16)) known.index-t0.ensures.value
+       known.index-t.ensures.value known.index-9.ensures.value known.from_slice-w2.ensures.value
+       known.from_slice-w2.range-length omega omega)
+
+pub tile_cols1-col8-a3-requires-clause-fits {𝓁} : tile_cols1-col8-a3-requires-clause-fits-goal {𝓁}
+tile_cols1-col8-a3-requires-clause-fits known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    λ q lt.
+      let e : f + (24 + q) ≡ f + 24 + q = omega in
+      subst (λ j. DenseFits x w b m j) e (known.requires.fits (24 + q) (let h : 24 + q < 48 = omega in h))
+
+pub tile_cols1-col8-a3-requires-clause-load {𝓁} : tile_cols1-col8-a3-requires-clause-load-goal {𝓁}
+tile_cols1-col8-a3-requires-clause-load known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let req = known.requires.unnamed-1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length x = omega in
+    (splat_at known.splat-xv.result x known.ie.result known.element-x.value li known.element-x.is
+       known.splat-xv.ensures.value,
+     tile_load w known.index-t0.result.now known.index-t.result.now known.index-10.result.now
+       known.from_slice-w3.result known.row.result 24 (known.ie.result * m + (f + 24)) known.index-t0.ensures.value
+       known.index-t.ensures.value known.index-10.ensures.value known.from_slice-w3.ensures.value
+       known.from_slice-w3.range-length omega omega)
+
+pub tile_cols1-col8-a4-requires-clause-fits {𝓁} : tile_cols1-col8-a4-requires-clause-fits-goal {𝓁}
+tile_cols1-col8-a4-requires-clause-fits known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    λ q lt.
+      let e : f + (32 + q) ≡ f + 32 + q = omega in
+      subst (λ j. DenseFits x w b m j) e (known.requires.fits (32 + q) (let h : 32 + q < 48 = omega in h))
+
+pub tile_cols1-col8-a4-requires-clause-load {𝓁} : tile_cols1-col8-a4-requires-clause-load-goal {𝓁}
+tile_cols1-col8-a4-requires-clause-load known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let req = known.requires.unnamed-1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length x = omega in
+    (splat_at known.splat-xv.result x known.ie.result known.element-x.value li known.element-x.is
+       known.splat-xv.ensures.value,
+     tile_load w known.index-t0.result.now known.index-t.result.now known.index-11.result.now
+       known.from_slice-w4.result known.row.result 32 (known.ie.result * m + (f + 32)) known.index-t0.ensures.value
+       known.index-t.ensures.value known.index-11.ensures.value known.from_slice-w4.ensures.value
+       known.from_slice-w4.range-length omega omega)
+
+pub tile_cols1-col8-a5-requires-clause-fits {𝓁} : tile_cols1-col8-a5-requires-clause-fits-goal {𝓁}
+tile_cols1-col8-a5-requires-clause-fits known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    λ q lt.
+      let e : f + (40 + q) ≡ f + 40 + q = omega in
+      subst (λ j. DenseFits x w b m j) e (known.requires.fits (40 + q) (let h : 40 + q < 48 = omega in h))
+
+pub tile_cols1-col8-a5-requires-clause-load {𝓁} : tile_cols1-col8-a5-requires-clause-load-goal {𝓁}
+tile_cols1-col8-a5-requires-clause-load known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let req = known.requires.unnamed-1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length x = omega in
+    (splat_at known.splat-xv.result x known.ie.result known.element-x.value li known.element-x.is
+       known.splat-xv.ensures.value,
+     tile_load w known.index-t0.result.now known.index-t.result.now known.index-12.result.now
+       known.from_slice-w5.result known.row.result 40 (known.ie.result * m + (f + 40)) known.index-t0.ensures.value
+       known.index-t.ensures.value known.index-12.ensures.value known.from_slice-w5.ensures.value
+       known.from_slice-w5.range-length omega omega)
+
+pub tile_cols1-returns-clause-acc {𝓁} : tile_cols1-returns-clause-acc-goal {𝓁}
+tile_cols1-returns-clause-acc known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let req = known.requires.unnamed-1 in
+    let inv = known.loop-e.invariant in
+    let ge = known.loop-e-test.is in
+    let le = inv.0 in
+    let er : i + known.loop-e.e ≡ i + r = omega in
+    let l1 = known.borrow-put8.length in
+    let l2 = known.borrow-put8-2.length in
+    let l3 = known.borrow-put8-3.length in
+    let l4 = known.borrow-put8-4.length in
+    let l5 = known.borrow-put8-5.length in
+    let l6 = known.borrow-put8-6.length in
+    let rq1 = req.3 in
+    let sa = six_puts (λ j a. DenseAcc x w b m j (i + r) a) f o known.args.ys.old known.borrow-put8.new known.borrow-put8-2.new known.borrow-put8-3.new known.borrow-put8-4.new known.borrow-put8-5.new known.borrow-put8-6.new known.loop-e.a0 known.loop-e.a1 known.loop-e.a2 known.loop-e.a3 known.loop-e.a4 known.loop-e.a5 omega
+      known.put8.ensures.put known.put8-2.ensures.put known.put8-3.ensures.put known.put8-4.ensures.put known.put8-5.ensures.put known.put8-6.ensures.put
+      (subst (λ n. AccLanes x w b m f n known.loop-e.a0) er inv.1) (subst (λ n. AccLanes x w b m (f + 8) n known.loop-e.a1) er inv.2) (subst (λ n. AccLanes x w b m (f + 16) n known.loop-e.a2) er inv.3) (subst (λ n. AccLanes x w b m (f + 24) n known.loop-e.a3) er inv.4) (subst (λ n. AccLanes x w b m (f + 32) n known.loop-e.a4) er inv.5) (subst (λ n. AccLanes x w b m (f + 40) n known.loop-e.a5) er inv.6) in
+    subst (λ Z. AccsAt x w b m f 48 (i + r) Z o) (sym known.end-ys) sa.1
+
+pub cols_tiles2-tile_cols2-requires-clause-fits {𝓁} : cols_tiles2-tile_cols2-requires-clause-fits-goal {𝓁}
+cols_tiles2-tile_cols2-requires-clause-fits known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let g = known.args.g in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let inv = known.loop-j.invariant in
+    let te = known.t.is in
+    let lt = known.loop-j-test.is in
+    let le = inv.0 in
+    let Y = known.loop-j.ys in
+    let t = known.t.result in
+    λ q lq.
+      let e : f + (t + q) ≡ f + t + q = omega in
+      subst (λ j. DenseFits x w b m j) e (known.requires.fits (t + q) (let h : t + q < 48 * g = omega in h))
+
+pub cols_tiles2-tile_cols2-requires-clause-fits_z {𝓁} : cols_tiles2-tile_cols2-requires-clause-fits_z-goal {𝓁}
+cols_tiles2-tile_cols2-requires-clause-fits_z known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let g = known.args.g in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let inv = known.loop-j.invariant in
+    let te = known.t.is in
+    let lt = known.loop-j-test.is in
+    let le = inv.0 in
+    let Y = known.loop-j.ys in
+    let t = known.t.result in
+    λ q lq.
+      let e : f + (t + q) ≡ f + t + q = omega in
+      subst (λ j. DenseFits z w b m j) e (known.requires.fits_z (t + q) (let h : t + q < 48 * g = omega in h))
+
+pub cols_tiles2-tile_cols2-requires-clause-acc {𝓁} : cols_tiles2-tile_cols2-requires-clause-acc-goal {𝓁}
+cols_tiles2-tile_cols2-requires-clause-acc known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let g = known.args.g in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let req = known.requires.unnamed-1 in
+    let r2 = req.2 in
+    let r4 = req.4 in
+    let r5 = req.5 in
+    let inv = known.loop-j.invariant in
+    let te = known.t.is in
+    let lt = known.loop-j-test.is in
+    let le = inv.0 in
+    let Y = known.loop-j.ys in
+    let t = known.t.result in
+    λ u lu.
+      let e1 : f + (t + u) ≡ f + t + u = omega in
+      let e2 : o + (t + u) ≡ o + t + u = omega in
+      subst (λ j. DenseAcc x w b m j i (get_or Y (o + t + u) zero)) e1
+        (subst (λ k. DenseAcc x w b m (f + (t + u)) i (get_or Y k zero)) e2
+          (inv.2 (t + u) (let h : 48 * known.loop-j.j ≤ t + u = omega in h) (let h : t + u < (48 * g) = omega in h)))
+
+pub cols_tiles2-tile_cols2-requires-clause-acc_z {𝓁} : cols_tiles2-tile_cols2-requires-clause-acc_z-goal {𝓁}
+cols_tiles2-tile_cols2-requires-clause-acc_z known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let g = known.args.g in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let req = known.requires.unnamed-1 in
+    let r2 = req.2 in
+    let r4 = req.4 in
+    let r5 = req.5 in
+    let inv = known.loop-j.invariant in
+    let te = known.t.is in
+    let lt = known.loop-j-test.is in
+    let le = inv.0 in
+    let Y = known.loop-j.ys in
+    let t = known.t.result in
+    λ u lu.
+      let e1 : f + (t + u) ≡ f + t + u = omega in
+      let e2 : p + (t + u) ≡ p + t + u = omega in
+      subst (λ j. DenseAcc z w b m j i (get_or Y (p + t + u) zero)) e1
+        (subst (λ k. DenseAcc z w b m (f + (t + u)) i (get_or Y k zero)) e2
+          (inv.4 (t + u) (let h : 48 * known.loop-j.j ≤ t + u = omega in h) (let h : t + u < (48 * g) = omega in h)))
+
+pub cols_tiles2-loop-j-preserved {𝓁} : cols_tiles2-loop-j-preserved-goal {𝓁}
+cols_tiles2-loop-j-preserved known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let g = known.args.g in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let req = known.requires.unnamed-1 in
+    let r2 = req.2 in
+    let r4 = req.4 in
+    let r5 = req.5 in
+    let inv = known.loop-j.invariant in
+    let te = known.t.is in
+    let lt = known.loop-j-test.is in
+    let le = inv.0 in
+    let Y = known.loop-j.ys in
+    let t = known.t.result in
+    let jj = known.j.is in
+    let pr = known.tile_cols2.ensures.pair in
+    let mid = pr.0 in
+    let st = tile_step2 (λ q n v. DenseAcc x w b m (f + q) n v) (λ q n v. DenseAcc z w b m (f + q) n v) (48 * g) t o p i (i + r) known.args.ys.old Y mid known.borrow-tile_cols2.new
+      omega omega omega (λ q hq. inv.1 q omega) (λ q h1 h2. inv.2 q omega h2)
+      (λ q hq. inv.3 q omega) (λ q h1 h2. inv.4 q omega h2) inv.5
+      pr.1 (λ u lu. subst (λ j. DenseAcc x w b m j (i + r) (get_or mid (o + t + u) zero))
+        (let h : f + t + u ≡ f + (t + u) = omega in h) (pr.2 u lu))
+      pr.3 (λ u lu. subst (λ j. DenseAcc z w b m j (i + r) (get_or known.borrow-tile_cols2.new (p + t + u) zero))
+        (let h : f + t + u ≡ f + (t + u) = omega in h) (pr.4 u lu)) in
+    (omega, λ q hq. st.0 q omega, λ q h1 h2. st.1 q omega h2, λ q hq. st.2 q omega,
+      λ q h1 h2. st.3 q omega h2, st.4)
+
+pub cols_tiles2-returns-clause-pair {𝓁} : cols_tiles2-returns-clause-pair-goal {𝓁}
+cols_tiles2-returns-clause-pair known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let g = known.args.g in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let req = known.requires.unnamed-1 in
+    let r2 = req.2 in
+    let r4 = req.4 in
+    let r5 = req.5 in
+    let inv = known.loop-j.invariant in
+    let ge = known.loop-j-test.is in
+    let le = inv.0 in
+    let rr = two_end (λ q v. DenseAcc x w b m (f + q) (i + r) v) (λ q v. DenseAcc z w b m (f + q) (i + r) v) (48 * g) o p known.args.ys.old known.loop-j.ys r4 r5
+      (λ q hq. inv.1 q omega) (λ q hq. inv.3 q omega) inv.5 in
+    subst (λ Z. TwoAccs x z w b m f (48 * g) (i + r) known.args.ys.old Z o p) (sym known.end-ys) rr
+
+pub cols_tiles1-tile_cols1-requires-clause-fits {𝓁} : cols_tiles1-tile_cols1-requires-clause-fits-goal {𝓁}
+cols_tiles1-tile_cols1-requires-clause-fits known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let g = known.args.g in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let inv = known.loop-j.invariant in
+    let te = known.t.is in
+    let lt = known.loop-j-test.is in
+    let le = inv.0 in
+    let Y = known.loop-j.ys in
+    let t = known.t.result in
+    λ q lq.
+      let e : f + (t + q) ≡ f + t + q = omega in
+      subst (λ j. DenseFits x w b m j) e (known.requires.fits (t + q) (let h : t + q < 48 * g = omega in h))
+
+pub cols_tiles1-tile_cols1-requires-clause-acc {𝓁} : cols_tiles1-tile_cols1-requires-clause-acc-goal {𝓁}
+cols_tiles1-tile_cols1-requires-clause-acc known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let g = known.args.g in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let req = known.requires.unnamed-1 in
+    let r1 = req.1 in
+    let r3 = req.3 in
+    let inv = known.loop-j.invariant in
+    let te = known.t.is in
+    let lt = known.loop-j-test.is in
+    let le = inv.0 in
+    let Y = known.loop-j.ys in
+    let t = known.t.result in
+    λ u lu.
+      let e1 : f + (t + u) ≡ f + t + u = omega in
+      let e2 : o + (t + u) ≡ o + t + u = omega in
+      subst (λ j. DenseAcc x w b m j i (get_or Y (o + t + u) zero)) e1
+        (subst (λ k. DenseAcc x w b m (f + (t + u)) i (get_or Y k zero)) e2
+          (inv.2 (t + u) (let h : 48 * known.loop-j.j ≤ t + u = omega in h) (let h : t + u < (48 * g) = omega in h)))
+
+pub cols_tiles1-loop-j-preserved {𝓁} : cols_tiles1-loop-j-preserved-goal {𝓁}
+cols_tiles1-loop-j-preserved known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let b = known.args.b.now in
+    let m = known.args.m in
+    let f = known.args.f in
+    let g = known.args.g in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let req = known.requires.unnamed-1 in
+    let r1 = req.1 in
+    let r3 = req.3 in
+    let inv = known.loop-j.invariant in
+    let te = known.t.is in
+    let lt = known.loop-j-test.is in
+    let le = inv.0 in
+    let Y = known.loop-j.ys in
+    let t = known.t.result in
+    let jj = known.j.is in
+    let st = tile_step1 (λ q n v. DenseAcc x w b m (f + q) n v) (48 * g) t o i (i + r) known.args.ys.old Y known.borrow-tile_cols1.new
+      omega omega (λ q hq. inv.1 q omega) (λ q h1 h2. inv.2 q omega h2) inv.3
+      known.tile_cols1.ensures.kept (λ u lu. subst (λ j. DenseAcc x w b m j (i + r) (get_or known.borrow-tile_cols1.new (o + t + u) zero))
+        (let h : f + t + u ≡ f + (t + u) = omega in h) (known.tile_cols1.ensures.acc u lu)) in
+    (omega, λ q hq. st.0 q omega, λ q h1 h2. st.1 q omega h2, st.2)
+
+pub tile_segs2-loop-e-init {𝓁} : tile_segs2-loop-e-init-goal {𝓁}
+tile_segs2-loop-e-init known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let m = known.args.m in
+    let s = known.args.s in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let e0 : i ≡ i + 0 = omega in
+    (omega,
+      subst (λ n. SegLanes x w m s f n known.from_slice-a0.result) e0
+        (lanes_in (λ j a. SegOne x w m s j i 0 a) f f o o 0 48 known.args.ys.old known.index.result.now
+          known.from_slice-a0.result known.requires.acc known.index.ensures.value
+          known.from_slice-a0.ensures.value known.from_slice-a0.range-length omega omega omega),
+      subst (λ n. SegLanes x w m s (f + 8) n known.from_slice-a1.result) e0
+        (lanes_in (λ j a. SegOne x w m s j i 0 a) f (f + 8) o (o + 8) 8 48 known.args.ys.old known.index-2.result.now
+          known.from_slice-a1.result known.requires.acc known.index-2.ensures.value
+          known.from_slice-a1.ensures.value known.from_slice-a1.range-length omega omega omega),
+      subst (λ n. SegLanes x w m s (f + 16) n known.from_slice-a2.result) e0
+        (lanes_in (λ j a. SegOne x w m s j i 0 a) f (f + 16) o (o + 16) 16 48 known.args.ys.old known.index-3.result.now
+          known.from_slice-a2.result known.requires.acc known.index-3.ensures.value
+          known.from_slice-a2.ensures.value known.from_slice-a2.range-length omega omega omega),
+      subst (λ n. SegLanes x w m s (f + 24) n known.from_slice-a3.result) e0
+        (lanes_in (λ j a. SegOne x w m s j i 0 a) f (f + 24) o (o + 24) 24 48 known.args.ys.old known.index-4.result.now
+          known.from_slice-a3.result known.requires.acc known.index-4.ensures.value
+          known.from_slice-a3.ensures.value known.from_slice-a3.range-length omega omega omega),
+      subst (λ n. SegLanes x w m s (f + 32) n known.from_slice-a4.result) e0
+        (lanes_in (λ j a. SegOne x w m s j i 0 a) f (f + 32) o (o + 32) 32 48 known.args.ys.old known.index-5.result.now
+          known.from_slice-a4.result known.requires.acc known.index-5.ensures.value
+          known.from_slice-a4.ensures.value known.from_slice-a4.range-length omega omega omega),
+      subst (λ n. SegLanes x w m s (f + 40) n known.from_slice-a5.result) e0
+        (lanes_in (λ j a. SegOne x w m s j i 0 a) f (f + 40) o (o + 40) 40 48 known.args.ys.old known.index-6.result.now
+          known.from_slice-a5.result known.requires.acc known.index-6.ensures.value
+          known.from_slice-a5.ensures.value known.from_slice-a5.range-length omega omega omega),
+      subst (λ n. SegLanes z w m s f n known.from_slice-c0.result) e0
+        (lanes_in (λ j a. SegOne z w m s j i 0 a) f f p p 0 48 known.args.ys.old known.index-7.result.now
+          known.from_slice-c0.result known.requires.acc_z known.index-7.ensures.value
+          known.from_slice-c0.ensures.value known.from_slice-c0.range-length omega omega omega),
+      subst (λ n. SegLanes z w m s (f + 8) n known.from_slice-c1.result) e0
+        (lanes_in (λ j a. SegOne z w m s j i 0 a) f (f + 8) p (p + 8) 8 48 known.args.ys.old known.index-8.result.now
+          known.from_slice-c1.result known.requires.acc_z known.index-8.ensures.value
+          known.from_slice-c1.ensures.value known.from_slice-c1.range-length omega omega omega),
+      subst (λ n. SegLanes z w m s (f + 16) n known.from_slice-c2.result) e0
+        (lanes_in (λ j a. SegOne z w m s j i 0 a) f (f + 16) p (p + 16) 16 48 known.args.ys.old known.index-9.result.now
+          known.from_slice-c2.result known.requires.acc_z known.index-9.ensures.value
+          known.from_slice-c2.ensures.value known.from_slice-c2.range-length omega omega omega),
+      subst (λ n. SegLanes z w m s (f + 24) n known.from_slice-c3.result) e0
+        (lanes_in (λ j a. SegOne z w m s j i 0 a) f (f + 24) p (p + 24) 24 48 known.args.ys.old known.index-10.result.now
+          known.from_slice-c3.result known.requires.acc_z known.index-10.ensures.value
+          known.from_slice-c3.ensures.value known.from_slice-c3.range-length omega omega omega),
+      subst (λ n. SegLanes z w m s (f + 32) n known.from_slice-c4.result) e0
+        (lanes_in (λ j a. SegOne z w m s j i 0 a) f (f + 32) p (p + 32) 32 48 known.args.ys.old known.index-11.result.now
+          known.from_slice-c4.result known.requires.acc_z known.index-11.ensures.value
+          known.from_slice-c4.ensures.value known.from_slice-c4.range-length omega omega omega),
+      subst (λ n. SegLanes z w m s (f + 40) n known.from_slice-c5.result) e0
+        (lanes_in (λ j a. SegOne z w m s j i 0 a) f (f + 40) p (p + 40) 40 48 known.args.ys.old known.index-12.result.now
+          known.from_slice-c5.result known.requires.acc_z known.index-12.ensures.value
+          known.from_slice-c5.ensures.value known.from_slice-c5.range-length omega omega omega))
+
+pub tile_segs2-from_slice-w3-allowed {𝓁} : tile_segs2-from_slice-w3-allowed-goal {𝓁}
+tile_segs2-from_slice-w3-allowed known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let m = known.args.m in
+    let s = known.args.s in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let req = known.requires.unnamed-1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length x = omega in
+    let fm = req.2 in
+    let room = known.requires.fits.3 in
+    let cr = seg_room48 s known.ie.result (length x) m f (length w) room li fm in
+    let rw : known.row.result + 48 ≤ length w = omega in
+    let ll = tile_long w known.index-t0.result.now known.index-t.result.now known.index-16.result.now
+      known.row.result 24 known.index-t0.ensures.value known.index-t.ensures.value
+      known.index-16.ensures.value rw omega in
+    λ short. absurd omega
+
+pub tile_segs2-seg8-a0-requires-clause-load {𝓁} : tile_segs2-seg8-a0-requires-clause-load-goal {𝓁}
+tile_segs2-seg8-a0-requires-clause-load known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let m = known.args.m in
+    let s = known.args.s in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let req = known.requires.unnamed-1 in
+    let zl = req.1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length x = omega in
+    (splat_at known.splat-xv.result x known.ie.result known.element-x.value li known.element-x.is
+       known.splat-xv.ensures.value,
+     tile_load w known.index-t0.result.now known.index-t.result.now known.index-13.result.now
+       known.from_slice-w0.result known.row.result 0 ((s + known.ie.result) * m + f) known.index-t0.ensures.value
+       known.index-t.ensures.value known.index-13.ensures.value known.from_slice-w0.ensures.value
+       known.from_slice-w0.range-length omega omega)
+
+pub tile_segs2-seg8-a1-requires-clause-load {𝓁} : tile_segs2-seg8-a1-requires-clause-load-goal {𝓁}
+tile_segs2-seg8-a1-requires-clause-load known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let m = known.args.m in
+    let s = known.args.s in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let req = known.requires.unnamed-1 in
+    let zl = req.1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length x = omega in
+    (splat_at known.splat-xv.result x known.ie.result known.element-x.value li known.element-x.is
+       known.splat-xv.ensures.value,
+     tile_load w known.index-t0.result.now known.index-t.result.now known.index-14.result.now
+       known.from_slice-w1.result known.row.result 8 ((s + known.ie.result) * m + (f + 8)) known.index-t0.ensures.value
+       known.index-t.ensures.value known.index-14.ensures.value known.from_slice-w1.ensures.value
+       known.from_slice-w1.range-length omega omega)
+
+pub tile_segs2-seg8-a2-requires-clause-load {𝓁} : tile_segs2-seg8-a2-requires-clause-load-goal {𝓁}
+tile_segs2-seg8-a2-requires-clause-load known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let m = known.args.m in
+    let s = known.args.s in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let req = known.requires.unnamed-1 in
+    let zl = req.1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length x = omega in
+    (splat_at known.splat-xv.result x known.ie.result known.element-x.value li known.element-x.is
+       known.splat-xv.ensures.value,
+     tile_load w known.index-t0.result.now known.index-t.result.now known.index-15.result.now
+       known.from_slice-w2.result known.row.result 16 ((s + known.ie.result) * m + (f + 16)) known.index-t0.ensures.value
+       known.index-t.ensures.value known.index-15.ensures.value known.from_slice-w2.ensures.value
+       known.from_slice-w2.range-length omega omega)
+
+pub tile_segs2-seg8-a3-requires-clause-load {𝓁} : tile_segs2-seg8-a3-requires-clause-load-goal {𝓁}
+tile_segs2-seg8-a3-requires-clause-load known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let m = known.args.m in
+    let s = known.args.s in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let req = known.requires.unnamed-1 in
+    let zl = req.1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length x = omega in
+    (splat_at known.splat-xv.result x known.ie.result known.element-x.value li known.element-x.is
+       known.splat-xv.ensures.value,
+     tile_load w known.index-t0.result.now known.index-t.result.now known.index-16.result.now
+       known.from_slice-w3.result known.row.result 24 ((s + known.ie.result) * m + (f + 24)) known.index-t0.ensures.value
+       known.index-t.ensures.value known.index-16.ensures.value known.from_slice-w3.ensures.value
+       known.from_slice-w3.range-length omega omega)
+
+pub tile_segs2-seg8-a4-requires-clause-load {𝓁} : tile_segs2-seg8-a4-requires-clause-load-goal {𝓁}
+tile_segs2-seg8-a4-requires-clause-load known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let m = known.args.m in
+    let s = known.args.s in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let req = known.requires.unnamed-1 in
+    let zl = req.1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length x = omega in
+    (splat_at known.splat-xv.result x known.ie.result known.element-x.value li known.element-x.is
+       known.splat-xv.ensures.value,
+     tile_load w known.index-t0.result.now known.index-t.result.now known.index-17.result.now
+       known.from_slice-w4.result known.row.result 32 ((s + known.ie.result) * m + (f + 32)) known.index-t0.ensures.value
+       known.index-t.ensures.value known.index-17.ensures.value known.from_slice-w4.ensures.value
+       known.from_slice-w4.range-length omega omega)
+
+pub tile_segs2-seg8-a5-requires-clause-load {𝓁} : tile_segs2-seg8-a5-requires-clause-load-goal {𝓁}
+tile_segs2-seg8-a5-requires-clause-load known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let m = known.args.m in
+    let s = known.args.s in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let req = known.requires.unnamed-1 in
+    let zl = req.1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length x = omega in
+    (splat_at known.splat-xv.result x known.ie.result known.element-x.value li known.element-x.is
+       known.splat-xv.ensures.value,
+     tile_load w known.index-t0.result.now known.index-t.result.now known.index-18.result.now
+       known.from_slice-w5.result known.row.result 40 ((s + known.ie.result) * m + (f + 40)) known.index-t0.ensures.value
+       known.index-t.ensures.value known.index-18.ensures.value known.from_slice-w5.ensures.value
+       known.from_slice-w5.range-length omega omega)
+
+pub tile_segs2-seg8-c0-requires-clause-load {𝓁} : tile_segs2-seg8-c0-requires-clause-load-goal {𝓁}
+tile_segs2-seg8-c0-requires-clause-load known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let m = known.args.m in
+    let s = known.args.s in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let req = known.requires.unnamed-1 in
+    let zl = req.1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length z = omega in
+    (splat_at known.splat-zv.result z known.ie.result known.element-z.value li known.element-z.is
+       known.splat-zv.ensures.value,
+     tile_load w known.index-t0.result.now known.index-t.result.now known.index-13.result.now
+       known.from_slice-w0.result known.row.result 0 ((s + known.ie.result) * m + f) known.index-t0.ensures.value
+       known.index-t.ensures.value known.index-13.ensures.value known.from_slice-w0.ensures.value
+       known.from_slice-w0.range-length omega omega)
+
+pub tile_segs2-seg8-c1-requires-clause-load {𝓁} : tile_segs2-seg8-c1-requires-clause-load-goal {𝓁}
+tile_segs2-seg8-c1-requires-clause-load known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let m = known.args.m in
+    let s = known.args.s in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let req = known.requires.unnamed-1 in
+    let zl = req.1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length z = omega in
+    (splat_at known.splat-zv.result z known.ie.result known.element-z.value li known.element-z.is
+       known.splat-zv.ensures.value,
+     tile_load w known.index-t0.result.now known.index-t.result.now known.index-14.result.now
+       known.from_slice-w1.result known.row.result 8 ((s + known.ie.result) * m + (f + 8)) known.index-t0.ensures.value
+       known.index-t.ensures.value known.index-14.ensures.value known.from_slice-w1.ensures.value
+       known.from_slice-w1.range-length omega omega)
+
+pub tile_segs2-seg8-c2-requires-clause-load {𝓁} : tile_segs2-seg8-c2-requires-clause-load-goal {𝓁}
+tile_segs2-seg8-c2-requires-clause-load known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let m = known.args.m in
+    let s = known.args.s in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let req = known.requires.unnamed-1 in
+    let zl = req.1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length z = omega in
+    (splat_at known.splat-zv.result z known.ie.result known.element-z.value li known.element-z.is
+       known.splat-zv.ensures.value,
+     tile_load w known.index-t0.result.now known.index-t.result.now known.index-15.result.now
+       known.from_slice-w2.result known.row.result 16 ((s + known.ie.result) * m + (f + 16)) known.index-t0.ensures.value
+       known.index-t.ensures.value known.index-15.ensures.value known.from_slice-w2.ensures.value
+       known.from_slice-w2.range-length omega omega)
+
+pub tile_segs2-seg8-c3-requires-clause-load {𝓁} : tile_segs2-seg8-c3-requires-clause-load-goal {𝓁}
+tile_segs2-seg8-c3-requires-clause-load known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let m = known.args.m in
+    let s = known.args.s in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let req = known.requires.unnamed-1 in
+    let zl = req.1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length z = omega in
+    (splat_at known.splat-zv.result z known.ie.result known.element-z.value li known.element-z.is
+       known.splat-zv.ensures.value,
+     tile_load w known.index-t0.result.now known.index-t.result.now known.index-16.result.now
+       known.from_slice-w3.result known.row.result 24 ((s + known.ie.result) * m + (f + 24)) known.index-t0.ensures.value
+       known.index-t.ensures.value known.index-16.ensures.value known.from_slice-w3.ensures.value
+       known.from_slice-w3.range-length omega omega)
+
+pub tile_segs2-seg8-c4-requires-clause-load {𝓁} : tile_segs2-seg8-c4-requires-clause-load-goal {𝓁}
+tile_segs2-seg8-c4-requires-clause-load known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let m = known.args.m in
+    let s = known.args.s in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let req = known.requires.unnamed-1 in
+    let zl = req.1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length z = omega in
+    (splat_at known.splat-zv.result z known.ie.result known.element-z.value li known.element-z.is
+       known.splat-zv.ensures.value,
+     tile_load w known.index-t0.result.now known.index-t.result.now known.index-17.result.now
+       known.from_slice-w4.result known.row.result 32 ((s + known.ie.result) * m + (f + 32)) known.index-t0.ensures.value
+       known.index-t.ensures.value known.index-17.ensures.value known.from_slice-w4.ensures.value
+       known.from_slice-w4.range-length omega omega)
+
+pub tile_segs2-seg8-c5-requires-clause-load {𝓁} : tile_segs2-seg8-c5-requires-clause-load-goal {𝓁}
+tile_segs2-seg8-c5-requires-clause-load known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let m = known.args.m in
+    let s = known.args.s in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let req = known.requires.unnamed-1 in
+    let zl = req.1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length z = omega in
+    (splat_at known.splat-zv.result z known.ie.result known.element-z.value li known.element-z.is
+       known.splat-zv.ensures.value,
+     tile_load w known.index-t0.result.now known.index-t.result.now known.index-18.result.now
+       known.from_slice-w5.result known.row.result 40 ((s + known.ie.result) * m + (f + 40)) known.index-t0.ensures.value
+       known.index-t.ensures.value known.index-18.ensures.value known.from_slice-w5.ensures.value
+       known.from_slice-w5.range-length omega omega)
+
+pub tile_segs2-returns-clause-pair {𝓁} : tile_segs2-returns-clause-pair-goal {𝓁}
+tile_segs2-returns-clause-pair known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let m = known.args.m in
+    let s = known.args.s in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let req = known.requires.unnamed-1 in
+    let inv = known.loop-e.invariant in
+    let ge = known.loop-e-test.is in
+    let le = inv.0 in
+    let er : i + known.loop-e.e ≡ i + r = omega in
+    let l1 = known.borrow-put8.length in
+    let l2 = known.borrow-put8-2.length in
+    let l3 = known.borrow-put8-3.length in
+    let l4 = known.borrow-put8-4.length in
+    let l5 = known.borrow-put8-5.length in
+    let l6 = known.borrow-put8-6.length in
+    let l7 = known.borrow-put8-7.length in
+    let l8 = known.borrow-put8-8.length in
+    let l9 = known.borrow-put8-9.length in
+    let l10 = known.borrow-put8-10.length in
+    let l11 = known.borrow-put8-11.length in
+    let l12 = known.borrow-put8-12.length in
+    let rq1 = req.3 in
+    let rq2 = req.4 in
+    let sa = six_puts (λ j a. SegOne x w m s j (i + r) 0 a) f o known.args.ys.old known.borrow-put8.new known.borrow-put8-2.new known.borrow-put8-3.new known.borrow-put8-4.new known.borrow-put8-5.new known.borrow-put8-6.new known.loop-e.a0 known.loop-e.a1 known.loop-e.a2 known.loop-e.a3 known.loop-e.a4 known.loop-e.a5 omega
+      known.put8.ensures.put known.put8-2.ensures.put known.put8-3.ensures.put known.put8-4.ensures.put known.put8-5.ensures.put known.put8-6.ensures.put
+      (subst (λ n. SegLanes x w m s f n known.loop-e.a0) er inv.1) (subst (λ n. SegLanes x w m s (f + 8) n known.loop-e.a1) er inv.2) (subst (λ n. SegLanes x w m s (f + 16) n known.loop-e.a2) er inv.3) (subst (λ n. SegLanes x w m s (f + 24) n known.loop-e.a3) er inv.4) (subst (λ n. SegLanes x w m s (f + 32) n known.loop-e.a4) er inv.5) (subst (λ n. SegLanes x w m s (f + 40) n known.loop-e.a5) er inv.6) in
+    let sc = six_puts (λ j a. SegOne z w m s j (i + r) 0 a) f p known.borrow-put8-6.new known.borrow-put8-7.new known.borrow-put8-8.new known.borrow-put8-9.new known.borrow-put8-10.new known.borrow-put8-11.new known.borrow-put8-12.new known.loop-e.c0 known.loop-e.c1 known.loop-e.c2 known.loop-e.c3 known.loop-e.c4 known.loop-e.c5 omega
+      known.put8-7.ensures.put known.put8-8.ensures.put known.put8-9.ensures.put known.put8-10.ensures.put known.put8-11.ensures.put known.put8-12.ensures.put
+      (subst (λ n. SegLanes z w m s f n known.loop-e.c0) er inv.7) (subst (λ n. SegLanes z w m s (f + 8) n known.loop-e.c1) er inv.8) (subst (λ n. SegLanes z w m s (f + 16) n known.loop-e.c2) er inv.9) (subst (λ n. SegLanes z w m s (f + 24) n known.loop-e.c3) er inv.10) (subst (λ n. SegLanes z w m s (f + 32) n known.loop-e.c4) er inv.11) (subst (λ n. SegLanes z w m s (f + 40) n known.loop-e.c5) er inv.12) in
+    subst (λ Z. TwoSegsIn x z w m s f 48 (i + r) known.args.ys.old Z o p) (sym known.end-ys) (known.borrow-put8-6.new, sa.0, sa.1, sc.0, sc.1)
+
+pub tile_segs1-loop-e-init {𝓁} : tile_segs1-loop-e-init-goal {𝓁}
+tile_segs1-loop-e-init known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let m = known.args.m in
+    let s = known.args.s in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let e0 : i ≡ i + 0 = omega in
+    (omega,
+      subst (λ n. SegLanes x w m s f n known.from_slice-a0.result) e0
+        (lanes_in (λ j a. SegOne x w m s j i 0 a) f f o o 0 48 known.args.ys.old known.index.result.now
+          known.from_slice-a0.result known.requires.acc known.index.ensures.value
+          known.from_slice-a0.ensures.value known.from_slice-a0.range-length omega omega omega),
+      subst (λ n. SegLanes x w m s (f + 8) n known.from_slice-a1.result) e0
+        (lanes_in (λ j a. SegOne x w m s j i 0 a) f (f + 8) o (o + 8) 8 48 known.args.ys.old known.index-2.result.now
+          known.from_slice-a1.result known.requires.acc known.index-2.ensures.value
+          known.from_slice-a1.ensures.value known.from_slice-a1.range-length omega omega omega),
+      subst (λ n. SegLanes x w m s (f + 16) n known.from_slice-a2.result) e0
+        (lanes_in (λ j a. SegOne x w m s j i 0 a) f (f + 16) o (o + 16) 16 48 known.args.ys.old known.index-3.result.now
+          known.from_slice-a2.result known.requires.acc known.index-3.ensures.value
+          known.from_slice-a2.ensures.value known.from_slice-a2.range-length omega omega omega),
+      subst (λ n. SegLanes x w m s (f + 24) n known.from_slice-a3.result) e0
+        (lanes_in (λ j a. SegOne x w m s j i 0 a) f (f + 24) o (o + 24) 24 48 known.args.ys.old known.index-4.result.now
+          known.from_slice-a3.result known.requires.acc known.index-4.ensures.value
+          known.from_slice-a3.ensures.value known.from_slice-a3.range-length omega omega omega),
+      subst (λ n. SegLanes x w m s (f + 32) n known.from_slice-a4.result) e0
+        (lanes_in (λ j a. SegOne x w m s j i 0 a) f (f + 32) o (o + 32) 32 48 known.args.ys.old known.index-5.result.now
+          known.from_slice-a4.result known.requires.acc known.index-5.ensures.value
+          known.from_slice-a4.ensures.value known.from_slice-a4.range-length omega omega omega),
+      subst (λ n. SegLanes x w m s (f + 40) n known.from_slice-a5.result) e0
+        (lanes_in (λ j a. SegOne x w m s j i 0 a) f (f + 40) o (o + 40) 40 48 known.args.ys.old known.index-6.result.now
+          known.from_slice-a5.result known.requires.acc known.index-6.ensures.value
+          known.from_slice-a5.ensures.value known.from_slice-a5.range-length omega omega omega))
+
+pub tile_segs1-seg8-a0-requires-clause-load {𝓁} : tile_segs1-seg8-a0-requires-clause-load-goal {𝓁}
+tile_segs1-seg8-a0-requires-clause-load known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let m = known.args.m in
+    let s = known.args.s in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let req = known.requires.unnamed-1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length x = omega in
+    (splat_at known.splat-xv.result x known.ie.result known.element-x.value li known.element-x.is
+       known.splat-xv.ensures.value,
+     tile_load w known.index-t0.result.now known.index-t.result.now known.index-7.result.now
+       known.from_slice-w0.result known.row.result 0 ((s + known.ie.result) * m + f) known.index-t0.ensures.value
+       known.index-t.ensures.value known.index-7.ensures.value known.from_slice-w0.ensures.value
+       known.from_slice-w0.range-length omega omega)
+
+pub tile_segs1-seg8-a1-requires-clause-load {𝓁} : tile_segs1-seg8-a1-requires-clause-load-goal {𝓁}
+tile_segs1-seg8-a1-requires-clause-load known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let m = known.args.m in
+    let s = known.args.s in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let req = known.requires.unnamed-1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length x = omega in
+    (splat_at known.splat-xv.result x known.ie.result known.element-x.value li known.element-x.is
+       known.splat-xv.ensures.value,
+     tile_load w known.index-t0.result.now known.index-t.result.now known.index-8.result.now
+       known.from_slice-w1.result known.row.result 8 ((s + known.ie.result) * m + (f + 8)) known.index-t0.ensures.value
+       known.index-t.ensures.value known.index-8.ensures.value known.from_slice-w1.ensures.value
+       known.from_slice-w1.range-length omega omega)
+
+pub tile_segs1-seg8-a2-requires-clause-load {𝓁} : tile_segs1-seg8-a2-requires-clause-load-goal {𝓁}
+tile_segs1-seg8-a2-requires-clause-load known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let m = known.args.m in
+    let s = known.args.s in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let req = known.requires.unnamed-1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length x = omega in
+    (splat_at known.splat-xv.result x known.ie.result known.element-x.value li known.element-x.is
+       known.splat-xv.ensures.value,
+     tile_load w known.index-t0.result.now known.index-t.result.now known.index-9.result.now
+       known.from_slice-w2.result known.row.result 16 ((s + known.ie.result) * m + (f + 16)) known.index-t0.ensures.value
+       known.index-t.ensures.value known.index-9.ensures.value known.from_slice-w2.ensures.value
+       known.from_slice-w2.range-length omega omega)
+
+pub tile_segs1-seg8-a3-requires-clause-load {𝓁} : tile_segs1-seg8-a3-requires-clause-load-goal {𝓁}
+tile_segs1-seg8-a3-requires-clause-load known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let m = known.args.m in
+    let s = known.args.s in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let req = known.requires.unnamed-1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length x = omega in
+    (splat_at known.splat-xv.result x known.ie.result known.element-x.value li known.element-x.is
+       known.splat-xv.ensures.value,
+     tile_load w known.index-t0.result.now known.index-t.result.now known.index-10.result.now
+       known.from_slice-w3.result known.row.result 24 ((s + known.ie.result) * m + (f + 24)) known.index-t0.ensures.value
+       known.index-t.ensures.value known.index-10.ensures.value known.from_slice-w3.ensures.value
+       known.from_slice-w3.range-length omega omega)
+
+pub tile_segs1-seg8-a4-requires-clause-load {𝓁} : tile_segs1-seg8-a4-requires-clause-load-goal {𝓁}
+tile_segs1-seg8-a4-requires-clause-load known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let m = known.args.m in
+    let s = known.args.s in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let req = known.requires.unnamed-1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length x = omega in
+    (splat_at known.splat-xv.result x known.ie.result known.element-x.value li known.element-x.is
+       known.splat-xv.ensures.value,
+     tile_load w known.index-t0.result.now known.index-t.result.now known.index-11.result.now
+       known.from_slice-w4.result known.row.result 32 ((s + known.ie.result) * m + (f + 32)) known.index-t0.ensures.value
+       known.index-t.ensures.value known.index-11.ensures.value known.from_slice-w4.ensures.value
+       known.from_slice-w4.range-length omega omega)
+
+pub tile_segs1-seg8-a5-requires-clause-load {𝓁} : tile_segs1-seg8-a5-requires-clause-load-goal {𝓁}
+tile_segs1-seg8-a5-requires-clause-load known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let m = known.args.m in
+    let s = known.args.s in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let req = known.requires.unnamed-1 in
+    let top = req.0 in
+    let ie = known.ie.is in
+    let lt = known.loop-e-test.is in
+    let ro = known.row.is in
+    let li : known.ie.result < length x = omega in
+    (splat_at known.splat-xv.result x known.ie.result known.element-x.value li known.element-x.is
+       known.splat-xv.ensures.value,
+     tile_load w known.index-t0.result.now known.index-t.result.now known.index-12.result.now
+       known.from_slice-w5.result known.row.result 40 ((s + known.ie.result) * m + (f + 40)) known.index-t0.ensures.value
+       known.index-t.ensures.value known.index-12.ensures.value known.from_slice-w5.ensures.value
+       known.from_slice-w5.range-length omega omega)
+
+pub tile_segs1-returns-clause-acc {𝓁} : tile_segs1-returns-clause-acc-goal {𝓁}
+tile_segs1-returns-clause-acc known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let m = known.args.m in
+    let s = known.args.s in
+    let f = known.args.f in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let req = known.requires.unnamed-1 in
+    let inv = known.loop-e.invariant in
+    let ge = known.loop-e-test.is in
+    let le = inv.0 in
+    let er : i + known.loop-e.e ≡ i + r = omega in
+    let l1 = known.borrow-put8.length in
+    let l2 = known.borrow-put8-2.length in
+    let l3 = known.borrow-put8-3.length in
+    let l4 = known.borrow-put8-4.length in
+    let l5 = known.borrow-put8-5.length in
+    let l6 = known.borrow-put8-6.length in
+    let rq1 = req.2 in
+    let sa = six_puts (λ j a. SegOne x w m s j (i + r) 0 a) f o known.args.ys.old known.borrow-put8.new known.borrow-put8-2.new known.borrow-put8-3.new known.borrow-put8-4.new known.borrow-put8-5.new known.borrow-put8-6.new known.loop-e.a0 known.loop-e.a1 known.loop-e.a2 known.loop-e.a3 known.loop-e.a4 known.loop-e.a5 omega
+      known.put8.ensures.put known.put8-2.ensures.put known.put8-3.ensures.put known.put8-4.ensures.put known.put8-5.ensures.put known.put8-6.ensures.put
+      (subst (λ n. SegLanes x w m s f n known.loop-e.a0) er inv.1) (subst (λ n. SegLanes x w m s (f + 8) n known.loop-e.a1) er inv.2) (subst (λ n. SegLanes x w m s (f + 16) n known.loop-e.a2) er inv.3) (subst (λ n. SegLanes x w m s (f + 24) n known.loop-e.a3) er inv.4) (subst (λ n. SegLanes x w m s (f + 32) n known.loop-e.a4) er inv.5) (subst (λ n. SegLanes x w m s (f + 40) n known.loop-e.a5) er inv.6) in
+    subst (λ Z. SegsIn x w m s f 48 (i + r) Z o) (sym known.end-ys) sa.1
+
+pub segs_tiles2-tile_segs2-requires-clause-acc {𝓁} : segs_tiles2-tile_segs2-requires-clause-acc-goal {𝓁}
+segs_tiles2-tile_segs2-requires-clause-acc known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let m = known.args.m in
+    let s = known.args.s in
+    let g = known.args.g in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let req = known.requires.unnamed-1 in
+    let r2 = req.2 in
+    let r3 = req.3 in
+    let r4 = req.4 in
+    let inv = known.loop-j.invariant in
+    let te = known.t.is in
+    let lt = known.loop-j-test.is in
+    let le = inv.0 in
+    let Y = known.loop-j.ys in
+    let t = known.t.result in
+    λ u lu.
+      let e2 : o + (t + u) ≡ o + t + u = omega in
+      subst (λ k. SegOne x w m s (t + u) i 0 (get_or Y k zero)) e2
+        (inv.2 (t + u) (let h : 48 * known.loop-j.j ≤ t + u = omega in h) (let h : t + u < m = omega in h))
+
+pub segs_tiles2-tile_segs2-requires-clause-acc_z {𝓁} : segs_tiles2-tile_segs2-requires-clause-acc_z-goal {𝓁}
+segs_tiles2-tile_segs2-requires-clause-acc_z known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let m = known.args.m in
+    let s = known.args.s in
+    let g = known.args.g in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let req = known.requires.unnamed-1 in
+    let r2 = req.2 in
+    let r3 = req.3 in
+    let r4 = req.4 in
+    let inv = known.loop-j.invariant in
+    let te = known.t.is in
+    let lt = known.loop-j-test.is in
+    let le = inv.0 in
+    let Y = known.loop-j.ys in
+    let t = known.t.result in
+    λ u lu.
+      let e2 : p + (t + u) ≡ p + t + u = omega in
+      subst (λ k. SegOne z w m s (t + u) i 0 (get_or Y k zero)) e2
+        (inv.4 (t + u) (let h : 48 * known.loop-j.j ≤ t + u = omega in h) (let h : t + u < m = omega in h))
+
+pub segs_tiles2-loop-j-preserved {𝓁} : segs_tiles2-loop-j-preserved-goal {𝓁}
+segs_tiles2-loop-j-preserved known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let m = known.args.m in
+    let s = known.args.s in
+    let g = known.args.g in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let req = known.requires.unnamed-1 in
+    let r2 = req.2 in
+    let r3 = req.3 in
+    let r4 = req.4 in
+    let inv = known.loop-j.invariant in
+    let te = known.t.is in
+    let lt = known.loop-j-test.is in
+    let le = inv.0 in
+    let Y = known.loop-j.ys in
+    let t = known.t.result in
+    let jj = known.j.is in
+    let pr = known.tile_segs2.ensures.pair in
+    let mid = pr.0 in
+    let st = tile_step2 (λ q n v. SegOne x w m s q n 0 v) (λ q n v. SegOne z w m s q n 0 v) m t o p i (i + r) known.args.ys.old Y mid known.borrow-tile_segs2.new
+      omega omega omega (λ q hq. inv.1 q omega) (λ q h1 h2. inv.2 q omega h2)
+      (λ q hq. inv.3 q omega) (λ q h1 h2. inv.4 q omega h2) inv.5
+      pr.1 pr.2
+      pr.3 pr.4 in
+    (omega, λ q hq. st.0 q omega, λ q h1 h2. st.1 q omega h2, λ q hq. st.2 q omega,
+      λ q h1 h2. st.3 q omega h2, st.4)
+
+pub segs_tiles2-returns-clause-pair {𝓁} : segs_tiles2-returns-clause-pair-goal {𝓁}
+segs_tiles2-returns-clause-pair known =
+    let x = known.args.x.now in
+    let z = known.args.z.now in
+    let w = known.args.w.now in
+    let m = known.args.m in
+    let s = known.args.s in
+    let g = known.args.g in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let p = known.args.p in
+    let req = known.requires.unnamed-1 in
+    let r2 = req.2 in
+    let r3 = req.3 in
+    let r4 = req.4 in
+    let inv = known.loop-j.invariant in
+    let ge = known.loop-j-test.is in
+    let le = inv.0 in
+    let rr = two_end (λ q v. SegOne x w m s q (i + r) 0 v) (λ q v. SegOne z w m s q (i + r) 0 v) m o p known.args.ys.old known.loop-j.ys r3 r4
+      (λ q hq. inv.1 q omega) (λ q hq. inv.3 q omega) inv.5 in
+    subst (λ Z. TwoSegs x z w m s (i + r) known.args.ys.old Z o p) (sym known.end-ys) rr
+
+pub segs_tiles1-tile_segs1-requires-clause-acc {𝓁} : segs_tiles1-tile_segs1-requires-clause-acc-goal {𝓁}
+segs_tiles1-tile_segs1-requires-clause-acc known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let m = known.args.m in
+    let s = known.args.s in
+    let g = known.args.g in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let req = known.requires.unnamed-1 in
+    let r1 = req.1 in
+    let r2 = req.2 in
+    let inv = known.loop-j.invariant in
+    let te = known.t.is in
+    let lt = known.loop-j-test.is in
+    let le = inv.0 in
+    let Y = known.loop-j.ys in
+    let t = known.t.result in
+    λ u lu.
+      let e2 : o + (t + u) ≡ o + t + u = omega in
+      subst (λ k. SegOne x w m s (t + u) i 0 (get_or Y k zero)) e2
+        (inv.2 (t + u) (let h : 48 * known.loop-j.j ≤ t + u = omega in h) (let h : t + u < m = omega in h))
+
+pub segs_tiles1-loop-j-preserved {𝓁} : segs_tiles1-loop-j-preserved-goal {𝓁}
+segs_tiles1-loop-j-preserved known =
+    let x = known.args.x.now in
+    let w = known.args.w.now in
+    let m = known.args.m in
+    let s = known.args.s in
+    let g = known.args.g in
+    let i = known.args.i in
+    let r = known.args.r in
+    let o = known.args.o in
+    let req = known.requires.unnamed-1 in
+    let r1 = req.1 in
+    let r2 = req.2 in
+    let inv = known.loop-j.invariant in
+    let te = known.t.is in
+    let lt = known.loop-j-test.is in
+    let le = inv.0 in
+    let Y = known.loop-j.ys in
+    let t = known.t.result in
+    let jj = known.j.is in
+    let st = tile_step1 (λ q n v. SegOne x w m s q n 0 v) m t o i (i + r) known.args.ys.old Y known.borrow-tile_segs1.new
+      omega omega (λ q hq. inv.1 q omega) (λ q h1 h2. inv.2 q omega h2) inv.3
+      known.tile_segs1.ensures.kept known.tile_segs1.ensures.acc in
+    (omega, λ q hq. st.0 q omega, λ q h1 h2. st.1 q omega h2, st.2)

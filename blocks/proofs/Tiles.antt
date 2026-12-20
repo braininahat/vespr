@@ -1,0 +1,107 @@
+-- Tiles across the inputs' windows: tile T of window u is entries u·c + T to u·c + T + 47. A
+-- tile kernel changes one tile of one or two windows; the facts of every other entry carry over.
+-- P u q v says entry q of window u holds v before the tile's rows, Q after them.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.lemmas.specs.Prelude use Float, inl, inr, subst, subst₂, sym, ◌∙◌, ◌≡◌, ◌⊎◌, refl, ap, List
+from native.List use get_or, length
+from Rattle.kernels.specs use SameOut, zero
+from Rattle.blocks.crate.proofs.Multi use win_lt, win_ge, win_in
+
+-- An entry of window u that is not in tile T of window S lies outside that tile's range.
+pub tile_away : (c S T u q : ℕ) → q < c → T + 48 ≤ c
+    → (u < S) ⊎ ((S < u) ⊎ ((u ≡ S) × ((q < T) ⊎ (T + 48 ≤ q))))
+    → (u * c + q < S * c + T) ⊎ (S * c + T + 48 ≤ u * c + q)
+tile_away c S T u q qc tc side =
+    elim side
+      [ inl a ↦ inl (let h = win_lt u S c q a qc in let h2 : u * c + q < S * c + T = omega in h2)
+      | inr b ↦ elim b
+          [ inl b1 ↦ inr (let h = win_ge u S c q b1 in let h2 : S * c + T + 48 ≤ u * c + q = omega in h2)
+          | inr b2 ↦
+              let e = b2.0 in
+              elim b2.1
+                [ inl x ↦ inl (subst (λ k. k * c + q < S * c + T) (sym e) (let h : S * c + q < S * c + T = omega in h))
+                | inr y ↦ inr (subst (λ k. S * c + T + 48 ≤ k * c + q) (sym e) (let h : S * c + T + 48 ≤ S * c + q = omega in h)) ] ] ]
+
+-- Such an entry is the same after the change.
+pub tile_kept : (ys ys' : List Float) (ns c S T u q : ℕ) → length ys ≡ ns * c → u < ns → q < c
+    → SameOut ys ys' (S * c + T) 48 → (u * c + q < S * c + T) ⊎ (S * c + T + 48 ≤ u * c + q)
+    → get_or ys' (u * c + q) zero ≡ get_or ys (u * c + q) zero
+tile_kept ys ys' ns c S T u q len un qc same away =
+    let inside = win_in u ns c q un qc in
+    same.1 (u * c + q) (subst (λ L. u * c + q < L) (sym len) inside) away
+
+-- Which side of S an input is on.
+pub sides : (u S : ℕ) → (u < S) ⊎ ((S < u) ⊎ (u ≡ S))
+sides u S = omega
+
+-- One input's call on tile T of window S: window S's tile moves from P to Q, and every other
+-- entry keeps its facts.
+pub cells_step1 : (P Q : ℕ → ℕ → Float → Type 0) (ns c T S : ℕ) (ys ys' : List Float)
+    → S < ns → T + 48 ≤ c → length ys ≡ ns * c
+    → ((u : ℕ) → u < ns → (q : ℕ) → q < T → Q u q (get_or ys (u * c + q) zero))
+    → ((u : ℕ) → u < ns → (q : ℕ) → T + 48 ≤ q → q < c → P u q (get_or ys (u * c + q) zero))
+    → ((u : ℕ) → u < S → (q : ℕ) → T ≤ q → q < T + 48 → Q u q (get_or ys (u * c + q) zero))
+    → ((u : ℕ) → S ≤ u → u < ns → (q : ℕ) → T ≤ q → q < T + 48 → P u q (get_or ys (u * c + q) zero))
+    → SameOut ys ys' (S * c + T) 48
+    → ((v : ℕ) → v < 48 → Q S (T + v) (get_or ys' (S * c + T + v) zero))
+    → ((u : ℕ) → u < ns → (q : ℕ) → q < T → Q u q (get_or ys' (u * c + q) zero))
+      × ((u : ℕ) → u < ns → (q : ℕ) → T + 48 ≤ q → q < c → P u q (get_or ys' (u * c + q) zero))
+      × ((u : ℕ) → u < S + 1 → (q : ℕ) → T ≤ q → q < T + 48 → Q u q (get_or ys' (u * c + q) zero))
+      × ((u : ℕ) → S + 1 ≤ u → u < ns → (q : ℕ) → T ≤ q → q < T + 48 → P u q (get_or ys' (u * c + q) zero))
+      × (length ys' ≡ ns * c)
+cells_step1 P Q ns c T S ys ys' sn tc len done rest doneS restS same now =
+    let l1 = same.0 in
+    let keep : (u : ℕ) → u < ns → (q : ℕ) → q < c
+        → (u < S) ⊎ ((S < u) ⊎ ((u ≡ S) × ((q < T) ⊎ (T + 48 ≤ q))))
+        → get_or ys' (u * c + q) zero ≡ get_or ys (u * c + q) zero =
+      λ u un q qc side. tile_kept ys ys' ns c S T u q len un qc same (tile_away c S T u q qc tc side) in
+    let outside : (u : ℕ) → (q : ℕ) → (q < T) ⊎ (T + 48 ≤ q)
+        → (u < S) ⊎ ((S < u) ⊎ ((u ≡ S) × ((q < T) ⊎ (T + 48 ≤ q)))) =
+      λ u q qs. elim (sides u S)
+        [ inl a ↦ inl a
+        | inr b ↦ elim b [ inl b1 ↦ inr (inl b1) | inr b2 ↦ inr (inr (b2, qs)) ] ] in
+    (λ u un q qt.
+        subst (λ v. Q u q v) (sym (keep u un q omega (outside u q (inl qt)))) (done u un q qt),
+      λ u un q h1 h2.
+        subst (λ v. P u q v) (sym (keep u un q h2 (outside u q (inr h1)))) (rest u un q h1 h2),
+      λ u us q h1 h2.
+        let cases : (u < S) ⊎ (u ≡ S) = omega in
+        elim cases
+          [ inl a ↦
+              subst (λ v. Q u q v) (sym (keep u omega q omega (inl a))) (doneS u a q h1 h2)
+          | inr e ↦
+              let v : ℕ = q - T in
+              let eq : T + v ≡ q = omega in
+              let ei : S * c + T + v ≡ u * c + q =
+                subst (λ k. S * c + T + v ≡ k * c + q) (sym e) (let h : S * c + T + v ≡ S * c + q = omega in h) in
+              let n0 = now v omega in
+              let n1 : Q S q (get_or ys' (S * c + T + v) zero) = subst (λ k. Q S k (get_or ys' (S * c + T + v) zero)) eq n0 in
+              let n2 : Q S q (get_or ys' (u * c + q) zero) = subst (λ k. Q S q (get_or ys' k zero)) ei n1 in
+              subst (λ k. Q k q (get_or ys' (u * c + q) zero)) (sym e) n2 ],
+      λ u h1 h2 q q1 q2.
+        subst (λ v. P u q v) (sym (keep u h2 q (let h : q < c = omega in h) (inr (inl (let h : S < u = omega in h)))))
+          (restS u omega h2 q q1 q2),
+      l1 ∙ len)
+
+-- Two inputs' call on tile T of windows S and S + 1, first S's, giving mid, then S + 1's.
+pub cells_step2 : (P Q : ℕ → ℕ → Float → Type 0) (ns c T S : ℕ) (ys mid ys' : List Float)
+    → S + 1 < ns → T + 48 ≤ c → length ys ≡ ns * c
+    → ((u : ℕ) → u < ns → (q : ℕ) → q < T → Q u q (get_or ys (u * c + q) zero))
+    → ((u : ℕ) → u < ns → (q : ℕ) → T + 48 ≤ q → q < c → P u q (get_or ys (u * c + q) zero))
+    → ((u : ℕ) → u < S → (q : ℕ) → T ≤ q → q < T + 48 → Q u q (get_or ys (u * c + q) zero))
+    → ((u : ℕ) → S ≤ u → u < ns → (q : ℕ) → T ≤ q → q < T + 48 → P u q (get_or ys (u * c + q) zero))
+    → SameOut ys mid (S * c + T) 48
+    → ((v : ℕ) → v < 48 → Q S (T + v) (get_or mid (S * c + T + v) zero))
+    → SameOut mid ys' ((S + 1) * c + T) 48
+    → ((v : ℕ) → v < 48 → Q (S + 1) (T + v) (get_or ys' ((S + 1) * c + T + v) zero))
+    → ((u : ℕ) → u < ns → (q : ℕ) → q < T → Q u q (get_or ys' (u * c + q) zero))
+      × ((u : ℕ) → u < ns → (q : ℕ) → T + 48 ≤ q → q < c → P u q (get_or ys' (u * c + q) zero))
+      × ((u : ℕ) → u < S + 2 → (q : ℕ) → T ≤ q → q < T + 48 → Q u q (get_or ys' (u * c + q) zero))
+      × ((u : ℕ) → S + 2 ≤ u → u < ns → (q : ℕ) → T ≤ q → q < T + 48 → P u q (get_or ys' (u * c + q) zero))
+      × (length ys' ≡ ns * c)
+cells_step2 P Q ns c T S ys mid ys' sn tc len done rest doneS restS same1 now1 same2 now2 =
+    let a = cells_step1 P Q ns c T S ys mid (let h : S < ns = omega in h) tc len done rest doneS restS same1 now1 in
+    let b = cells_step1 P Q ns c T (S + 1) mid ys' sn tc a.4 a.0 a.1 a.2 a.3 same2 now2 in
+    (b.0, b.1, λ u h1 q q1 q2. b.2 u (let h : u < S + 1 + 1 = omega in h) q q1 q2,
+      λ u h1 h2 q q1 q2. b.3 u (let h : S + 1 + 1 ≤ u = omega in h) h2 q q1 q2, b.4)

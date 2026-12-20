@@ -1,0 +1,259 @@
+-- Rows written straight into a run of the cache: the run's facts, read back as rows of the cache.
+
+from Prim.Native.Nat use ℕ, suc, zero as nat_zero, ◌*◌ as ◌*ℕ◌, ◌+◌ as ◌+ℕ◌, ◌-◌ as ◌-ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
+from Rattle.lemmas.specs.Prelude use Float, ap, refl, subst, sym, ◌∙◌, ◌≡◌, List, abs, ◌≤◌, ℝ_field
+from std.Logic use inl, inr, ◌⊎◌
+from std.List use ◌++◌
+from native.List use
+    get_or, length, take, drop, get_or-append, get_or-append_right, get_or-take, get_or-drop, length-append,
+    length-take_of_le, length-drop
+from Rattle.kernels.specs use IsFinite, real, zero, NearDenseFrom, NearDenseOne, NearDenseAt
+from Rattle.layout.specs use BlockShaped
+from Rattle.layout.types use Block
+from Rattle.blocks.specs use
+    nth, PartOf, QkvIn, QkvOf, RowOf, RowFits, RowIs, RowsFit, OnlyRows, cache_size, qkv_bound
+from Rattle.blocks.crate.proofs.Multi use dense_part
+from Rattle.blocks.crate.proofs.Mlp use from_zero_at
+from Rattle.blocks.crate.proofs.Calls use dense_call_out
+from Rattle.blocks.crate.proofs.Sizes use normed_bound, qkv_sizes
+
+-- ---- A run of length w at st, put into C0
+
+pub patched_len : (C0 Q : List Float) (st w : ℕ) → st +ℕ w ≤ℕ length C0 → length Q ≡ w
+    → length (take st C0 ++ (Q ++ drop w (drop st C0))) ≡ length C0
+patched_len C0 Q st w room lq =
+    let a = length-append (take st C0) (Q ++ drop w (drop st C0)) in
+    let b = length-append Q (drop w (drop st C0)) in
+    let c = length-take_of_le st C0 omega in
+    let d = length-drop w (drop st C0) in
+    let e = length-drop st C0 in
+    omega
+
+pub patched_below : (C0 Q : List Float) (st w k : ℕ) → k <ℕ st → st ≤ℕ length C0
+    → get_or (take st C0 ++ (Q ++ drop w (drop st C0))) k zero ≡ get_or C0 k zero
+patched_below C0 Q st w k lt le =
+    let lt' : k <ℕ length (take st C0) = subst (λ m. k <ℕ m) (sym (length-take_of_le st C0 le)) lt in
+    get_or-append (take st C0) (Q ++ drop w (drop st C0)) zero k lt' ∙ get_or-take st C0 k zero lt
+
+pub patched_inside : (C0 Q : List Float) (st w k : ℕ) → st ≤ℕ k → k <ℕ st +ℕ w → st ≤ℕ length C0
+    → length Q ≡ w
+    → get_or (take st C0 ++ (Q ++ drop w (drop st C0))) k zero ≡ get_or Q (k -ℕ st) zero
+patched_inside C0 Q st w k ge lt le lq =
+    let lt0 = length-take_of_le st C0 le in
+    let ge' : length (take st C0) ≤ℕ k = subst (λ m. m ≤ℕ k) (sym lt0) ge in
+    let ins : k -ℕ st <ℕ w = omega in
+    let lt' : k -ℕ st <ℕ length Q = subst (λ m. k -ℕ st <ℕ m) (sym lq) ins in
+    get_or-append_right (take st C0) (Q ++ drop w (drop st C0)) zero k ge'
+      ∙ ap (λ m. get_or (Q ++ drop w (drop st C0)) (k -ℕ m) zero) lt0
+      ∙ get_or-append Q (drop w (drop st C0)) zero (k -ℕ st) lt'
+
+pub patched_above : (C0 Q : List Float) (st w k : ℕ) → st +ℕ w ≤ℕ k → st ≤ℕ length C0 → length Q ≡ w
+    → get_or (take st C0 ++ (Q ++ drop w (drop st C0))) k zero ≡ get_or C0 k zero
+patched_above C0 Q st w k ge le lq =
+    let lt0 = length-take_of_le st C0 le in
+    let g1 : st ≤ℕ k = omega in
+    let ge' : length (take st C0) ≤ℕ k = subst (λ m. m ≤ℕ k) (sym lt0) g1 in
+    let g2 : w ≤ℕ k -ℕ st = omega in
+    let ge2 : length Q ≤ℕ k -ℕ st = subst (λ m. m ≤ℕ k -ℕ st) (sym lq) g2 in
+    let e : st +ℕ (w +ℕ (k -ℕ st -ℕ w)) ≡ k = omega in
+    get_or-append_right (take st C0) (Q ++ drop w (drop st C0)) zero k ge'
+      ∙ ap (λ m. get_or (Q ++ drop w (drop st C0)) (k -ℕ m) zero) lt0
+      ∙ get_or-append_right Q (drop w (drop st C0)) zero (k -ℕ st) ge2
+      ∙ ap (λ m. get_or (drop w (drop st C0)) (k -ℕ st -ℕ m) zero) lq
+      ∙ get_or-drop w (drop st C0) (k -ℕ st -ℕ w) zero
+      ∙ get_or-drop st C0 (w +ℕ (k -ℕ st -ℕ w)) zero
+      ∙ ap (λ m. get_or C0 m zero) e
+
+-- An entry of a run of n rows: its row and column.
+pub split_index : (n t : ℕ) → t <ℕ n *ℕ 2304
+    → (s : ℕ) × (j : ℕ) × (s <ℕ n) × (j <ℕ 2304) × (t ≡ s *ℕ 2304 +ℕ j)
+split_index nat_zero t h = absurd omega
+split_index (suc m) t h =
+    let cases : (t <ℕ m *ℕ 2304) ⊎ (m *ℕ 2304 ≤ℕ t) = omega in
+    elim cases [
+      | inl lt ↦
+          let r = split_index m t lt in
+          let s0 = r.0 in
+          let j0 = r.1 in
+          let p2 = r.2 in
+          (s0, j0, omega, r.3, r.4)
+      | inr ge ↦ (m, t -ℕ m *ℕ 2304, omega, omega, omega)
+    ]
+
+-- ---- One stream's row in the run
+
+-- Stream s's row of the run Q, as a list of its own: its facts, and the bounds that put it in
+-- the cache.
+pub qkv_row : (b : Block) (x Q : List Float) (s : ℕ) → BlockShaped b → s *ℕ 2304 +ℕ 2304 ≤ℕ length Q
+    → QkvIn b x Q (s *ℕ 2304)
+    → QkvOf b x (take 2304 (drop (s *ℕ 2304) Q)) × RowFits (take 2304 (drop (s *ℕ 2304) Q))
+      × PartOf (take 2304 (drop (s *ℕ 2304) Q)) Q (s *ℕ 2304) 2304
+qkv_row b x Q s sh room q =
+    let ld = length-drop (s *ℕ 2304) Q in
+    let big : 2304 ≤ℕ length (drop (s *ℕ 2304) Q) = omega in
+    let lv : length (take 2304 (drop (s *ℕ 2304) Q)) ≡ 2304 = length-take_of_le 2304 (drop (s *ℕ 2304) Q) big in
+    let part : PartOf (take 2304 (drop (s *ℕ 2304) Q)) Q (s *ℕ 2304) 2304 =
+      (lv, λ u hu. get_or-take 2304 (drop (s *ℕ 2304) Q) u zero hu ∙ get_or-drop (s *ℕ 2304) Q u zero) in
+    let at : NearDenseAt q.0 b.attn_w b.attn_b 2304 0 2304 (take 2304 (drop (s *ℕ 2304) Q)) =
+      dense_part q.0 b.attn_w b.attn_b (take 2304 (drop (s *ℕ 2304) Q)) Q 2304 0 2304 (s *ℕ 2304) part q.2 in
+    let (fq, d1) = dense_call_out q.0 b.attn_w b.attn_b (take 2304 (drop (s *ℕ 2304) Q)) q.0 b.attn_w b.attn_b
+      (take 2304 (drop (s *ℕ 2304) Q)) 768 2304 2304 normed_bound qkv_bound refl refl refl refl refl lv
+      (from_zero_at q.0 b.attn_w b.attn_b (take 2304 (drop (s *ℕ 2304) Q)) 2304 2304 at) q.1.2 sh.2 sh.3
+      (λ i j hi hj. omega) qkv_sizes.1 in
+    ((q.0, q.1, at), fq, part)
+
+-- Each entry of the run's rows is finite and within the bound.
+pub run_bounds : (b : Block) (xs : List (List Float)) (Q : List Float) (ns : ℕ) → BlockShaped b
+    → length Q ≡ ns *ℕ 2304
+    → ((s : ℕ) → s <ℕ ns → QkvIn b (nth xs s) Q (s *ℕ 2304))
+    → (s : ℕ) → s <ℕ ns → (j : ℕ) → j <ℕ 2304
+    → IsFinite (get_or Q (s *ℕ 2304 +ℕ j) zero) × (abs (real (get_or Q (s *ℕ 2304 +ℕ j) zero)) ≤ qkv_bound)
+run_bounds b xs Q ns sh lq facts s hs j hj =
+    let room : s *ℕ 2304 +ℕ 2304 ≤ℕ length Q = omega in
+    let r = qkv_row b (nth xs s) Q s sh room (facts s hs) in
+    let rf = r.1 in
+    let pt = r.2 in
+    let e : get_or (take 2304 (drop (s *ℕ 2304) Q)) j zero ≡ get_or Q (s *ℕ 2304 +ℕ j) zero = pt.1 j hj in
+    let hj' : j <ℕ length (take 2304 (drop (s *ℕ 2304) Q)) = subst (λ m. j <ℕ m) (sym rf.0) hj in
+    (subst IsFinite e (rf.1 j hj'), subst (λ z. abs (real z) ≤ qkv_bound) e (rf.2 j hj))
+
+-- ---- The cache with the run in place
+
+-- The new cache keeps the old rows and holds the run's rows at pos to pos + ns − 1.
+pub window_cache : (C0 C1 Q : List Float) (l pos ns : ℕ)
+    → l <ℕ 12 → pos +ℕ ns ≤ℕ 1024
+    → C1 ≡ take ((l *ℕ 1024 +ℕ pos) *ℕ 2304) C0
+        ++ (Q ++ drop (ns *ℕ 2304) (drop ((l *ℕ 1024 +ℕ pos) *ℕ 2304) C0))
+    → length Q ≡ ns *ℕ 2304
+    → RowsFit C0 l pos
+    → ((s : ℕ) → s <ℕ ns → (j : ℕ) → j <ℕ 2304
+        → IsFinite (get_or Q (s *ℕ 2304 +ℕ j) zero) × (abs (real (get_or Q (s *ℕ 2304 +ℕ j) zero)) ≤ qkv_bound))
+    → RowsFit C1 l (pos +ℕ ns) × OnlyRows C0 C1 l pos ns
+window_cache C0 C1 Q l pos ns hl hp eq lq old bounds =
+    let st = (l *ℕ 1024 +ℕ pos) *ℕ 2304 in
+    let w = ns *ℕ 2304 in
+    let lc : length C0 ≡ cache_size = old.0.0 in
+    let room : st +ℕ w ≤ℕ length C0 = omega in
+    let le : st ≤ℕ length C0 = omega in
+    let len : length C1 ≡ length C0 = ap length eq ∙ patched_len C0 Q st w room lq in
+    let at : (k : ℕ) → get_or C1 k zero ≡ get_or (take st C0 ++ (Q ++ drop w (drop st C0))) k zero =
+      λ k. ap (λ X. get_or X k zero) eq in
+    let only : OnlyRows C0 C1 l pos ns =
+      (len, λ k hk side.
+        elim side [
+          | inl lo ↦ at k ∙ patched_below C0 Q st w k lo le
+          | inr hi ↦
+              let g : st +ℕ w ≤ℕ k = omega in
+              at k ∙ patched_above C0 Q st w k g le lq
+        ]) in
+    let fin : (k : ℕ) → k <ℕ length C1 → IsFinite (get_or C1 k zero) =
+      λ k hk.
+        let hk0 : k <ℕ length C0 = omega in
+        let three : (k <ℕ st) ⊎ ((st ≤ℕ k) × (k <ℕ st +ℕ w)) ⊎ (st +ℕ w ≤ℕ k) = omega in
+        elim three [
+          | inl lo ↦ subst IsFinite (sym (at k ∙ patched_below C0 Q st w k lo le)) (old.0.1 k hk0)
+          | inr rest ↦ elim rest [
+              | inl mid ↦
+                  let m0 = mid.0 in
+                  let m1 = mid.1 in
+                  let tl : k -ℕ st <ℕ ns *ℕ 2304 = omega in
+                  let ix = split_index ns (k -ℕ st) tl in
+                  let s0 = ix.0 in
+                  let j0 = ix.1 in
+                  let e4 = ix.4 in
+                  let e : get_or Q (k -ℕ st) zero ≡ get_or Q (s0 *ℕ 2304 +ℕ j0) zero = ap (λ t. get_or Q t zero) e4 in
+                  subst IsFinite (sym (at k ∙ patched_inside C0 Q st w k m0 m1 le lq ∙ e)) (bounds s0 ix.2 j0 ix.3).0
+              | inr hi ↦ subst IsFinite (sym (at k ∙ patched_above C0 Q st w k hi le lq)) (old.0.1 k hk0)
+            ]
+        ] in
+    let rows : (u j : ℕ) → u <ℕ pos +ℕ ns → j <ℕ 2304
+        → abs (real (get_or C1 ((l *ℕ 1024 +ℕ u) *ℕ 2304 +ℕ j) zero)) ≤ qkv_bound =
+      λ u j hu hj.
+        let k = (l *ℕ 1024 +ℕ u) *ℕ 2304 +ℕ j in
+        let sides : (u <ℕ pos) ⊎ (pos ≤ℕ u) = omega in
+        elim sides [
+          | inl lo ↦
+              let kl : k <ℕ st = omega in
+              subst (λ z. abs (real z) ≤ qkv_bound) (sym (at k ∙ patched_below C0 Q st w k kl le)) (old.1 u j lo hj)
+          | inr hi ↦
+              let k0 : st ≤ℕ k = omega in
+              let k1 : k <ℕ st +ℕ w = omega in
+              let ek : k -ℕ st ≡ (u -ℕ pos) *ℕ 2304 +ℕ j = omega in
+              let e : get_or C1 k zero ≡ get_or Q ((u -ℕ pos) *ℕ 2304 +ℕ j) zero =
+                at k ∙ patched_inside C0 Q st w k k0 k1 le lq ∙ ap (λ t. get_or Q t zero) ek in
+              let us : u -ℕ pos <ℕ ns = omega in
+              subst (λ z. abs (real z) ≤ qkv_bound) (sym e) (bounds (u -ℕ pos) us j hj).1
+        ] in
+    (((len ∙ lc, fin), rows), only)
+
+-- Inside the run, the new cache reads the run.
+pub window_inside : (C0 C1 Q : List Float) (l pos ns : ℕ)
+    → l <ℕ 12 → pos +ℕ ns ≤ℕ 1024
+    → C1 ≡ take ((l *ℕ 1024 +ℕ pos) *ℕ 2304) C0
+        ++ (Q ++ drop (ns *ℕ 2304) (drop ((l *ℕ 1024 +ℕ pos) *ℕ 2304) C0))
+    → length Q ≡ ns *ℕ 2304
+    → RowsFit C0 l pos
+    → (k : ℕ) → (l *ℕ 1024 +ℕ pos) *ℕ 2304 ≤ℕ k → k <ℕ (l *ℕ 1024 +ℕ pos) *ℕ 2304 +ℕ ns *ℕ 2304
+    → get_or C1 k zero ≡ get_or Q (k -ℕ (l *ℕ 1024 +ℕ pos) *ℕ 2304) zero
+window_inside C0 C1 Q l pos ns hl hp eq lq old k k0 k1 =
+    let st = (l *ℕ 1024 +ℕ pos) *ℕ 2304 in
+    let lc : length C0 ≡ cache_size = old.0.0 in
+    let le : st ≤ℕ length C0 = omega in
+    ap (λ X. get_or X k zero) eq ∙ patched_inside C0 Q st (ns *ℕ 2304) k k0 k1 le lq
+
+-- Each stream's row is in the new cache.
+pub window_rows : (b : Block) (C1 Q : List Float) (xs : List (List Float)) (l pos ns : ℕ) → BlockShaped b
+    → ((k : ℕ) → (l *ℕ 1024 +ℕ pos) *ℕ 2304 ≤ℕ k → k <ℕ (l *ℕ 1024 +ℕ pos) *ℕ 2304 +ℕ ns *ℕ 2304
+        → get_or C1 k zero ≡ get_or Q (k -ℕ (l *ℕ 1024 +ℕ pos) *ℕ 2304) zero)
+    → length Q ≡ ns *ℕ 2304
+    → ((s : ℕ) → s <ℕ ns → QkvIn b (nth xs s) Q (s *ℕ 2304))
+    → (s : ℕ) → s <ℕ ns → RowOf b C1 l (pos +ℕ s) (nth xs s)
+window_rows b C1 Q xs l pos ns sh inside lq facts s hs =
+    let room : s *ℕ 2304 +ℕ 2304 ≤ℕ length Q = omega in
+    let r = qkv_row b (nth xs s) Q s sh room (facts s hs) in
+    let pt = r.2 in
+    (take 2304 (drop (s *ℕ 2304) Q), r.0,
+      λ j hj.
+        let k = (l *ℕ 1024 +ℕ (pos +ℕ s)) *ℕ 2304 +ℕ j in
+        let k0 : (l *ℕ 1024 +ℕ pos) *ℕ 2304 ≤ℕ k = omega in
+        let k1 : k <ℕ (l *ℕ 1024 +ℕ pos) *ℕ 2304 +ℕ ns *ℕ 2304 = omega in
+        let ek : k -ℕ (l *ℕ 1024 +ℕ pos) *ℕ 2304 ≡ s *ℕ 2304 +ℕ j = omega in
+        inside k k0 k1 ∙ ap (λ t. get_or Q t zero) ek ∙ sym (pt.1 j hj))
+
+-- ---- Runs split between two threads
+
+-- QkvIn moves with its entries.
+pub qkv_in_shift : (b : Block) (x D E : List Float) (o p : ℕ)
+    → ((u : ℕ) → u <ℕ 2304 → get_or E (p +ℕ u) zero ≡ get_or D (o +ℕ u) zero)
+    → QkvIn b x D o → QkvIn b x E p
+qkv_in_shift b x D E o p same q =
+    (q.0, q.1, λ u hu. subst (λ z. NearDenseOne q.0 b.attn_w b.attn_b 2304 (0 +ℕ u) z) (sym (same u hu)) (q.2 u hu))
+
+-- The rows of a run split in two: the first c rows in L, the rest in H.
+pub qkv_split : (b : Block) (xs : List (List Float)) (L H : List Float) (a c n : ℕ)
+    → length L ≡ c *ℕ 2304 → c ≤ℕ n
+    → ((s : ℕ) → s <ℕ c → QkvIn b (nth xs (a +ℕ s)) L (s *ℕ 2304))
+    → ((s : ℕ) → s <ℕ n -ℕ c → QkvIn b (nth xs (a +ℕ c +ℕ s)) H (s *ℕ 2304))
+    → (s : ℕ) → s <ℕ n → QkvIn b (nth xs (a +ℕ s)) (L ++ H) (s *ℕ 2304)
+qkv_split b xs L H a c n ll cn fl fh s hs =
+    let cases : (s <ℕ c) ⊎ (c ≤ℕ s) = omega in
+    elim cases [
+      | inl lt ↦
+          qkv_in_shift b (nth xs (a +ℕ s)) L (L ++ H) (s *ℕ 2304) (s *ℕ 2304)
+            (λ u hu.
+              let i0 : s *ℕ 2304 +ℕ u <ℕ c *ℕ 2304 = omega in
+              get_or-append L H zero (s *ℕ 2304 +ℕ u) (subst (λ m. s *ℕ 2304 +ℕ u <ℕ m) (sym ll) i0))
+            (fl s lt)
+      | inr ge ↦
+          let e : a +ℕ c +ℕ (s -ℕ c) ≡ a +ℕ s = omega in
+          let sc : s -ℕ c <ℕ n -ℕ c = omega in
+          let f = subst (λ m. QkvIn b (nth xs m) H ((s -ℕ c) *ℕ 2304)) e (fh (s -ℕ c) sc) in
+          qkv_in_shift b (nth xs (a +ℕ s)) H (L ++ H) ((s -ℕ c) *ℕ 2304) (s *ℕ 2304)
+            (λ u hu.
+              let i0 : c *ℕ 2304 ≤ℕ s *ℕ 2304 +ℕ u = omega in
+              let k : s *ℕ 2304 +ℕ u -ℕ c *ℕ 2304 ≡ (s -ℕ c) *ℕ 2304 +ℕ u = omega in
+              get_or-append_right L H zero (s *ℕ 2304 +ℕ u) (subst (λ m. m ≤ℕ s *ℕ 2304 +ℕ u) (sym ll) i0)
+                ∙ ap (λ m. get_or H (s *ℕ 2304 +ℕ u -ℕ m) zero) ll
+                ∙ ap (λ t. get_or H t zero) k)
+            f
+    ]

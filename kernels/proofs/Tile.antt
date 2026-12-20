@@ -1,0 +1,325 @@
+-- Tiles: 48 outputs of one or two inputs held in six vectors each while r rows of w go by. Each
+-- lane takes its output's terms in the order of the one-output loops, so the lemmas of one term
+-- (hop, seg_hop) prove every lane; these lemmas move the facts between the lanes and the shared
+-- output list, eight entries at a time.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌*◌
+from Rattle.kernels.specs use
+    SameOut, Lanes8, Put8, Splat, Loaded, DenseFits, DenseAcc, SegOne, SegFits, AccLanes, SegLanes, zero
+from Rattle.lemmas.specs.Prelude use Float, binary32, inl, inr, subst, sym, ◌∙◌, ◌≡◌, ◌⊎◌, refl, ap
+from native.List use
+    get_elem?, get_elem?-eq-get_or, get_or, get_or-set-ne, get_or-set_same, length, length-set, set, take, drop,
+    get_or-take, get_or-drop, length-take, length-drop, replicate, length-replicate, get_or-replicate
+from Prim.Native.Nat use min
+from native.Nat use min-eq_left
+from std.List use List, map
+from std.Option use some
+from RattleIeee.Float use canonicalize
+from RattleIeee.Arithmetic use mul_add
+from Rattle.core.specs.Numbers.Simd use zip_with3
+from Rattle.kernels.crate.proofs.Cols use hop, w_in_range
+from Rattle.kernels.crate.proofs.Seg use seg_hop, got
+from Rattle.kernels.crate.proofs.Lanes use lane_fma, loaded
+from Rattle.kernels.crate.proofs.Pair use Out2
+
+-- P at equal indices of equal values.
+pub move2 : (P : ℕ → ℕ → Float → Type 0) (n a b : ℕ) (x y : Float) → a ≡ b → x ≡ y → P a n x → P b n y
+move2 P n a b x y e1 e2 h = subst (λ v. P b n v) e2 (subst (λ j. P j n x) e1 h)
+
+-- ---- One row in eight lanes
+
+-- col8: lane q takes the term of row i for output f + q.
+pub col_lanes : (xs ws bs : List Float) (m f i : ℕ) (xv wv v r : List Float)
+    → i < length xs → f + 8 ≤ m → length ws ≡ length xs * m
+    → ((q : ℕ) → q < 8 → DenseFits xs ws bs m (f + q))
+    → Splat xv xs i → Loaded ws (i * m + f) wv
+    → AccLanes xs ws bs m f i v
+    → length r ≡ 8
+    → map canonicalize r ≡ zip_with3 (mul_add binary32) xv wv v
+    → AccLanes xs ws bs m f (i + 1) r
+col_lanes xs ws bs m f i xv wv v r li fm lw fits (sl, sg) (ll, lg) (lv, acc) lr e =
+    (lr, λ q lt.
+        let ex : get_or xv q zero ≡ get_or xs i zero = sg q lt in
+        let ew : get_or wv q zero ≡ get_or ws (i * m + f + q) zero = lg q lt in
+        let gx : get_elem? xs i ≡ some (get_or xv q zero) = get_elem?-eq-get_or xs zero li ∙ ap some (sym ex) in
+        let fq : f + q < m = omega in
+        let wr : i * m + f + q < length ws = w_in_range (length xs) m i f q (i * m + f) (length ws) lw li fq refl in
+        let gw : get_elem? ws (i * m + f + q) ≡ some (get_or wv q zero) =
+          get_elem?-eq-get_or ws zero wr ∙ ap some (sym ew) in
+        hop xs ws bs m f q i (i + 1) (i * m + f) (get_or v q zero) (get_or xv q zero) (get_or wv q zero)
+          (get_or r q zero) refl (fits q lt) li gx refl gw (acc q lt)
+          (lane_fma xv wv v r q lt sl ll lv lr e))
+
+-- Row s + i's columns from f lie in ws.
+pub seg_room : (s i n m f k L : ℕ) → (s + n) * m < L + 1 → i < n → f + k < m → (s + i) * m + f + k < L
+seg_room s i n m f k L room li fk = grind
+
+-- seg8: lane q takes the term of row s + i for output f + q.
+pub seg_lanes : (xs ws : List Float) (m s f i : ℕ) (xv wv v r : List Float)
+    → i < length xs → f + 8 ≤ m
+    → SegFits xs ws m s
+    → Splat xv xs i → Loaded ws ((s + i) * m + f) wv
+    → SegLanes xs ws m s f i v
+    → length r ≡ 8
+    → map canonicalize r ≡ zip_with3 (mul_add binary32) xv wv v
+    → SegLanes xs ws m s f (i + 1) r
+seg_lanes xs ws m s f i xv wv v r li fm fits (sl, sg) (ll, lg) (lv, acc) lr e =
+    (lr, λ q lt.
+        let ex : get_or xv q zero ≡ get_or xs i zero = sg q lt in
+        let ew : get_or wv q zero ≡ get_or ws ((s + i) * m + f + q) zero = lg q lt in
+        let gx : get_elem? xs i ≡ some (get_or xv q zero) = get_elem?-eq-get_or xs zero li ∙ ap some (sym ex) in
+        let room = fits.3 in
+        let fq : f + q < m = omega in
+        let wr : (s + i) * m + f + q < length ws = seg_room s i (length xs) m f q (length ws) room li fq in
+        let ix : (s + i) * m + f + q ≡ (s + i) * m + (f + q) = omega in
+        let gw : get_elem? ws ((s + i) * m + (f + q)) ≡ some (get_or wv q zero) =
+          subst (λ j. get_elem? ws j ≡ some (get_or wv q zero)) ix
+            (get_elem?-eq-get_or ws zero wr ∙ ap some (sym ew)) in
+        seg_hop xs ws m s (f + q) i (i + 1) ((s + i) * m) (get_or v q zero) (get_or xv q zero) (get_or wv q zero)
+          (get_or r q zero) refl fits fq li gx refl gw (acc q lt)
+          (lane_fma xv wv v r q lt sl ll lv lr e))
+
+-- ---- Loads
+
+-- splat: every lane is entry i.
+pub splat_at : (v xs : List Float) (i : ℕ) (a : Float)
+    → i < length xs → get_elem? xs i ≡ some a → v ≡ replicate 8 a → Splat v xs i
+splat_at v xs i a li g e =
+    (ap length e ∙ length-replicate 8 a,
+      λ q lt. ap (λ l. get_or l q zero) e ∙ get_or-replicate a zero 8 lt ∙ sym (got xs i a li g))
+
+-- Eight floats from k of the 48 of ws from row: entries g to g + 7 of ws.
+pub tile_load : (ws t0 t part v : List Float) (row k g : ℕ)
+    → t0 ≡ drop row ws → t ≡ take 48 t0 → part ≡ drop k t → v ≡ take 8 part → length v ≡ 8
+    → k + 8 ≤ 48 → g ≡ row + k
+    → Loaded ws g v
+tile_load ws t0 t part v row k g e0 et ep ev lv room eg =
+    (lv, λ q lt.
+        let kq : k + q < 48 = omega in
+        let ix : row + (k + q) ≡ g + q = omega in
+        ap (λ l. get_or l q zero) ev
+          ∙ get_or-take 8 part q zero lt
+          ∙ ap (λ l. get_or l q zero) ep
+          ∙ get_or-drop k t q zero
+          ∙ ap (λ l. get_or l (k + q) zero) et
+          ∙ get_or-take 48 t0 (k + q) zero kq
+          ∙ ap (λ l. get_or l (k + q) zero) e0
+          ∙ get_or-drop row ws (k + q) zero
+          ∙ ap (λ j. get_or ws j zero) ix)
+
+-- The 48 floats from row are there, so every eight from k < 41 are.
+pub tile_long : (ws t0 t part : List Float) (row k : ℕ)
+    → t0 ≡ drop row ws → t ≡ take 48 t0 → part ≡ drop k t → row + 48 ≤ length ws → k + 8 ≤ 48
+    → 8 ≤ length part
+tile_long ws t0 t part row k e0 et ep room lk =
+    let l0 : length t0 ≡ length ws - row = ap length e0 ∙ length-drop row ws in
+    let le : 48 ≤ length t0 = omega in
+    let l1 : length t ≡ 48 = ap length et ∙ length-take 48 t0 ∙ min-eq_left le in
+    let l2 : length part ≡ length t - k = ap length ep ∙ length-drop k t in
+    omega
+
+-- The rows of a tile lie in ws.
+pub col_room : (i n m f L : ℕ) → L ≡ n * m → i < n → f + 48 ≤ m → i * m + f + 48 ≤ L
+col_room i n m f L lw li fm = grind
+
+pub seg_room48 : (s i n m f L : ℕ) → (s + n) * m < L + 1 → i < n → f + 48 ≤ m → (s + i) * m + f + 48 ≤ L
+seg_room48 s i n m f L room li fm = grind
+
+-- Vector k's eight lanes, loaded from entry o + t of ys, hold what the entries did.
+pub lanes_in : (P : ℕ → Float → Type 0) (f g o at t c : ℕ) (ys part v : List Float)
+    → ((u : ℕ) → u < c → P (f + u) (get_or ys (o + u) zero))
+    → part ≡ drop at ys → v ≡ take 8 part → length v ≡ 8 → at ≡ o + t → g ≡ f + t → t + 8 ≤ c
+    → Lanes8 P g v
+lanes_in P f g o at t c ys part v all ep ev lv eat eg room =
+    let ld = loaded ys at part v ep ev lv in
+    (lv, λ q lt.
+        let e1 : get_or v q zero ≡ get_or ys (o + (t + q)) zero =
+          ld.1 q lt ∙ ap (λ j. get_or ys j zero) (let h : at + q ≡ o + (t + q) = omega in h) in
+        let e2 : f + (t + q) ≡ g + q = omega in
+        subst (λ j. P j (get_or v q zero)) e2 (subst (λ a. P (f + (t + q)) a) (sym e1) (all (t + q) omega)))
+
+-- ---- Stores
+
+-- One more store of eight lanes at o + c: the first c + 8 entries from o hold what P says, and
+-- nothing outside them changed.
+pub put_more : (P : ℕ → Float → Type 0) (f o c at g : ℕ) (y0 y y' v : List Float)
+    → at ≡ o + c → g ≡ f + c → at + 8 ≤ length y0
+    → SameOut y0 y o c × ((u : ℕ) → u < c → P (f + u) (get_or y (o + u) zero))
+    → Put8 y y' v at → Lanes8 P g v
+    → SameOut y0 y' o (c + 8) × ((u : ℕ) → u < c + 8 → P (f + u) (get_or y' (o + u) zero))
+put_more P f o c at g y0 y y' v eat eg room (same, done) (kept, put) (lv, lanes) =
+    let l1 = same.0 in
+    let l2 = kept.0 in
+    ((l2 ∙ l1,
+      λ j hj side.
+        let hj' : j < length y = omega in
+        let s2 : (j < at) ⊎ (at + 8 ≤ j) =
+          elim side [ inl a ↦ inl (let h : j < at = omega in h) | inr b ↦ inr (let h : at + 8 ≤ j = omega in h) ] in
+        let s1 : (j < o) ⊎ (o + c ≤ j) =
+          elim side [ inl a ↦ inl a | inr b ↦ inr (let h : o + c ≤ j = omega in h) ] in
+        kept.1 j hj' s2 ∙ same.1 j hj s1),
+      λ u hu.
+        let cases : (u < c) ⊎ (c ≤ u) = omega in
+        elim cases
+          [ inl less ↦
+              let ou : o + u < length y = omega in
+              let side : (o + u < at) ⊎ (at + 8 ≤ o + u) = inl (let h : o + u < at = omega in h) in
+              subst (λ a. P (f + u) a) (sym (kept.1 (o + u) ou side)) (done u less)
+          | inr more ↦
+              let q : ℕ = u - c in
+              let lq : q < 8 = omega in
+              let ei : at + q ≡ o + u = omega in
+              let ev : get_or y' (o + u) zero ≡ get_or v q zero = ap (λ j. get_or y' j zero) (sym ei) ∙ put q lq in
+              let ej : g + q ≡ f + u = omega in
+              subst (λ j. P j (get_or y' (o + u) zero)) ej (subst (λ a. P (g + q) a) (sym ev) (lanes q lq)) ])
+
+-- Six stores of eight lanes from o: the 48 entries hold what P says, and nothing else changed.
+pub six_puts : (P : ℕ → Float → Type 0) (f o : ℕ) (y0 y1 y2 y3 y4 y5 y6 v0 v1 v2 v3 v4 v5 : List Float)
+    → o + 48 ≤ length y0
+    → Put8 y0 y1 v0 o → Put8 y1 y2 v1 (o + 8) → Put8 y2 y3 v2 (o + 16) → Put8 y3 y4 v3 (o + 24)
+    → Put8 y4 y5 v4 (o + 32) → Put8 y5 y6 v5 (o + 40)
+    → Lanes8 P f v0 → Lanes8 P (f + 8) v1 → Lanes8 P (f + 16) v2 → Lanes8 P (f + 24) v3
+    → Lanes8 P (f + 32) v4 → Lanes8 P (f + 40) v5
+    → SameOut y0 y6 o 48 × ((u : ℕ) → u < 48 → P (f + u) (get_or y6 (o + u) zero))
+six_puts P f o y0 y1 y2 y3 y4 y5 y6 v0 v1 v2 v3 v4 v5 room p0 p1 p2 p3 p4 p5 l0 l1 l2 l3 l4 l5 =
+    let s0 : SameOut y0 y0 o 0 × ((u : ℕ) → u < 0 → P (f + u) (get_or y0 (o + u) zero)) =
+      ((refl, λ j hj side. refl), λ u hu. absurd omega) in
+    let s1 = put_more P f o 0 o f y0 y0 y1 v0 omega omega omega s0 p0 l0 in
+    let s2 = put_more P f o 8 (o + 8) (f + 8) y0 y1 y2 v1 omega omega omega s1 p1 l1 in
+    let s3 = put_more P f o 16 (o + 16) (f + 16) y0 y2 y3 v2 omega omega omega s2 p2 l2 in
+    let s4 = put_more P f o 24 (o + 24) (f + 24) y0 y3 y4 v3 omega omega omega s3 p3 l3 in
+    let s5 = put_more P f o 32 (o + 32) (f + 32) y0 y4 y5 v4 omega omega omega s4 p4 l4 in
+    put_more P f o 40 (o + 40) (f + 40) y0 y5 y6 v5 omega omega omega s5 p5 l5
+
+-- put8's loop: entry at + q becomes lane q of v.
+pub put8_step : (ys0 ys a v : List Float) (at q q' : ℕ) (x : Float)
+    → q' ≡ q + 1 → q < 8 → at + 8 ≤ length ys0 → a ≡ v → length a ≡ 8
+    → get_elem? a q ≡ some x
+    → (q ≤ 8) × SameOut ys0 ys at 8 × ((j : ℕ) → j < q → get_or ys (at + j) zero ≡ get_or v j zero)
+    → (q' ≤ 8) × SameOut ys0 (set ys (at + q) x) at 8
+        × ((j : ℕ) → j < q' → get_or (set ys (at + q) x) (at + j) zero ≡ get_or v j zero)
+put8_step ys0 ys a v at q q' x qq lt room ea la ga (le, same, done) =
+    let l0 = same.0 in
+    let lk : at + q < length ys = omega in
+    let ax : get_or v q zero ≡ x = ap (λ l. get_or l q zero) (sym ea) ∙ got a q x omega ga in
+    (omega,
+      (length-set ys (at + q) x ∙ l0,
+        λ k hk side.
+          get_or-set-ne ys (at + q) k x zero (λ p. elim side [ | inl s ↦ absurd omega | inr s ↦ absurd omega ])
+            ∙ same.1 k hk side),
+      λ j hj.
+        let cases : (j ≡ q) ⊎ (j < q) = omega in
+        elim cases
+          [ inl e ↦
+              ap (λ t. get_or (set ys (at + q) x) (at + t) zero) e
+                ∙ get_or-set_same ys (at + q) x zero lk ∙ sym ax ∙ ap (λ t. get_or v t zero) (sym e)
+          | inr less ↦ get_or-set-ne ys (at + q) (at + j) x zero (λ p. absurd omega) ∙ done j less ])
+
+-- ---- Tiles side by side
+
+-- After tile t: the outputs below t + 48 hold i2 rows, the rest still i, for both inputs.
+pub tile_step2 : (P Q : ℕ → ℕ → Float → Type 0) (C t o p i i2 : ℕ) (y0 ys mid ys' : List Float)
+    → t + 48 ≤ C → o + C ≤ p → p + C ≤ length y0
+    → ((q : ℕ) → q < t → P q i2 (get_or ys (o + q) zero))
+    → ((q : ℕ) → t ≤ q → q < C → P q i (get_or ys (o + q) zero))
+    → ((q : ℕ) → q < t → Q q i2 (get_or ys (p + q) zero))
+    → ((q : ℕ) → t ≤ q → q < C → Q q i (get_or ys (p + q) zero))
+    → Out2 y0 ys o p C
+    → SameOut ys mid (o + t) 48 → ((u : ℕ) → u < 48 → P (t + u) i2 (get_or mid (o + t + u) zero))
+    → SameOut mid ys' (p + t) 48 → ((u : ℕ) → u < 48 → Q (t + u) i2 (get_or ys' (p + t + u) zero))
+    → ((q : ℕ) → q < t + 48 → P q i2 (get_or ys' (o + q) zero))
+      × ((q : ℕ) → t + 48 ≤ q → q < C → P q i (get_or ys' (o + q) zero))
+      × ((q : ℕ) → q < t + 48 → Q q i2 (get_or ys' (p + q) zero))
+      × ((q : ℕ) → t + 48 ≤ q → q < C → Q q i (get_or ys' (p + q) zero))
+      × Out2 y0 ys' o p C
+tile_step2 P Q C t o p i i2 y0 ys mid ys' tc op room doneP restP doneQ restQ out s1 nowP s2 nowQ =
+    let l0 = out.0 in
+    let l1 = s1.0 in
+    let l2 = s2.0 in
+    -- an entry of x's range is the same in ys' as in mid, and outside the tile the same as in ys
+    let xo : (q : ℕ) → q < C → get_or ys' (o + q) zero ≡ get_or mid (o + q) zero =
+      λ q hq. s2.1 (o + q) (let h : o + q < length mid = omega in h) (inl (let h : o + q < p + t = omega in h)) in
+    let xa : (q : ℕ) → q < C → (q < t) ⊎ (t + 48 ≤ q) → get_or mid (o + q) zero ≡ get_or ys (o + q) zero =
+      λ q hq side. s1.1 (o + q) (let h : o + q < length ys = omega in h)
+        (elim side [ inl a ↦ inl (let h : o + q < o + t = omega in h) | inr b ↦ inr (let h : o + t + 48 ≤ o + q = omega in h) ]) in
+    let zo : (q : ℕ) → q < C → get_or mid (p + q) zero ≡ get_or ys (p + q) zero =
+      λ q hq. s1.1 (p + q) (let h : p + q < length ys = omega in h) (inr (let h : o + t + 48 ≤ p + q = omega in h)) in
+    let za : (q : ℕ) → q < C → (q < t) ⊎ (t + 48 ≤ q) → get_or ys' (p + q) zero ≡ get_or mid (p + q) zero =
+      λ q hq side. s2.1 (p + q) (let h : p + q < length mid = omega in h)
+        (elim side [ inl a ↦ inl (let h : p + q < p + t = omega in h) | inr b ↦ inr (let h : p + t + 48 ≤ p + q = omega in h) ]) in
+    (λ q hq.
+        let cases : (q < t) ⊎ (t ≤ q) = omega in
+        elim cases
+          [ inl a ↦ subst (λ v. P q i2 v) (sym (xo q omega ∙ xa q omega (inl a))) (doneP q a)
+          | inr b ↦
+              let u : ℕ = q - t in
+              let e1 : o + t + u ≡ o + q = omega in
+              let e2 : t + u ≡ q = omega in
+              subst (λ v. P q i2 v) (sym (xo q omega))
+                (move2 P i2 (t + u) q (get_or mid (o + t + u) zero) (get_or mid (o + q) zero) e2
+                  (ap (λ j. get_or mid j zero) e1) (nowP u omega)) ],
+      λ q h1 h2. subst (λ v. P q i v) (sym (xo q h2 ∙ xa q h2 (inr h1))) (restP q omega h2),
+      λ q hq.
+        let cases : (q < t) ⊎ (t ≤ q) = omega in
+        elim cases
+          [ inl a ↦ subst (λ v. Q q i2 v) (sym (za q omega (inl a) ∙ zo q omega)) (doneQ q a)
+          | inr b ↦
+              let u : ℕ = q - t in
+              let e1 : p + t + u ≡ p + q = omega in
+              let e2 : t + u ≡ q = omega in
+              move2 Q i2 (t + u) q (get_or ys' (p + t + u) zero) (get_or ys' (p + q) zero) e2
+                (ap (λ j. get_or ys' j zero) e1) (nowQ u omega) ],
+      λ q h1 h2. subst (λ v. Q q i v) (sym (za q h2 (inr h1) ∙ zo q h2)) (restQ q omega h2),
+      (l2 ∙ l1 ∙ l0,
+        λ j hj side.
+          let hj1 : j < length ys = omega in
+          let hj2 : j < length mid = omega in
+          let a1 : get_or mid j zero ≡ get_or ys j zero =
+            s1.1 j hj1 (elim side
+              [ inl a ↦ inl (let h : j < o + t = omega in h)
+              | inr b ↦ elim b
+                  [ inl c ↦ let c0 = c.0 in let c1 = c.1 in inr (let h : o + t + 48 ≤ j = omega in h)
+                  | inr d ↦ inr (let h : o + t + 48 ≤ j = omega in h) ] ]) in
+          let a2 : get_or ys' j zero ≡ get_or mid j zero =
+            s2.1 j hj2 (elim side
+              [ inl a ↦ inl (let h : j < p + t = omega in h)
+              | inr b ↦ elim b
+                  [ inl c ↦ let c0 = c.0 in let c1 = c.1 in inl (let h : j < p + t = omega in h)
+                  | inr d ↦ inr (let h : p + t + 48 ≤ j = omega in h) ] ]) in
+          a2 ∙ a1 ∙ out.1 j hj side))
+
+-- The same for one input.
+pub tile_step1 : (P : ℕ → ℕ → Float → Type 0) (C t o i i2 : ℕ) (y0 ys ys' : List Float)
+    → t + 48 ≤ C → o + C ≤ length y0
+    → ((q : ℕ) → q < t → P q i2 (get_or ys (o + q) zero))
+    → ((q : ℕ) → t ≤ q → q < C → P q i (get_or ys (o + q) zero))
+    → SameOut y0 ys o C
+    → SameOut ys ys' (o + t) 48 → ((u : ℕ) → u < 48 → P (t + u) i2 (get_or ys' (o + t + u) zero))
+    → ((q : ℕ) → q < t + 48 → P q i2 (get_or ys' (o + q) zero))
+      × ((q : ℕ) → t + 48 ≤ q → q < C → P q i (get_or ys' (o + q) zero))
+      × SameOut y0 ys' o C
+tile_step1 P C t o i i2 y0 ys ys' tc room doneP restP out s1 nowP =
+    let l0 = out.0 in
+    let l1 = s1.0 in
+    let xa : (q : ℕ) → q < C → (q < t) ⊎ (t + 48 ≤ q) → get_or ys' (o + q) zero ≡ get_or ys (o + q) zero =
+      λ q hq side. s1.1 (o + q) (let h : o + q < length ys = omega in h)
+        (elim side [ inl a ↦ inl (let h : o + q < o + t = omega in h) | inr b ↦ inr (let h : o + t + 48 ≤ o + q = omega in h) ]) in
+    (λ q hq.
+        let cases : (q < t) ⊎ (t ≤ q) = omega in
+        elim cases
+          [ inl a ↦ subst (λ v. P q i2 v) (sym (xa q omega (inl a))) (doneP q a)
+          | inr b ↦
+              let u : ℕ = q - t in
+              let e1 : o + t + u ≡ o + q = omega in
+              let e2 : t + u ≡ q = omega in
+              move2 P i2 (t + u) q (get_or ys' (o + t + u) zero) (get_or ys' (o + q) zero) e2
+                (ap (λ j. get_or ys' j zero) e1) (nowP u omega) ],
+      λ q h1 h2. subst (λ v. P q i v) (sym (xa q h2 (inr h1))) (restP q omega h2),
+      (l1 ∙ l0,
+        λ j hj side.
+          let hj1 : j < length ys = omega in
+          let a1 : get_or ys' j zero ≡ get_or ys j zero =
+            s1.1 j hj1 (elim side
+              [ inl a ↦ inl (let h : j < o + t = omega in h)
+              | inr b ↦ inr (let h : o + t + 48 ≤ j = omega in h) ]) in
+          a1 ∙ out.1 j hj side))
