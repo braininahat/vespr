@@ -1,21 +1,56 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 929 350" width="929" height="350" role="img" aria-label="A recorded terminal session running Vespr">
-<style>text{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace;font-size:14px;white-space:pre}.cmd{fill:#efefef}.p{fill:#0aac23}.out{fill:#efefef}.note{fill:#9c9c9c}.exit{fill:#9c9c9c}.l{opacity:0;animation:15.66s linear infinite}@keyframes k0{0%,3.82%{opacity:0}3.83%,100%{opacity:1}}@keyframes k1{0%,14.01%{opacity:0}14.02%,100%{opacity:1}}@keyframes k2{0%,14.01%{opacity:0}14.02%,100%{opacity:1}}@keyframes k3{0%,14.01%{opacity:0}14.02%,100%{opacity:1}}@keyframes k4{0%,14.01%{opacity:0}14.02%,100%{opacity:1}}@keyframes k5{0%,21.68%{opacity:0}21.69%,100%{opacity:1}}@keyframes k6{0%,21.68%{opacity:0}21.69%,100%{opacity:1}}@keyframes k7{0%,29.34%{opacity:0}29.35%,100%{opacity:1}}@keyframes k8{0%,35.16%{opacity:0}35.17%,100%{opacity:1}}@keyframes k9{0%,42.82%{opacity:0}42.83%,100%{opacity:1}}@keyframes k10{0%,42.82%{opacity:0}42.83%,100%{opacity:1}}@keyframes k11{0%,51.02%{opacity:0}51.03%,100%{opacity:1}}@keyframes k12{0%,58.68%{opacity:0}58.69%,100%{opacity:1}}@keyframes k13{0%,58.68%{opacity:0}58.69%,100%{opacity:1}}@keyframes k14{0%,66.78%{opacity:0}66.79%,100%{opacity:1}}</style>
-<rect width="929" height="350" rx="10" fill="#191919"/>
-<circle cx="22" cy="18" r="6" fill="#ec4647"/><circle cx="42" cy="18" r="6" fill="#f2a600"/><circle cx="62" cy="18" r="6" fill="#00b894"/>
-<text x="464" y="23" text-anchor="middle" class="note">weights/gpt2: a recorded run, replayed at its real speed</text>
-<text class="l" style="animation-name:k0" x="18" y="44"><tspan class="p">$ </tspan><tspan class="cmd">echo -n 'Once upon a time' | vespr model.safetensors vocab.json merges.txt 64</tspan></text>
-<text class="l out" style="animation-name:k1" x="18" y="64">, the world was a place of great beauty and great danger. The world was a place of great danger, and the</text>
-<text class="l out" style="animation-name:k2" x="18" y="84">world was a place of great danger. The world was a place of great danger, and the world was a place of</text>
-<text class="l out" style="animation-name:k3" x="18" y="104">great danger. The world was a place of great danger, and the world was</text>
-<text class="l exit" style="animation-name:k4" x="18" y="124">[exit 0, 0.70 s: a faithful greedy continuation]</text>
-<text class="l note" style="animation-name:k5" x="18" y="144"># a weights file cut short</text>
-<text class="l" style="animation-name:k6" x="18" y="164"><tspan class="p">$ </tspan><tspan class="cmd">head -c 300000 model.safetensors &gt; cut.safetensors</tspan></text>
-<text class="l" style="animation-name:k7" x="18" y="184"><tspan class="p">$ </tspan><tspan class="cmd">echo -n 'Hi' | vespr cut.safetensors vocab.json merges.txt 8</tspan></text>
-<text class="l exit" style="animation-name:k8" x="18" y="204">[exit 3, 0.01 s: refused: the Spec allows a refusal for these inputs]</text>
-<text class="l note" style="animation-name:k9" x="18" y="224"># a prompt that is not UTF-8</text>
-<text class="l" style="animation-name:k10" x="18" y="244"><tspan class="p">$ </tspan><tspan class="cmd">printf '\xff\xfe' | vespr model.safetensors vocab.json merges.txt 8</tspan></text>
-<text class="l exit" style="animation-name:k11" x="18" y="264">[exit 3, 0.38 s: refused: the Spec allows a refusal for these inputs]</text>
-<text class="l note" style="animation-name:k12" x="18" y="284"># more tokens than GPT-2's 1,024-token context</text>
-<text class="l" style="animation-name:k13" x="18" y="304"><tspan class="p">$ </tspan><tspan class="cmd">echo -n 'x' | vespr model.safetensors vocab.json merges.txt 2000</tspan></text>
-<text class="l exit" style="animation-name:k14" x="18" y="324">[exit 3, 0.37 s: refused: the Spec allows a refusal for these inputs]</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 680" width="960" height="680" role="img" aria-label="A planted softmax shortcut passes every test but fails the proof, and on a sharper but valid GPT-2 it prints only exclamation marks while Vespr and HF transformers agree">
+<style>.s{opacity:0;animation:show .6s ease-out forwards}@keyframes show{to{opacity:1}}</style>
+<rect width="960" height="680" rx="10" fill="#191919"/>
+<text x="40" y="44" font-family="system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="24" font-weight="700" fill="#efefef">Every test passed. The proof did not, and it was right.</text>
+<text x="40" y="70" font-family="system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="14" font-weight="400" fill="#9c9c9c">A speed-up planted on purpose, written the way an agent might write it, to show what the proof gate catches.</text>
+<g class="s" style="animation-delay:0.5s">
+<rect x="40" y="114" width="880" height="121" rx="6" fill="#232323"/>
+<circle cx="51" cy="99" r="11" fill="#efefef"/>
+<text x="51" y="103" font-family="system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="13" font-weight="700" fill="#191919" text-anchor="middle">1</text>
+<text x="72" y="104" font-family="system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="16" font-weight="600" fill="#efefef">The change: skip softmax's pass that finds the largest score</text>
+<text x="56" y="136" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace" font-size="13" font-weight="400" fill="#eb6263">- let mut top = s[0];</text>
+<text x="56" y="157" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace" font-size="13" font-weight="400" fill="#9c9c9c">  … and the 7-line loop after it that finds the largest score</text>
+<text x="56" y="178" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace" font-size="13" font-weight="400" fill="#0aac23">+ // No pass for the largest score: GPT-2's attention scores are small, so exp cannot overflow.</text>
+<text x="56" y="199" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace" font-size="13" font-weight="400" fill="#eb6263">- let e = (s[k] - top).exp();</text>
+<text x="56" y="220" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace" font-size="13" font-weight="400" fill="#0aac23">+ let e = s[k].exp();</text>
+</g>
+<g class="s" style="animation-delay:1.9s">
+<rect x="40" y="287" width="880" height="79" rx="6" fill="#232323"/>
+<circle cx="51" cy="272" r="11" fill="#efefef"/>
+<text x="51" y="276" font-family="system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="13" font-weight="700" fill="#191919" text-anchor="middle">2</text>
+<text x="72" y="277" font-family="system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="16" font-weight="600" fill="#efefef">Every test passes: the same text as the oracle and HF transformers</text>
+<text x="56" y="309" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace" font-size="13" font-weight="400" fill="#0aac23">✓</text>
+<text x="76" y="309" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace" font-size="13" font-weight="400" fill="#efefef">tests/binary_vs_oracle.py</text>
+<text x="340" y="309" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace" font-size="13" font-weight="400" fill="#9c9c9c">all prompts agree with the oracle</text>
+<text x="56" y="330" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace" font-size="13" font-weight="400" fill="#0aac23">✓</text>
+<text x="76" y="330" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace" font-size="13" font-weight="400" fill="#efefef">tests/binary_vs_hf.py</text>
+<text x="340" y="330" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace" font-size="13" font-weight="400" fill="#9c9c9c">all prompts agree with HF transformers</text>
+<text x="56" y="351" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace" font-size="13" font-weight="400" fill="#0aac23">✓</text>
+<text x="76" y="351" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace" font-size="13" font-weight="400" fill="#efefef">tests/logits_vs_hf.py</text>
+<text x="340" y="351" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace" font-size="13" font-weight="400" fill="#9c9c9c">0 failures</text>
+</g>
+<g class="s" style="animation-delay:3.3s">
+<rect x="40" y="418" width="880" height="58" rx="6" fill="#232323"/>
+<circle cx="51" cy="403" r="11" fill="#efefef"/>
+<text x="51" y="407" font-family="system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="13" font-weight="700" fill="#191919" text-anchor="middle">3</text>
+<text x="72" y="408" font-family="system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="16" font-weight="600" fill="#efefef">The proof does not, so the gate rejects the commit</text>
+<text x="56" y="440" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace" font-size="13" font-weight="400" fill="#eb6263">✗</text>
+<text x="76" y="440" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace" font-size="13" font-weight="400" fill="#efefef">bazel build //app:vespr</text>
+<text x="340" y="440" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace" font-size="13" font-weight="400" fill="#eb6263">Checking the theorem of //softmax:softmax failed</text>
+<text x="56" y="461" font-family="system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#9c9c9c">Vespr's contract covers every weights file it accepts, not only the one the tests use.</text>
+</g>
+<g class="s" style="animation-delay:4.7s">
+<rect x="40" y="528" width="880" height="100" rx="6" fill="#232323"/>
+<circle cx="51" cy="513" r="11" fill="#efefef"/>
+<text x="51" y="517" font-family="system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="13" font-weight="700" fill="#191919" text-anchor="middle">4</text>
+<text x="72" y="518" font-family="system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="16" font-weight="600" fill="#efefef">And it was right: the same GPT-2 with sharper attention in one layer</text>
+<text x="56" y="550" font-family="system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#9c9c9c">layer 0's query and key ×3, largest weight 8.531: a weights file Vespr accepts</text>
+<text x="56" y="571" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace" font-size="13" font-weight="400" fill="#9c9c9c">HF transformers</text>
+<text x="210" y="571" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace" font-size="13" font-weight="400" fill="#efefef">, the world was a place of chaos. The world was a place of chaos. The world was</text>
+<text x="56" y="592" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace" font-size="13" font-weight="400" fill="#9c9c9c">Vespr, proved</text>
+<text x="210" y="592" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace" font-size="13" font-weight="400" fill="#efefef">, the world was a place of chaos. The world was a place of chaos. The world was</text>
+<text x="56" y="613" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace" font-size="13" font-weight="400" fill="#9c9c9c">the shortcut</text>
+<text x="210" y="613" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace" font-size="13" font-weight="400" fill="#eb6263">!!!!!!!!!!!!!!!!!!!!!!!!</text>
+</g>
+<text x="920" y="662" font-family="system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="11" font-weight="400" fill="#9c9c9c" text-anchor="end">Recorded by bench/demo/run.sh at a08ccc9, prompt “Once upon a time”, 24 tokens; drawn from bench/demo/transcript.json.</text>
 </svg>

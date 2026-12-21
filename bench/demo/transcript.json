@@ -1,0 +1,31 @@
+{
+ "commit": "a08ccc9",
+ "prompt": "Once upon a time",
+ "tokens": 24,
+ "patch": "bench/demo/softmax-shortcut.patch",
+ "proved_build": "Checking the theorem of //softmax:softmax failed",
+ "tests": [
+  [
+   "tests/binary_vs_oracle.py",
+   "all prompts agree with the oracle"
+  ],
+  [
+   "tests/binary_vs_hf.py",
+   "all prompts agree with HF transformers"
+  ],
+  [
+   "tests/logits_vs_hf.py",
+   "vs HF 1.907e-04 abs, 1.77e-06 rel; vs oracle 2.014e-04 abs, 2.62e-06 rel (tolerances 0.001 abs, 1e-05 rel); 0 failures"
+  ]
+ ],
+ "sharpen": "layer 0 query and key x3; largest weight 8.531",
+ "real_weights": {
+  "vespr": ", the world was a place of great beauty and great danger. The world was a place of great danger, and the",
+  "shortcut": ", the world was a place of great beauty and great danger. The world was a place of great danger, and the"
+ },
+ "sharp_weights": {
+  "hf": ", the world was a place of chaos.\n\nThe world was a place of chaos.\n\nThe world was",
+  "vespr": ", the world was a place of chaos.\n\nThe world was a place of chaos.\n\nThe world was",
+  "shortcut": "!!!!!!!!!!!!!!!!!!!!!!!!"
+ }
+}

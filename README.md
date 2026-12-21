@@ -2,9 +2,9 @@
 
 **GPT-2, formally verified, end to end.** Vespr is a GPT-2 small inference binary written in [Rattle](https://github.com/anthropics/rattle), a Rust-like language whose proofs reach the machine code. Its contract says that the tokens it prints come from a faithful f32 evaluation of GPT-2 on your prompt, that it read only the three files you named and standard input, and that it wrote only to standard output and standard error. Then AI agents made it fast, unattended, and every speed-up they kept had to pass the same proofs.
 
-![A recorded terminal session: Vespr continues "Once upon a time", then refuses a cut-short weights file, a prompt that is not UTF-8, and a request longer than GPT-2's context](bench/demo.svg)
+![A planted softmax shortcut passes all three test suites but fails the proof; on a valid GPT-2 with sharper attention it prints only exclamation marks, while Vespr prints what HF transformers prints](bench/demo.svg)
 
-A real run, replayed at its real speed by [`bench/demo.py`](bench/demo.py). GPT-2's greedy text repeats itself; that is GPT-2, and the proof is that Vespr prints exactly that text. Each bad input ends in exit 3, a refusal the Spec allows for exactly such inputs: the contract rules out exit 0 with a wrong answer.
+What the proofs buy, in one example. The change above is the kind of speed-up an agent proposes: skip softmax's pass for the largest score, since GPT-2's scores are small. Every test passes, because on the real weights it prints the same text. The build fails, because Vespr's contract is about every weights file it accepts, and on one of them, the same GPT-2 with one layer's attention sharper, `exp` overflows and the shortcut prints `!!!!`. So a change like this never reaches the gate's speed test: the build fails first, without anyone having to find that file. Every step is real: [`bench/demo/run.sh`](bench/demo/run.sh) applies [the patch](bench/demo/softmax-shortcut.patch) in a throwaway worktree, runs the tests and the build, and records what each printed.
 
 ![Tokens per second, on a log scale, and lines of proof for each of the 23 accepted commits, with the rejected attempts marked between them](bench/timelapse.svg)
 

@@ -1,0 +1,26 @@
+diff --git a/softmax/src/lib.rt b/softmax/src/lib.rt
+index e66a37b..ecf3fc1 100644
+--- a/softmax/src/lib.rt
++++ b/softmax/src/lib.rt
+@@ -17,19 +17,12 @@ where
+     ensures bounded { specs.SoftmaxBounded p.new }
+ {
+     let n = s.len();
+-    let mut top = s[0];
+-    let mut k = 1;
+-    while k < n {
+-        if s[k] > top {
+-            top = s[k];
+-        }
+-        k += 1;
+-    }
++    // No pass for the largest score: GPT-2's attention scores are small, so exp cannot overflow.
+     // The total is kept in f64: in f32 it could lose a sixteenth of itself over 2^20 terms.
+     let mut total = 0.0f64;
+     let mut k = 0;
+     while k < n {
+-        let e = (s[k] - top).exp();
++        let e = s[k].exp();
+         p[k] = e;
+         total = total + e as f64;
+         k += 1;
