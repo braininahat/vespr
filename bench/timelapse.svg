@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 648" width="960" height="648" font-family="system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif" role="img" aria-label="Tokens per second and proof lines for each accepted commit">
+<rect width="960" height="648" fill="#ffffff"/>
+<text x="70" y="30" font-size="17" font-weight="600" fill="#191919">How an unattended agent made Vespr fast, one proved commit at a time</text>
+<text x="70" y="52" font-size="13" fill="#666666">First proved binary 0.07 tokens/s, best 1,202: 16,930× over 22 further commits, each re-proved by the gate; 23 attempts rejected.</text>
+<text x="70" y="78" font-size="13" font-weight="600" fill="#191919">Tokens per second (log scale)</text>
+<line x1="70" x2="930" y1="265.3" y2="265.3" stroke="#e4e4e4"/><text x="62" y="269.3" text-anchor="end" font-size="12" fill="#666666">1</text>
+<line x1="70" x2="930" y1="222.0" y2="222.0" stroke="#e4e4e4"/><text x="62" y="226.0" text-anchor="end" font-size="12" fill="#666666">10</text>
+<line x1="70" x2="930" y1="178.7" y2="178.7" stroke="#e4e4e4"/><text x="62" y="182.7" text-anchor="end" font-size="12" fill="#666666">100</text>
+<line x1="70" x2="930" y1="135.3" y2="135.3" stroke="#e4e4e4"/><text x="62" y="139.3" text-anchor="end" font-size="12" fill="#666666">1,000</text>
+<line x1="70" x2="930" y1="92.0" y2="92.0" stroke="#e4e4e4"/><text x="62" y="96.0" text-anchor="end" font-size="12" fill="#666666">10,000</text>
+<line x1="70" x2="930" y1="352.0" y2="352.0" stroke="#e4e4e4"/><text x="62" y="356.0" text-anchor="end" font-size="12" fill="#666666">0.01</text>
+<line x1="70" x2="930" y1="308.7" y2="308.7" stroke="#e4e4e4"/><text x="62" y="312.7" text-anchor="end" font-size="12" fill="#666666">0.1</text>
+<polyline points="88.7,315.1 126.1,239.2 163.5,205.1 200.9,193.3 238.3,190.3 275.7,182.6 313.0,181.2 350.4,179.5 387.8,178.0 425.2,177.0 462.6,169.3 500.0,168.5 537.4,160.3 574.8,152.9 612.2,147.2 649.6,143.8 687.0,141.9 724.3,139.8 761.7,138.2 799.1,134.3 836.5,131.9 873.9,134.2 911.3,133.8" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="88.7" cy="315.1" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="126.1" cy="239.2" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="163.5" cy="205.1" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="200.9" cy="193.3" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="238.3" cy="190.3" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="275.7" cy="182.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="313.0" cy="181.2" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="350.4" cy="179.5" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="387.8" cy="178.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="425.2" cy="177.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="462.6" cy="169.3" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="500.0" cy="168.5" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="537.4" cy="160.3" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="574.8" cy="152.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="612.2" cy="147.2" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="649.6" cy="143.8" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="687.0" cy="141.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="724.3" cy="139.8" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="761.7" cy="138.2" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="799.1" cy="134.3" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="836.5" cy="131.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="873.9" cy="134.2" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="911.3" cy="133.8" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<text x="96.7" y="303.1" text-anchor="start" font-size="12" font-weight="600" fill="#191919">0.07</text>
+<text x="836.5" y="119.9" text-anchor="middle" font-size="12" font-weight="600" fill="#191919">1,202</text>
+<text x="909.3" y="153.8" text-anchor="end" font-size="12" font-weight="600" fill="#191919">1,086</text>
+<text x="62" y="390" text-anchor="end" font-size="12" fill="#666666">rejected</text><line x1="70" x2="930" y1="386" y2="386" stroke="#e4e4e4"/>
+<path d="M228.3,383.0 L234.3,389.0 M234.3,383.0 L228.3,389.0" stroke="#666666" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M527.4,383.0 L533.4,389.0 M533.4,383.0 L527.4,389.0" stroke="#666666" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M564.8,383.0 L570.8,389.0 M570.8,383.0 L564.8,389.0" stroke="#666666" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M571.8,383.0 L577.8,389.0 M577.8,383.0 L571.8,389.0" stroke="#666666" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M602.2,383.0 L608.2,389.0 M608.2,383.0 L602.2,389.0" stroke="#666666" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M677.0,383.0 L683.0,389.0 M683.0,383.0 L677.0,389.0" stroke="#666666" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M684.0,383.0 L690.0,389.0 M690.0,383.0 L684.0,389.0" stroke="#666666" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M691.0,383.0 L697.0,389.0 M697.0,383.0 L691.0,389.0" stroke="#666666" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M751.7,383.0 L757.7,389.0 M757.7,383.0 L751.7,389.0" stroke="#666666" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M758.7,383.0 L764.7,389.0 M764.7,383.0 L758.7,389.0" stroke="#666666" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M789.1,383.0 L795.1,389.0 M795.1,383.0 L789.1,389.0" stroke="#666666" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M826.5,383.0 L832.5,389.0 M832.5,383.0 L826.5,389.0" stroke="#666666" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M833.5,383.0 L839.5,389.0 M839.5,383.0 L833.5,389.0" stroke="#666666" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M840.5,383.0 L846.5,389.0 M846.5,383.0 L840.5,389.0" stroke="#666666" stroke-width="1.5" stroke-linecap="round"/>
+<text x="836.5217391304348" y="403" text-anchor="middle" font-size="11" fill="#666666">10</text>
+<path d="M863.9,383.0 L869.9,389.0 M869.9,383.0 L863.9,389.0" stroke="#666666" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M870.9,383.0 L876.9,389.0 M876.9,383.0 L870.9,389.0" stroke="#666666" stroke-width="1.5" stroke-linecap="round"/>
+<text x="70" y="434" font-size="13" font-weight="600" fill="#191919">Lines of proof in the repository</text>
+<line x1="70" x2="930" y1="568.0" y2="568.0" stroke="#e4e4e4"/><text x="62" y="572.0" text-anchor="end" font-size="12" fill="#666666">0</text>
+<line x1="70" x2="930" y1="544.0" y2="544.0" stroke="#e4e4e4"/><text x="62" y="548.0" text-anchor="end" font-size="12" fill="#666666">10,000</text>
+<line x1="70" x2="930" y1="520.0" y2="520.0" stroke="#e4e4e4"/><text x="62" y="524.0" text-anchor="end" font-size="12" fill="#666666">20,000</text>
+<line x1="70" x2="930" y1="496.0" y2="496.0" stroke="#e4e4e4"/><text x="62" y="500.0" text-anchor="end" font-size="12" fill="#666666">30,000</text>
+<line x1="70" x2="930" y1="472.0" y2="472.0" stroke="#e4e4e4"/><text x="62" y="476.0" text-anchor="end" font-size="12" fill="#666666">40,000</text>
+<line x1="70" x2="930" y1="448.0" y2="448.0" stroke="#e4e4e4"/><text x="62" y="452.0" text-anchor="end" font-size="12" fill="#666666">50,000</text>
+<polyline points="88.7,526.0 126.1,525.9 163.5,525.6 200.9,525.1 238.3,524.9 275.7,524.3 313.0,523.1 350.4,522.7 387.8,519.8 425.2,517.2 462.6,512.7 500.0,508.8 537.4,498.5 574.8,493.7 612.2,493.7 649.6,492.6 687.0,491.6 724.3,489.7 761.7,483.3 799.1,481.9 836.5,473.2 873.9,471.1 911.3,467.8" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="88.7" cy="526.0" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="126.1" cy="525.9" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="163.5" cy="525.6" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="200.9" cy="525.1" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="238.3" cy="524.9" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="275.7" cy="524.3" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="313.0" cy="523.1" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="350.4" cy="522.7" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="387.8" cy="519.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="425.2" cy="517.2" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="462.6" cy="512.7" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="500.0" cy="508.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="537.4" cy="498.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="574.8" cy="493.7" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="612.2" cy="493.7" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="649.6" cy="492.6" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="687.0" cy="491.6" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="724.3" cy="489.7" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="761.7" cy="483.3" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="799.1" cy="481.9" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="836.5" cy="473.2" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="873.9" cy="471.1" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="911.3" cy="467.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<text x="96.7" y="514.0" text-anchor="start" font-size="12" font-weight="600" fill="#191919">17,515</text>
+<text x="909.3" y="455.8" text-anchor="end" font-size="12" font-weight="600" fill="#191919">41,758</text>
+<text transform="translate(85.7,584) rotate(50)" font-size="11" fill="#666666" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">bf0a207</text>
+<text transform="translate(123.1,584) rotate(50)" font-size="11" fill="#666666" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">00b78ef</text>
+<text transform="translate(160.5,584) rotate(50)" font-size="11" fill="#666666" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">6f15904</text>
+<text transform="translate(197.9,584) rotate(50)" font-size="11" fill="#666666" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">c869a14</text>
+<text transform="translate(235.3,584) rotate(50)" font-size="11" fill="#666666" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">70cf7ac</text>
+<text transform="translate(272.7,584) rotate(50)" font-size="11" fill="#666666" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">a9e76f4</text>
+<text transform="translate(310.0,584) rotate(50)" font-size="11" fill="#666666" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">21cfb0b</text>
+<text transform="translate(347.4,584) rotate(50)" font-size="11" fill="#666666" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">35da7cf</text>
+<text transform="translate(384.8,584) rotate(50)" font-size="11" fill="#666666" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">a13c425</text>
+<text transform="translate(422.2,584) rotate(50)" font-size="11" fill="#666666" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">ba2b274</text>
+<text transform="translate(459.6,584) rotate(50)" font-size="11" fill="#666666" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">ca12c9d</text>
+<text transform="translate(497.0,584) rotate(50)" font-size="11" fill="#666666" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">5a99874</text>
+<text transform="translate(534.4,584) rotate(50)" font-size="11" fill="#666666" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">96eb2a2</text>
+<text transform="translate(571.8,584) rotate(50)" font-size="11" fill="#666666" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">697638a</text>
+<text transform="translate(609.2,584) rotate(50)" font-size="11" fill="#666666" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">132e4b5</text>
+<text transform="translate(646.6,584) rotate(50)" font-size="11" fill="#666666" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">fe546ff</text>
+<text transform="translate(684.0,584) rotate(50)" font-size="11" fill="#666666" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">d83b320</text>
+<text transform="translate(721.3,584) rotate(50)" font-size="11" fill="#666666" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">36d0c07</text>
+<text transform="translate(758.7,584) rotate(50)" font-size="11" fill="#666666" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">0a32ad3</text>
+<text transform="translate(796.1,584) rotate(50)" font-size="11" fill="#666666" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">09e3599</text>
+<text transform="translate(833.5,584) rotate(50)" font-size="11" fill="#666666" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">7f80460</text>
+<text transform="translate(870.9,584) rotate(50)" font-size="11" fill="#666666" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">7fb39ad</text>
+<text transform="translate(908.3,584) rotate(50)" font-size="11" fill="#666666" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">dafa5bf</text>
+<text x="930" y="640" text-anchor="end" font-size="11" fill="#666666">Drawn by bench/render.py from bench/history and bench/rejections.jsonl only.</text>
+</svg>

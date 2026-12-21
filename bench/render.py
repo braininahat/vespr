@@ -5,7 +5,8 @@
 Reads DIR/*.json (default bench/history; accepted commits, ordered by `parent` links from the
 oldest, falling back to time_utc) and rejections.jsonl (default DIR/../rejections.jsonl, or
 DIR/rejections.jsonl when it exists), and writes one self-contained HTML page with hand-written
-SVG (default DIR/../timelapse.html; for a fixture DIR, DIR/timelapse.html). No numbers are
+SVG (default DIR/../timelapse.html; for a fixture DIR, DIR/timelapse.html), and beside it a
+static .svg picture of the same records for the README. No numbers are
 hardcoded: everything shown comes from those files."""
 import argparse
 import html
@@ -187,6 +188,109 @@ svg{{display:block;max-width:100%;height:auto}}
 """
 
 
+def rejection_slots(hist, rejs):
+    """For each rejection, the index of the accepted commit it was based on (see render)."""
+    idx = {r["commit"]: i for i, r in enumerate(hist)}
+    out = []
+    for j in rejs:
+        i = idx.get(j.get("base"))
+        if i is None:
+            before = [k for k, r in enumerate(hist) if r.get("time_utc", "") <= j.get("time_utc", "")]
+            i = before[-1] if before else len(hist) - 1
+        out.append(i)
+    return out
+
+
+def readme_svg(hist, rejs):
+    """A static picture for the README (GitHub shows SVG files as images: no hover, no script).
+    Two panels with one scale each: speed on a log scale, then proof lines."""
+    import math
+    BG, TXT, TXT2, GRD, BLUE, ORANGE = "#ffffff", "#191919", "#666666", "#e4e4e4", "#257de0", "#f47230"
+    WW, L, R = 960, 70, 30
+    n = len(hist)
+    if not n:
+        return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WW} 60"><text x="20" y="34">No accepted commits yet.</text></svg>'
+    step = (WW - L - R) / n
+    xc = lambda i: L + step * (i + 0.5)
+    speeds = [r["tokens_per_second"] for r in hist]
+    proof = [r.get("proof_lines", 0) for r in hist]
+    tried = [j for j in rejs if j.get("stage") != "agent"]  # "agent": the round ended with no commit
+    a, peak = speeds[0], max(speeds)
+    lo = 10 ** math.floor(math.log10(min(speeds)))
+    hi = 10 ** math.ceil(math.log10(peak * 1.3))
+    t1, h1 = 92, 260
+    ys = lambda v: t1 + h1 - h1 * (math.log10(v) - math.log10(lo)) / (math.log10(hi) - math.log10(lo))
+    rj = t1 + h1 + 34
+    t2, h2 = rj + 62, 120
+    pmax = nice_max(max(proof))
+    yp = lambda v: t2 + h2 - h2 * v / pmax
+    lab = t2 + h2 + 16
+    H = lab + 64
+    f = 'font-family="system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif"'
+    o = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WW} {H}" width="{WW}" height="{H}" {f} role="img" '
+         f'aria-label="Tokens per second and proof lines for each accepted commit">',
+         f'<rect width="{WW}" height="{H}" fill="{BG}"/>',
+         f'<text x="{L}" y="30" font-size="17" font-weight="600" fill="{TXT}">How an unattended agent made Vespr fast, one proved commit at a time</text>',
+         f'<text x="{L}" y="52" font-size="13" fill="{TXT2}">First proved binary {fmt(a)} tokens/s, best {fmt(peak)}: {peak / a:,.0f}× over {n - 1} further commits, '
+         f'each re-proved by the gate; {len(tried)} attempts rejected.</text>',
+         f'<text x="{L}" y="{t1 - 14}" font-size="13" font-weight="600" fill="{TXT}">Tokens per second (log scale)</text>']
+    d = 1
+    while d <= hi:
+        if d >= lo:
+            y = ys(d)
+            o.append(f'<line x1="{L}" x2="{WW - R}" y1="{y:.1f}" y2="{y:.1f}" stroke="{GRD}"/>'
+                     f'<text x="{L - 8}" y="{y + 4:.1f}" text-anchor="end" font-size="12" fill="{TXT2}">{fmt(d)}</text>')
+        d *= 10
+    if lo < 1:
+        d = lo
+        while d < 1:
+            y = ys(d)
+            o.append(f'<line x1="{L}" x2="{WW - R}" y1="{y:.1f}" y2="{y:.1f}" stroke="{GRD}"/>'
+                     f'<text x="{L - 8}" y="{y + 4:.1f}" text-anchor="end" font-size="12" fill="{TXT2}">{fmt(d)}</text>')
+            d *= 10
+    pts = " ".join(f"{xc(i):.1f},{ys(v):.1f}" for i, v in enumerate(speeds))
+    o.append(f'<polyline points="{pts}" fill="none" stroke="{BLUE}" stroke-width="2" stroke-linejoin="round"/>')
+    for i, v in enumerate(speeds):
+        o.append(f'<circle cx="{xc(i):.1f}" cy="{ys(v):.1f}" r="4" fill="{BLUE}" stroke="{BG}" stroke-width="2"/>')
+    ip = speeds.index(peak)
+    for i in sorted({0, ip, n - 1}):
+        anchor = "start" if i == 0 else "end" if i == n - 1 else "middle"
+        dx = 8 if i == 0 else -2 if i == n - 1 else 0
+        dy = -12 if i != n - 1 or ip == n - 1 else 20
+        o.append(f'<text x="{xc(i) + dx:.1f}" y="{ys(speeds[i]) + dy:.1f}" text-anchor="{anchor}" font-size="12" font-weight="600" fill="{TXT}">{fmt(speeds[i])}</text>')
+    o.append(f'<text x="{L - 8}" y="{rj + 4}" text-anchor="end" font-size="12" fill="{TXT2}">rejected</text>'
+             f'<line x1="{L}" x2="{WW - R}" y1="{rj}" y2="{rj}" stroke="{GRD}"/>')
+    count = {}
+    for i in rejection_slots(hist, tried):
+        count[i] = count.get(i, 0) + 1
+    for i, c in count.items():
+        for k in range(min(c, 3)):
+            cx, cy = xc(i) - 7 + 7 * k, rj
+            o.append(f'<path d="M{cx - 3:.1f},{cy - 3:.1f} L{cx + 3:.1f},{cy + 3:.1f} M{cx + 3:.1f},{cy - 3:.1f} L{cx - 3:.1f},{cy + 3:.1f}" '
+                     f'stroke="{TXT2}" stroke-width="1.5" stroke-linecap="round"/>')
+        if c > 3:
+            o.append(f'<text x="{xc(i)}" y="{rj + 17}" text-anchor="middle" font-size="11" fill="{TXT2}">{c}</text>')
+    o.append(f'<text x="{L}" y="{t2 - 14}" font-size="13" font-weight="600" fill="{TXT}">Lines of proof in the repository</text>')
+    for t in range(6):
+        v = pmax * t / 5
+        y = yp(v)
+        o.append(f'<line x1="{L}" x2="{WW - R}" y1="{y:.1f}" y2="{y:.1f}" stroke="{GRD}"/>'
+                 f'<text x="{L - 8}" y="{y + 4:.1f}" text-anchor="end" font-size="12" fill="{TXT2}">{fmt(v)}</text>')
+    pts = " ".join(f"{xc(i):.1f},{yp(v):.1f}" for i, v in enumerate(proof))
+    o.append(f'<polyline points="{pts}" fill="none" stroke="{ORANGE}" stroke-width="2" stroke-linejoin="round"/>')
+    for i, v in enumerate(proof):
+        o.append(f'<circle cx="{xc(i):.1f}" cy="{yp(v):.1f}" r="4" fill="{ORANGE}" stroke="{BG}" stroke-width="2"/>')
+    for i in sorted({0, n - 1}):
+        anchor = "start" if i == 0 else "end"
+        o.append(f'<text x="{xc(i) + (8 if i == 0 else -2):.1f}" y="{yp(proof[i]) - 12:.1f}" text-anchor="{anchor}" font-size="12" font-weight="600" fill="{TXT}">{fmt(proof[i])}</text>')
+    for i, r in enumerate(hist):
+        o.append(f'<text transform="translate({xc(i) - 3:.1f},{lab}) rotate(50)" font-size="11" fill="{TXT2}" '
+                 f'font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">{esc(r["commit"][:7])}</text>')
+    o.append(f'<text x="{WW - R}" y="{H - 8}" text-anchor="end" font-size="11" fill="{TXT2}">Drawn by bench/render.py from bench/history and bench/rejections.jsonl only.</text>')
+    o.append("</svg>")
+    return "\n".join(o) + "\n"
+
+
 def main():
     here = Path(__file__).resolve().parent
     ap = argparse.ArgumentParser()
@@ -203,8 +307,12 @@ def main():
         if not default_hist and (hd / "rejections.jsonl").exists():
             rf = hd / "rejections.jsonl"
     out = Path(a.out) if a.out else (hd.parent / "timelapse.html" if default_hist else hd / "timelapse.html")
-    out.write_text(render(load_history(hd), load_rejections(rf)))
+    hist, rejs = load_history(hd), load_rejections(rf)
+    out.write_text(render(hist, rejs))
     print(f"wrote {out}")
+    pic = out.with_suffix(".svg")
+    pic.write_text(readme_svg(hist, rejs))
+    print(f"wrote {pic}")
 
 
 if __name__ == "__main__":

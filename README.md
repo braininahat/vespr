@@ -2,7 +2,13 @@
 
 **GPT-2, formally verified, end to end.** Vespr is a GPT-2 small inference binary written in [Rattle](https://github.com/anthropics/rattle), a Rust-like language whose proofs reach the machine code. Its contract says that the tokens it prints come from a faithful f32 evaluation of GPT-2 on your prompt, that it read only the three files you named and standard input, and that it wrote only to standard output and standard error. Then AI agents made it fast, unattended, and every speed-up they kept had to pass the same proofs.
 
-> Pre-release. Numbers below are from the commit named with each table; they are measured again for the release.
+![A recorded terminal session: Vespr continues "Once upon a time", then refuses a cut-short weights file, a prompt that is not UTF-8, and a request longer than GPT-2's context](bench/demo.svg)
+
+A real run, replayed at its real speed by [`bench/demo.py`](bench/demo.py). GPT-2's greedy text repeats itself; that is GPT-2, and the proof is that Vespr prints exactly that text. Each bad input ends in exit 3, a refusal the Spec allows for exactly such inputs: the contract rules out exit 0 with a wrong answer.
+
+![Tokens per second, on a log scale, and lines of proof for each of the 23 accepted commits, with the rejected attempts marked between them](bench/timelapse.svg)
+
+Each point is a commit that a Claude Code agent made with no human in the loop, which the gate accepted only after it re-proved the whole program ([How it got fast](#how-it-got-fast)). The chart is drawn by [`bench/render.py`](bench/render.py) from the gate's records alone; [`bench/timelapse.html`](bench/timelapse.html) is the same data with each commit's message on hover (download it and open it in a browser: GitHub shows HTML files as source).
 
 ## What is proved
 
